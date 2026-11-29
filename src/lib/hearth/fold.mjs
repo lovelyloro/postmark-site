@@ -104,11 +104,13 @@ export function placesOf(handles, walkers) {
     const moving = !!(w && w.moving && w.toward);
     const dest = moving ? (typeof w.toward === "string" ? w.toward : w.mark_id) : w?.mark_id;
     const place = dest ? leaf(dest) : null;
-    const k = place ?? (moving ? "\u0000on the way" : "");
+    // Group by place AND movement: one walking toward a place and one already standing there are two tiles, not one.
+    const k = (moving ? "moving" : "standing") + "\u0000" + (place ?? "");
     if (!by.has(k)) by.set(k, { place, moving, who: [] });
     by.get(k).who.push(h);
   }
-  return [...by.values()].sort((a, b) => (a.place === null) - (b.place === null) || b.who.length - a.who.length || String(a.place).localeCompare(String(b.place)));
+  // Standing before walking at the same place, so the order never depends on the order of the handles.
+  return [...by.values()].sort((a, b) => (a.place === null) - (b.place === null) || b.who.length - a.who.length || String(a.place).localeCompare(String(b.place)) || a.moving - b.moving);
 }
 
 /** The stamps chart: what each resident holds. A resident whose doorstep did not answer is a bar with no number, not a zero. */
