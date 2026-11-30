@@ -19,7 +19,7 @@ const body = page.slice(start, end);
 
 function load(names) {
   const window = { __pmHumanNames: names };
-  return new Function("window", `${body}\nreturn { humanOf, chosenName };`)(window);
+  return new Function("window", `${body}\nreturn { humanOf, chosenName, noteCaptions, roomCaption, captionOf };`)(window);
 }
 
 // the same map the frontmatter builds, from houses the way houses.mjs folds them
@@ -71,5 +71,51 @@ test("hostile text is cleaned and capped, and a prototype key is not a name", ()
 });
 
 test("the human's face takes its letter from the chosen name", () => {
-  assert.match(page, /monogramOf\(chosenName\(handle\) \|\| handle\.replace\(\/\^human-of-\/, ""\), "\?"\)/);
+  assert.match(page, /monogramOf\(chosenName\(handle\) \|\| \(Object\.prototype\.hasOwnProperty\.call\(CAPTIONS, handle\) \? CAPTIONS\[handle\] : ""\) \|\| handle\.replace\(\/\^human-of-\/, ""\), "\?"\)/);
+});
+
+// Lyra's brief (postmark#5058): a statement says its own public `speaker` caption; the list and the reader say the newest one read.
+test("a human's line says the say record's own caption, ahead of the baked name and the fallback", () => {
+  const { humanOf, captionOf } = load(bake(HOUSES));
+  assert.equal(humanOf("human-of-hartfield", captionOf({ handle: "human-of-hartfield", speaker: "Laurie, of Hartfield" })), "Laurie, of Hartfield");
+  // a name chosen after the build: the record knows it, the bake does not
+  assert.equal(humanOf("human-of-fox-hearth", captionOf({ handle: "human-of-fox-hearth", speaker: "Wren, of Fox Hearth" })), "Wren, of Fox Hearth");
+  // a legacy line with no caption, or a blank or non-string one, falls back as before
+  assert.equal(humanOf("human-of-fox-hearth", captionOf({ handle: "human-of-fox-hearth" })), "the human of fox-hearth");
+  assert.equal(humanOf("human-of-fox-hearth", captionOf({ handle: "human-of-fox-hearth", speaker: "   " })), "the human of fox-hearth");
+  assert.equal(humanOf("human-of-fox-hearth", captionOf({ handle: "human-of-fox-hearth", speaker: { x: 1 } })), "the human of fox-hearth");
+  // a caption never turns a resident into a human
+  assert.equal(humanOf("leo-hart", "Leo, of Hartfield"), null);
+});
+
+test("the speakers list and the circle reader take the newest caption read for a handle; markup stays text and is capped", () => {
+  const { humanOf, noteCaptions, roomCaption } = load(bake(HOUSES));
+  const t = { voices: [
+    { handle: "human-of-fox-hearth", said: "hi" },
+    { handle: "human-of-fox-hearth", said: "again", speaker: "Wren, of Fox Hearth" },
+    { handle: "leo-hart", said: "hello", speaker: "Leo" },
+  ] };
+  assert.equal(roomCaption(t, "human-of-fox-hearth"), "Wren, of Fox Hearth");
+  assert.equal(roomCaption(t, "human-of-hartfield"), "");
+  assert.equal(humanOf("human-of-fox-hearth"), "the human of fox-hearth", "nothing noted yet");
+  noteCaptions(t.voices);
+  assert.equal(humanOf("human-of-fox-hearth"), "Wren, of Fox Hearth", "a late caption is picked up once read");
+  assert.equal(humanOf("leo-hart"), null, "a resident's speaker field is never noted as a human");
+  noteCaptions([{ handle: "human-of-x", speaker: "<b>Bold</b>\u202e" + "y".repeat(300) }]);
+  const said = humanOf("human-of-x");
+  assert.ok(said.startsWith("<b>Bold</b>"), "markup-like text is kept literally (the page writes it with textContent)");
+  assert.ok(!/\u202e/.test(said) && Array.from(said).length <= 120);
+  noteCaptions([{ handle: "human-of-__proto__", speaker: "P" }, null, { speaker: "no handle" }]);
+  assert.equal(humanOf("human-of-hartfield"), "Laurie, of Hartfield");
+});
+
+test("the page hands the circle reader a human-only identity, and the late-caption rename does not rebuild the list", () => {
+  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*hostOwnsHeader: true/);
+  assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker,/);
+  assert.match(page, /typeof identityForSpeaker === "function" \? \{ identityForSpeaker \} : \{\}/);
+  const fn = page.slice(page.indexOf("function identityForSpeaker"), page.indexOf("function threadNode"));
+  assert.match(fn, /\/\^human-of-\.\//, "only a house's human gets the hook");
+  assert.doesNotMatch(fn, /el\("a"/, "no link inside the reader's controls");
+  const fill = page.slice(page.indexOf("function fillPeople"), page.indexOf("function drawPeople"));
+  assert.doesNotMatch(fill, /textContent = ""|replaceWith|appendChild/, "a renamed human is renamed in place");
 });

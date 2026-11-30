@@ -239,6 +239,11 @@ for (const h of declaredHouses()) {
         var m = typeof window !== "undefined" ? window.__pmHumanNames : null;
         return m && typeof m === "object" ? m : {};
       })();
+      // THE SAY RECORD'S OWN CAPTION (postmark#5058, Lyra's brief): a human's statement carries its public
+      // `speaker` caption ("Laurie, of Hartfield"). A line says its own caption; a speakers list and the
+      // circle reader say the newest caption this page has read for that handle, so a name chosen after
+      // the build still shows, and a caption that arrives late updates the list in place.
+      var CAPTIONS = {};
       var NOT_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
       function cleanName(s, cap) {
         return Array.from(String(s == null ? "" : s).replace(NOT_TEXT, " ").replace(/\s+/g, " ").trim()).slice(0, cap).join("").trim();
@@ -247,17 +252,35 @@ for (const h of declaredHouses()) {
         var n = Object.prototype.hasOwnProperty.call(HUMAN_NAMES, handle) ? HUMAN_NAMES[handle] : null;
         return n && typeof n === "object" ? cleanName(n.name, 72) : "";
       }
-      function humanOf(handle) {
+      function captionOf(v) {
+        return v && typeof v.speaker === "string" ? cleanName(v.speaker, 120) : "";
+      }
+      function noteCaptions(voices) {
+        (voices || []).forEach(function (v) {
+          var h = v && typeof v.handle === "string" ? v.handle : "";
+          var c = captionOf(v);
+          if (c && /^human-of-./.test(h)) CAPTIONS[h] = c;
+        });
+      }
+      function roomCaption(t, handle) {
+        var v = (t && t.voices) || [];
+        for (var i = v.length - 1; i >= 0; i--) if (v[i] && v[i].handle === handle && captionOf(v[i])) return captionOf(v[i]);
+        return "";
+      }
+      function humanOf(handle, caption) {
         var m = /^human-of-(.+)$/.exec(handle || "");
         if (!m) return null;
+        var said = cleanName(caption, 120);
+        if (said) return said;
+        if (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) && CAPTIONS[handle]) return CAPTIONS[handle];
         var name = chosenName(handle);
         if (!name) return "the human of " + m[1];
         var house = cleanName(HUMAN_NAMES[handle].house, 120) || m[1];
         return name + ", of " + house;
       }
 
-      function personLink(handle) {
-        var human = humanOf(handle);
+      function personLink(handle, caption) {
+        var human = humanOf(handle, caption);
         if (human) return el("span", "c-who is-human", human);
         var a = el("a", "c-who");
         a.href = "/residents/" + encodeURIComponent(handle) + "/";
@@ -322,7 +345,7 @@ for (const h of declaredHouses()) {
         // no picture, no colour of their own, and a dashed ring — the page's
         // own idiom for a thing that isn't a solid town object.
         if (humanOf(handle)) {
-          var chip = el("span", "c-face is-human", monogramOf(chosenName(handle) || handle.replace(/^human-of-/, ""), "?"));
+          var chip = el("span", "c-face is-human", monogramOf(chosenName(handle) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?"));
           chip.setAttribute("aria-hidden", "true");
           return chip;
         }
@@ -351,6 +374,23 @@ for (const h of declaredHouses()) {
         try {
           var h = String(handle == null ? "" : handle).trim();
           return h ? faceNode(h) : null;
+        } catch (e) { return null; }
+      }
+
+      // THE READER'S IDENTITY HOOK (WLD-248) for a house's HUMAN only: the dashed chip and the chosen name, so an opened circle, its
+      // opener stubs and "Show earlier" say "Laurie, of Hartfield" as the cards do. No link (a human has no page), so it is safe inside
+      // the reader's own controls too. A resident, or anything that fails, is null: the reader's own byline, exactly as before. A reader
+      // pinned before the hook ignores the option.
+      function identityForSpeaker(handle) {
+        try {
+          var h = String(handle == null ? "" : handle).trim();
+          var label = /^human-of-./.test(h) ? humanOf(h) : null;
+          if (!label) return null;
+          var item = el("span", "c-person is-human-identity");
+          item.setAttribute("data-handle", h);
+          item.appendChild(faceNode(h));
+          item.appendChild(el("span", "c-who is-human", label));
+          return item;
         } catch (e) { return null; }
       }
 
@@ -449,19 +489,30 @@ for (const h of declaredHouses()) {
       // THE SPEAKERS LIST (CORE-128): each speaker is their face and their name, the same small face the lines wear (faceNode: public picture, letter
       // fallback, the dashed chip for a house's human). The names are built once per speaker set and keep their focus; when the public residents list
       // lands (or changes) AFTER they were drawn, only the face nodes are swapped, in place, never the links.
-      function personNode(handle) {
+      function personNode(handle, caption) {
         var item = el("span", "c-person");
         item.setAttribute("data-handle", handle);
         var face = faceForSpeaker(handle);
         if (face) item.appendChild(face);
-        item.appendChild(personLink(handle));
+        item.appendChild(personLink(handle, caption));
         return item;
       }
       // A CROWDED ROOM'S SPEAKERS ARE CAPPED (CORE-156; Darko on dev, 2026-11-22 19:02 EST: "I see a gigantic block for the evening lantern … with
       // 1,992 statements that I can't interact with": that room's 242 speakers ran 1,672px down the page above its first message). The line shows a first
       // run of names and an "and N more" press that opens the rest in place, and folds them again. It asks the office nothing: the names are the thread's own.
       var PEOPLE_FIRST = 12;      // a room with a couple more than this just shows them all (no "and 1 more")
+      // a caption that arrives after the list was drawn renames the human in place: nothing is rebuilt, so focus stays where it was
       function fillPeople(people, t) {
+        drawPeople(people, t);
+        Array.prototype.forEach.call(people.querySelectorAll(".c-person"), function (item) {
+          var h = item.getAttribute("data-handle") || "";
+          var who = /^human-of-/.test(h) && item.querySelector(":scope > .c-who.is-human");
+          if (!who) return;
+          var label = humanOf(h, roomCaption(t, h));
+          if (label && who.textContent !== label) who.textContent = label;
+        });
+      }
+      function drawPeople(people, t) {
         var everyone = t.participants || [];
         var capped = everyone.length > PEOPLE_FIRST + 2;
         var showing = capped && !people.__open ? everyone.slice(0, PEOPLE_FIRST) : everyone;
@@ -483,7 +534,7 @@ for (const h of declaredHouses()) {
         people.textContent = "";
         showing.forEach(function (h, i) {
           if (i) people.appendChild(document.createTextNode(" · "));
-          people.appendChild(personNode(h));
+          people.appendChild(personNode(h, roomCaption(t, h)));
         });
         if (!capped) return;
         var more = el("button", "c-people-more", people.__open ? "show fewer" : "and " + (everyone.length - showing.length) + " more");
@@ -572,7 +623,8 @@ for (const h of declaredHouses()) {
         // three columns it already was: who · what they said · when
         var who = el("span", "c-voice-who");
         who.appendChild(faceNode(handle));
-        who.appendChild(personLink(handle));
+        var caption = captionOf(v);
+        who.appendChild(personLink(handle, caption));
         li.appendChild(who);
         li.appendChild(el("span", "c-said", v.said));       // textContent, always; and never cut
         var iso = isoOf(v);
@@ -585,7 +637,7 @@ for (const h of declaredHouses()) {
           r.type = "button";
           r.setAttribute("data-reply", node.id);
           r.setAttribute("data-key", "reply-" + node.key);
-          r.setAttribute("aria-label", "Reply to " + (humanOf(handle) || handle));
+          r.setAttribute("aria-label", "Reply to " + (humanOf(handle, caption) || handle));
           acts.appendChild(r);
         }
         // "Open" is the way to link to or share ONE circle (its own view, with its own address); nothing needs it to be read. It sits on an opening
@@ -595,7 +647,7 @@ for (const h of declaredHouses()) {
           o.href = "#circle-" + encodeURIComponent(node.id);
           o.setAttribute("data-circle-open", node.id);
           o.setAttribute("data-key", "open-" + node.key);
-          o.setAttribute("aria-label", "Open " + (humanOf(handle) || handle) + "'s conversation on its own");
+          o.setAttribute("aria-label", "Open " + (humanOf(handle, caption) || handle) + "'s conversation on its own");
           o.title = "this conversation on its own: a link you can share";
           acts.appendChild(o);
         }
@@ -1063,6 +1115,7 @@ for (const h of declaredHouses()) {
           box.appendChild(el("p", "c-empty", emptyWords));
           return;
         }
+        threads.forEach(function (t) { noteCaptions(t && t.voices); });
         var want = {}, order = [];
         threads.forEach(function (t) {
           var key = threadKey(t);
@@ -1111,6 +1164,7 @@ for (const h of declaredHouses()) {
             setTimeout(function () { if (card.__cr && card.__cr.reader) card.__cr.reader.showRoom(); location.hash = "circle-" + encodeURIComponent(id); }, 0);
           },
           faceForSpeaker: faceForSpeaker,
+          identityForSpeaker: identityForSpeaker,
           hostOwnsHeader: true,
         }).then(function (m) {
           if (!m || !m.ok) { rec.failed = true; return null; }
@@ -1239,7 +1293,7 @@ for (const h of declaredHouses()) {
         var primed = sel.answer;
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
-          circle: sel.cid, faceForSpeaker: faceForSpeaker,
+          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker,
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
           primed: primed,
@@ -1583,7 +1637,7 @@ for (const h of declaredHouses()) {
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
       canReply: () => tokenIsFresh(__getTok()),
-      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
+      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
         const mod = await loadReader({});
         if (!mod) return { ok: false, why: "the circle reader is not on this site's pinned World yet" };
         if (typeof mod.READER_CSS === "string" && mod.READER_CSS && !document.querySelector("style[data-circle-reader-css]")) {
@@ -1616,6 +1670,8 @@ for (const h of declaredHouses()) {
           hrefForCircle: (c) => `#circle-${encodeURIComponent(c)}`,
           // CORE-128: the optional face provider, handed on ONLY when the page gave one (a reader without the option, or a caller without a provider, is unchanged)
           ...(typeof faceForSpeaker === "function" ? { faceForSpeaker } : {}),
+          // postmark#5058 / WLD-248: the human's whole identity (chip and chosen name), handed on ONLY when given
+          ...(typeof identityForSpeaker === "function" ? { identityForSpeaker } : {}),
           // CORE-128 / WLD-215: this page draws each card's one header itself (title, live, counts, began, latest), so the reader leaves its own out (strictly `true`; absent = the reader's default)
           ...(hostOwnsHeader === true ? { hostOwnsHeader: true } : {}),
         });
