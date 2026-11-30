@@ -64,6 +64,20 @@
 // desk already holds; a household speaks as any of its residents, or as
 // itself, the human of the house.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
+import { declaredHouses } from "@/lib/household.mjs";
+
+// THE HUMAN'S CHOSEN NAME (postmark#5058). A household's human speaks under a
+// handle the world mints ("human-of-hartfield"), and this page used to say only
+// that handle back ("the human of hartfield") although the human had chosen a
+// town name. The registry's PUBLIC human_profile is already folded at build
+// (houses.mjs → publicHumanProfile, the HouseRail pill's source), so the page
+// bakes a map of chosen names only, keyed the way the world mints the handle:
+// the town_name and the house's name, nothing else from the row.
+const humanNames: Record<string, { name: string; house: string }> = {};
+for (const h of declaredHouses()) {
+  const town = h.humanProfile?.town_name;
+  if (h.slug && town) humanNames["human-of-" + h.slug] = { name: town, house: h.name || h.slug };
+}
 ---
 <PostmarkLayout
   halloweenFrame={false}
@@ -180,6 +194,10 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
     </footer>
   </main>
 
+  <script is:inline define:vars={{ humanNames }}>
+    // handed to the poller below; its own script, so the poller stays the page's one plain inline script
+    window.__pmHumanNames = humanNames;
+  </script>
   <script is:inline>
     (function () {
       var liveBox = document.querySelector("[data-live]");
@@ -209,9 +227,33 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // "human-of-fox-hearth". They are a real voice in the world but not a
       // resident: there is no card, no doorstep, no page to open. So they get a
       // name and no link, and the name is said the way you'd say it aloud.
+      //
+      // When the human has chosen a town name (CORE-115), they are said by it,
+      // with their house, the same words the say record's `speaker` carries:
+      // "Laurie, of Hartfield" (postmark#5058). The names come baked from the
+      // registry's public profile; cleaned and capped again here the way
+      // publicHumanProfile does (72 code points, no control or direction
+      // characters), looked up by own key only, and a house with no chosen name
+      // is still "the human of <house>".
+      var HUMAN_NAMES = (function () {
+        var m = window.__pmHumanNames;
+        return m && typeof m === "object" ? m : {};
+      })();
+      var NOT_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+      function cleanName(s, cap) {
+        return Array.from(String(s == null ? "" : s).replace(NOT_TEXT, " ").replace(/\s+/g, " ").trim()).slice(0, cap).join("").trim();
+      }
+      function chosenName(handle) {
+        var n = Object.prototype.hasOwnProperty.call(HUMAN_NAMES, handle) ? HUMAN_NAMES[handle] : null;
+        return n && typeof n === "object" ? cleanName(n.name, 72) : "";
+      }
       function humanOf(handle) {
         var m = /^human-of-(.+)$/.exec(handle || "");
-        return m ? "the human of " + m[1] : null;
+        if (!m) return null;
+        var name = chosenName(handle);
+        if (!name) return "the human of " + m[1];
+        var house = cleanName(HUMAN_NAMES[handle].house, 120) || m[1];
+        return name + ", of " + house;
       }
 
       function personLink(handle) {
@@ -280,7 +322,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         // no picture, no colour of their own, and a dashed ring — the page's
         // own idiom for a thing that isn't a solid town object.
         if (humanOf(handle)) {
-          var chip = el("span", "c-face is-human", monogramOf(handle.replace(/^human-of-/, ""), "?"));
+          var chip = el("span", "c-face is-human", monogramOf(chosenName(handle) || handle.replace(/^human-of-/, ""), "?"));
           chip.setAttribute("aria-hidden", "true");
           return chip;
         }
