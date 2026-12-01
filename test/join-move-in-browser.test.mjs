@@ -919,27 +919,29 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
       // the office's choices as the chooser holds them: every value the office's own, one caption shorter
       assert.deepEqual(await p.js(`[...document.getElementById("jd-heard").options].slice(1).map((o) => [o.value, o.textContent])`), NINE.map((l) => [l, l === COMMONS ? COMMONS_SHOWN : l]), `${at}: the choices`);
       // THE PHONE FIT (Facet's call): every choice the chooser shows and the whole example fit their boxes, in the question's serif as this browser
-      // draws it AND in the wide fallback a phone with none of the page's named serifs gets (DejaVu Serif, close to Android's; CI's runner's)
+      // draws it AND in the wide fallback a phone with none of the page's named serifs gets (DejaVu Serif, close to Android's; CI's runner's).
+      // A text box answers for itself: the words typed in, does it scroll? (A canvas estimate doesn't round glyphs as the page does: on CI's runner
+      // it called the example 262px against 256 while the box itself held it without scrolling.) The instrument is checked: words far too long
+      // for any box must scroll. A chooser has no such answer, so its shown choice is measured against its inner room, less ~24px for the arrow.
       const fit = await p.js(`(() => {
         const h = document.getElementById("jd-heard"), n = document.getElementById("jd-heard_note"), q = document.querySelector('label[for="jd-heard"]');
         const ctx = document.createElement("canvas").getContext("2d");
         const width = (font, words) => { ctx.font = font; return Math.ceil(ctx.measureText(words).width); };
         const wideThere = width('40px "DejaVu Serif"', "mmmm iiii") !== width('40px "no-such-face-ui54"', "mmmm iiii");
+        const FACES = [null, '"DejaVu Serif"'];
+        const scrolls = (box, words, face) => { const v = box.value, f = box.style.fontFamily; box.value = words; if (face) box.style.fontFamily = face; const o = box.scrollWidth > box.clientWidth; box.value = v; box.style.fontFamily = f; return o; };
         const cut = [];
-        const room = (box, words, arrow) => {
-          const c = getComputedStyle(box), has = box.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - arrow;
-          for (const font of [c.font, c.fontSize + ' "DejaVu Serif"']) { const need = width(font, words); if (need > has) cut.push(words + " (" + font.split(" ").slice(-2).join(" ") + "): " + need + " of " + Math.floor(has)); }
-        };
-        for (const o of h.options) room(h, o.textContent, 24);
-        room(n, n.placeholder, 0);
-        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere, cut,
-          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), "inner " + n.clientWidth, "sides " + getComputedStyle(n).paddingLeft + "/" + getComputedStyle(n).paddingRight,
-            // the browser's own word: the example typed in, does the box scroll? (its own font, then the wide fallback)
-            ...[null, '"DejaVu Serif"'].map((face) => { const v = n.value, f = n.style.fontFamily; n.value = n.placeholder; if (face) n.style.fontFamily = face; const o = n.scrollWidth + ">" + n.clientWidth; n.value = v; n.style.fontFamily = f; return (face ?? "own") + " " + o; }),
-            getComputedStyle(n).font] };
+        for (const face of FACES) if (scrolls(n, n.placeholder, face)) cut.push(n.placeholder + " (" + (face ?? "its own serif") + ")");
+        for (const o of h.options) {
+          const c = getComputedStyle(h), has = h.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - 24;
+          for (const font of [c.font, c.fontSize + ' "DejaVu Serif"']) { const need = width(font, o.textContent); if (need > has) cut.push(o.textContent + " (" + font.split(" ").slice(-2).join(" ") + "): " + need + " of " + Math.floor(has)); }
+        }
+        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere,
+          blind: FACES.filter((face) => !scrolls(n, "m".repeat(200), face)).length, cut,
+          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), "inner " + n.clientWidth, "sides " + getComputedStyle(n).paddingLeft + "/" + getComputedStyle(n).paddingRight, getComputedStyle(n).font] };
       })()`);
       const { layout, ...fitted } = fit;
-      assert.deepEqual(fitted, { face: true, wideThere: true, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's no wide fallback to measure (window, page, box, font: ${layout.join(" · ")})`);
+      assert.deepEqual(fitted, { face: true, wideThere: true, blind: 0, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's nothing to measure with (window, page, box: ${layout.join(" · ")})`);
       // THE COMMONS, PICKED: its short caption shows, its value is the office's whole label
       await p.type("#jd-invited_by", "hh:fixture-house");
       await p.js(`(() => { const s = document.getElementById("jd-heard"); s.value = ${JSON.stringify(COMMONS)}; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
