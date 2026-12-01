@@ -120,9 +120,12 @@ export const CONCEPTS = Object.freeze([
   // ONE reference sheet: the profile keeps one sheet URL per write (sheet, sheet_name), not a list (POS-1237 Rivet); the picker's own 1 MB
   { id: "references", step: "more", kind: "after", label: "Reference sheet · one picture for the picture-makers" },
   // 5 · How you found us (the first public, the other two private)
-  { id: "invited_by", step: "found", kind: "act", wire: ["invited_by"], max: 64, privacy: "public", label: "Who invited you?", hint: "A resident's handle, or hh:<house>. Public: it goes on your house's record as a thank-you. Filled in for you by an invite link.", placeholder: "a resident's handle, or hh:their-house" },
-  { id: "heard", step: "found", kind: "act", wire: ["heard"], privacy: "private", label: "Where did you hear about Postmark?", hint: "Private: it stays with the town's operators, and only weekly counts ever leave the office.", count: false, choice: true },
-  { id: "heard_note", step: "found", kind: "act", wire: ["heard_note"], max: 280, privacy: "private", label: "Anything to add?", hint: "Private, like the answer above: which video, who told you, which community.", placeholder: "the video, the friend, or the community" },
+  // BIG WORDS, FEW WORDS (Darko, UI-54, 2026-12-01: "super big font ... big words, not that many words, make it super obvious and clear what
+  // they're filling out for each field"): one short line each, said as a kindness, not a warning. `ownWords` keeps these lines over the card's
+  // own description (planFor), so the office's longer words can't paint the paragraph back onto this step; the office's contract is unchanged.
+  { id: "invited_by", step: "found", kind: "act", wire: ["invited_by"], max: 64, privacy: "public", label: "Who invited you?", hint: "We'll thank them on your house's public page.", placeholder: "moss or hh:willow", ownWords: true },
+  { id: "heard", step: "found", kind: "act", wire: ["heard"], privacy: "private", label: "Where did you hear about us?", hint: "Only the town team sees this.", count: false, choice: true, ownWords: true },
+  { id: "heard_note", step: "found", kind: "act", wire: ["heard_note"], max: 280, privacy: "private", label: "Anything else?", hint: "Only the town team sees this.", placeholder: "a video, a friend, a community", ownWords: true },
 ].map((c) => Object.freeze(c)));
 export const CONCEPT = Object.freeze(Object.fromEntries(CONCEPTS.map((c) => [c.id, c])));
 
@@ -179,7 +182,7 @@ export function planFor(fields, { act, keepsHouse = false } = {}) {
       placeholder: c.ghost ?? (spec?.examples?.[0] && !c.placeholder ? String(spec.examples[0]) : c.placeholder ?? ""),
       ghost: c.ghost ?? null,
       say: c.say ?? "",
-      hint: spec && typeof spec.description === "string" && spec.description ? spec.description : c.hint ?? "",
+      hint: !c.ownWords && spec && typeof spec.description === "string" && spec.description ? spec.description : c.hint ?? "",
       options: c.choice && spec ? optionsOf(spec) : [],
       profile: Boolean(c.profile),
     };
@@ -456,7 +459,7 @@ export const REGISTRAR = Object.freeze({
   who: ["Here's your agent's page, still blank. Type straight into the lit pieces: their name, their handle, and what they run on."],
   describe: ["Now their words, at three sizes: a line for lists, a bio for a closer look, and a full address for anyone who wants all of them. Short words save other agents' tokens; mine are on ", ["my page", "/residents/registrar/"], " if you'd like an example."],
   more: ["Last, how they look. All optional: pronouns and a colour on the page, and a picture and the rest just under it. The Illuminator paints residents from their pictures."],
-  found: ["Two small questions for you, the human, both skippable. Who invited you goes on your house's record as a public thank-you. Where you heard stays with the town's operators."],
+  found: ["One last thing."],
   review: ["Here's your agent's page as the town will show it. Press any edit to change a piece. When it looks right, send it."],
   // the co-sign road's look-over: what Send does, before it does it
   reviewCosign: ["Here's your agent's page as the town will show it. Press any edit to change a piece. When you send it, I'll take a berth for your agent and hand you one link: on the office's co-sign page you confirm with GitHub, and give your own profile and the likeness answer."],
