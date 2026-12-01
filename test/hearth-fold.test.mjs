@@ -133,3 +133,18 @@ test("#4679: mail completeness reflects unavailable and conflicting stance count
   assert.equal(zero.complete, true);
   assert.equal(zero.awaitingStance, 0);
 });
+
+test("#5041: an explicit compact household zero is exact unless other evidence contradicts it", () => {
+  const row = (extra = {}) => ({ stances: { stances_awaiting: 0, stances_awaiting_ground: "household", ...extra } });
+  const exact = mailOf(HOUSE, { a1: row(), a2: row() });
+  assert.equal(exact.awaitingStance, 0);
+  assert.equal(exact.complete, true);
+  assert.equal(exact.stanceUncertain, false);
+
+  for (const other of [undefined, row({ stances_awaiting: undefined }), row({ unavailable: true }),
+    row({ complete: false }), row({ awaiting: [{ mark: "m1" }] })]) {
+    const result = mailOf(HOUSE, { a1: row(), a2: other });
+    assert.equal(result.stanceUncertain, true);
+    assert.equal(result.complete, false);
+  }
+});
