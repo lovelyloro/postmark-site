@@ -262,6 +262,18 @@ for (const h of declaredHouses()) {
           if (c && /^human-of-./.test(h)) CAPTIONS[h] = c;
         });
       }
+      // A READER'S ANSWER CARRIES CAPTIONS TOO (Facet on #526): an opened circle or "Show earlier" is read by the World's reader, not the
+      // poller, so its answers are walked for human lines with a caption before the reader draws them. Bounded: a few levels, a few
+      // thousand nodes; anything else in the body is ignored, and a walk that fails notes nothing.
+      function noteCaptionsIn(body) {
+        var seen = 0;
+        (function walk(o, depth) {
+          if (!o || typeof o !== "object" || depth > 6 || ++seen > 5000) return;
+          if (Array.isArray(o)) { for (var i = 0; i < o.length; i++) walk(o[i], depth + 1); return; }
+          if (typeof o.handle === "string" && /^human-of-./.test(o.handle) && captionOf(o)) CAPTIONS[o.handle] = captionOf(o);
+          for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && o[k] && typeof o[k] === "object") walk(o[k], depth + 1);
+        })(body, 0);
+      }
       function roomCaption(t, handle) {
         var v = (t && t.voices) || [];
         for (var i = v.length - 1; i >= 0; i--) if (v[i] && v[i].handle === handle && captionOf(v[i])) return captionOf(v[i]);
@@ -610,7 +622,9 @@ for (const h of declaredHouses()) {
       // everything a room's drawing depends on: its lines (how many, the last one, the office's own count and latest), the pictures, and whether the reader may reply
       function roomSig(t) {
         var v = t.voices || [], last = v.length ? v[v.length - 1] : null;
-        return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, faces ? 1 : 0, canReply() ? 1 : 0].join("|");
+        // a chosen name can re-caption the same lines without changing any count (Facet on #526): the captions are part of what was drawn
+        var said = v.map(function (x) { return x && /^human-of-./.test(String(x.handle)) ? humanOf(x.handle, captionOf(x)) : ""; }).join("\u0001");
+        return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, faces ? 1 : 0, canReply() ? 1 : 0, said].join("|");
       }
 
       // ONE MESSAGE, drawn the way this page always drew a line: face and name, the WHOLE of what they said, the time. Under it, what a reader can do with it.
@@ -1165,6 +1179,7 @@ for (const h of declaredHouses()) {
           },
           faceForSpeaker: faceForSpeaker,
           identityForSpeaker: identityForSpeaker,
+          noteCaptions: noteCaptionsIn,
           hostOwnsHeader: true,
         }).then(function (m) {
           if (!m || !m.ok) { rec.failed = true; return null; }
@@ -1293,7 +1308,7 @@ for (const h of declaredHouses()) {
         var primed = sel.answer;
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
-          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker,
+          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
           primed: primed,
@@ -1637,7 +1652,7 @@ for (const h of declaredHouses()) {
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
       canReply: () => tokenIsFresh(__getTok()),
-      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
+      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
         const mod = await loadReader({});
         if (!mod) return { ok: false, why: "the circle reader is not on this site's pinned World yet" };
         if (typeof mod.READER_CSS === "string" && mod.READER_CSS && !document.querySelector("style[data-circle-reader-css]")) {
@@ -1651,15 +1666,17 @@ for (const h of declaredHouses()) {
         // given (`onCircleRead(id, first, body)`), so it never asks again to learn what the reader just learned. Nothing here asks by itself.
         const office = officeSource({ base: OFFICE_BASE });
         let unspent = circle !== null && circle !== undefined && primed && typeof primed === "object" && primed.find && typeof primed.find === "object" ? primed : null;
+        // postmark#5058: every answer the reader is given is walked for human captions first, so its lines say the chosen name
+        const noted = (body) => { if (typeof noteCaptions === "function") { try { noteCaptions(body); } catch { /* a caption is a garnish */ } } return body; };
         const source = {
-          room: (id) => office.room(id),
+          room: async (id) => noted(await office.room(id)),
           circle: async (id, after) => {
             const first = after === undefined || after === null || after === "";
             let body;
             if (unspent && first && String(id) === String(circle)) { body = unspent; unspent = null; }
             else body = await office.circle(id, after);
             if (typeof onCircleRead === "function") { try { onCircleRead(id, first, body); } catch { /* the page's own note never fails a read */ } }
-            return body;
+            return noted(body);
           },
         };
         const reader = mod.createCircleReader({

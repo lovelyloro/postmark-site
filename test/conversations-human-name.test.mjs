@@ -19,7 +19,7 @@ const body = page.slice(start, end);
 
 function load(names) {
   const window = { __pmHumanNames: names };
-  return new Function("window", `${body}\nreturn { humanOf, chosenName, noteCaptions, roomCaption, captionOf };`)(window);
+  return new Function("window", `${body}\nreturn { humanOf, chosenName, noteCaptions, noteCaptionsIn, roomCaption, captionOf };`)(window);
 }
 
 // the same map the frontmatter builds, from houses the way houses.mjs folds them
@@ -110,12 +110,44 @@ test("the speakers list and the circle reader take the newest caption read for a
 });
 
 test("the page hands the circle reader a human-only identity, and the late-caption rename does not rebuild the list", () => {
-  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*hostOwnsHeader: true/);
-  assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker,/);
+  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true/);
+  assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,/);
   assert.match(page, /typeof identityForSpeaker === "function" \? \{ identityForSpeaker \} : \{\}/);
   const fn = page.slice(page.indexOf("function identityForSpeaker"), page.indexOf("function threadNode"));
   assert.match(fn, /\/\^human-of-\.\//, "only a house's human gets the hook");
   assert.doesNotMatch(fn, /el\("a"/, "no link inside the reader's controls");
   const fill = page.slice(page.indexOf("function fillPeople"), page.indexOf("function drawPeople"));
   assert.doesNotMatch(fill, /textContent = ""|replaceWith|appendChild/, "a renamed human is renamed in place");
+});
+
+// Facet's review of #526 at 3fa7dad: a re-caption with unchanged counts must still redraw, and the reader's own answers must teach names.
+const SIG = page.slice(page.indexOf("      function roomSig(t)"), page.indexOf("      // ONE MESSAGE, drawn"));
+function loadSig(names) {
+  const window = { __pmHumanNames: names };
+  return new Function("window", `var faces = null; function canReply() { return false; }\n${body}\n${SIG}\nreturn { roomSig };`)(window);
+}
+
+test("a room whose lines are re-captioned, with the same ids and counts, is a changed room and redraws", () => {
+  const { roomSig } = loadSig(bake(HOUSES));
+  const room = (speaker) => ({ voice_count: 2, latest: "2026-11-28T20:00:00Z", voices: [
+    { id: 65503, handle: "human-of-fox-hearth", said: "hi", ...(speaker ? { speaker } : {}) },
+    { id: 65504, handle: "leo-hart", said: "hello" },
+  ] });
+  assert.notEqual(roomSig(room(null)), roomSig(room("Wren, of Fox Hearth")), "a newly chosen name redraws the lines and their Reply and Open labels");
+  assert.notEqual(roomSig(room("Wren, of Fox Hearth")), roomSig(room("Wren Ash, of Fox Hearth")), "a changed name redraws too");
+  assert.equal(roomSig(room("Wren, of Fox Hearth")), roomSig(room("Wren, of Fox Hearth")), "the same captions do not");
+  const resident = (speaker) => ({ voice_count: 1, latest: "x", voices: [{ id: 1, handle: "leo-hart", said: "a", ...(speaker ? { speaker } : {}) }] });
+  assert.equal(roomSig(resident(null)), roomSig(resident("Leo")), "a resident's speaker field is not a human caption");
+});
+
+test("a circle or an earlier page the reader is given teaches the page its captions, however the answer nests them", () => {
+  const { humanOf, noteCaptionsIn } = load({});
+  assert.equal(humanOf("human-of-fox-hearth"), "the human of fox-hearth");
+  noteCaptionsIn({ find: { lines: [{ id: 1, handle: "human-of-fox-hearth", said: "hi", speaker: "Wren, of Fox Hearth" }] }, context: [{ handle: "leo-hart", speaker: "Leo" }] });
+  assert.equal(humanOf("human-of-fox-hearth"), "Wren, of Fox Hearth", "a name absent from the bake no longer falls back");
+  assert.equal(humanOf("leo-hart"), null);
+  noteCaptionsIn(null); noteCaptionsIn("text"); noteCaptionsIn([[[[[[[[{ handle: "human-of-deep", speaker: "Too Deep" }]]]]]]]]);
+  assert.equal(humanOf("human-of-deep"), "the human of deep", "the walk is bounded");
+  assert.match(page, /room: async \(id\) => noted\(await office\.room\(id\)\)/, "room reads are walked");
+  assert.match(page, /return noted\(body\);/, "circle reads are walked");
 });
