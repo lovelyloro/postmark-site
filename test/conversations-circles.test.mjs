@@ -341,6 +341,32 @@ test("#5058: public human names render as text in the statement and speaker list
   } finally { await p.close(); }
 });
 
+// Facet on #526 at 944cc01: a caption that arrives on a later poll re-letters the human's roster chip in place, matching its lines.
+test("#5058: a late caption re-letters the human's roster chip to match its lines, without rebuilding the list", async () => {
+  const { b, base } = await boot(false);
+  const other = "human-of-fox-hearth";
+  const sayId = voicesOf().find((v) => v.id !== 50101).id;        // any voice but the baked-name test's
+  const before = voicesOf().map((v) => v.id === sayId ? { ...v, handle: other } : v);
+  const participants = [...new Set(before.map((v) => v.handle))];
+  const state = { live: [thread({ voices: before, participants })] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const chip = `${CARD}.querySelector('.c-person[data-handle="${other}"] .c-face.is-human')`;
+    const first = await p.evalJs(`${chip}.textContent`);
+    await p.evalJs(`(window.__keptChip = ${chip}, true)`);
+    state.live = [thread({ voices: before.map((v) => v.handle === other ? { ...v, speaker: "Wren, of Fox Hearth" } : v), participants })];
+    await p.poll();
+    await p.until(`${CARD}.querySelector('.c-person[data-handle="${other}"] .c-who').textContent === "Wren, of Fox Hearth"`, "the late caption in the roster");
+    const after = await p.evalJs(`${chip}.textContent`);
+    assert.notEqual(after, first, "the chip's letter follows the new name");
+    if (await p.evalJs(`!!${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human')`)) {
+      assert.equal(after, await p.evalJs(`${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human').textContent`), "roster and line say the same letter");
+    }
+    assert.equal(await p.evalJs(`${chip} === window.__keptChip`), true, "the same chip, re-lettered in place");
+  } finally { await p.close(); }
+});
+
 test("B · COUNT: the one button under a message says how many replies its WHOLE circle holds (every level), and a message with no replies has no button", async () => {
   const { b, base } = await boot(false);
   const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }) });

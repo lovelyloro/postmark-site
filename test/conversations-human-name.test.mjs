@@ -71,7 +71,8 @@ test("hostile text is cleaned and capped, and a prototype key is not a name", ()
 });
 
 test("the human's face takes its letter from the chosen name", () => {
-  assert.match(page, /monogramOf\(chosenName\(handle\) \|\| \(Object\.prototype\.hasOwnProperty\.call\(CAPTIONS, handle\) \? CAPTIONS\[handle\] : ""\) \|\| handle\.replace\(\/\^human-of-\/, ""\), "\?"\)/);
+  assert.match(page, /function humanMonogram\(handle, caption\) \{\s*return monogramOf\(chosenName\(handle\) \|\| cleanName\(caption, 120\) \|\| \(Object\.prototype\.hasOwnProperty\.call\(CAPTIONS, handle\) \? CAPTIONS\[handle\] : ""\) \|\| handle\.replace\(\/\^human-of-\/, ""\), "\?"\);/);
+  assert.match(page, /var chip = el\("span", "c-face is-human", humanMonogram\(handle\)\);/);
 });
 
 // Lyra's brief (postmark#5058): a statement says its own public `speaker` caption; the list and the reader say the newest one read.

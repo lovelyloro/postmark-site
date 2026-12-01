@@ -352,12 +352,16 @@ for (const h of declaredHouses()) {
       // forever if it never does: the page is names-only and perfectly usable.
       var faces = null;
 
+      // the dashed chip's letter, from the same name the line says: the baked chosen name, then the newest caption read, then the slug
+      function humanMonogram(handle, caption) {
+        return monogramOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?");
+      }
       function faceNode(handle) {
         // The human of a house is a person in the world but not a resident:
         // no picture, no colour of their own, and a dashed ring — the page's
         // own idiom for a thing that isn't a solid town object.
         if (humanOf(handle)) {
-          var chip = el("span", "c-face is-human", monogramOf(chosenName(handle) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?"));
+          var chip = el("span", "c-face is-human", humanMonogram(handle));
           chip.setAttribute("aria-hidden", "true");
           return chip;
         }
@@ -515,6 +519,7 @@ for (const h of declaredHouses()) {
       var PEOPLE_FIRST = 12;      // a room with a couple more than this just shows them all (no "and 1 more")
       // a caption that arrives after the list was drawn renames the human in place: nothing is rebuilt, so focus stays where it was
       function fillPeople(people, t) {
+        noteCaptions(t && t.voices);
         drawPeople(people, t);
         Array.prototype.forEach.call(people.querySelectorAll(".c-person"), function (item) {
           var h = item.getAttribute("data-handle") || "";
@@ -522,6 +527,10 @@ for (const h of declaredHouses()) {
           if (!who) return;
           var label = humanOf(h, roomCaption(t, h));
           if (label && who.textContent !== label) who.textContent = label;
+          // and the chip beside it (Facet on #526 at 944cc01): a late caption re-letters the human's dashed chip in place, like the lines'
+          var chip = item.querySelector(".c-face.is-human");
+          var letter = chip && humanMonogram(h, roomCaption(t, h));
+          if (chip && letter && chip.textContent !== letter) chip.textContent = letter;
         });
       }
       function drawPeople(people, t) {
