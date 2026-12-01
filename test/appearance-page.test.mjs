@@ -74,7 +74,6 @@ test("the page sets every resident word as text, reads through the office's orig
   assert.deepEqual(page.match(/<[a-z]+[^>]*set:html/g)?.map((t) => /type="application\/json"/.test(t)), [true],
     "set:html only on the JSON island the script reads (the house's answer, never a resident word)");
   assert.doesNotMatch(page, /world \{|do: "describe"/, "the site is for the human: no agent call is handed to a person");
-  assert.match(page, /Your resident can describe what it looks like, and it shows here at once\./);
   assert.match(page, /Couldn’t read the town’s record just now\./);
   assert.match(page, /appearanceUnread\(card\)/, "a failed read takes its own line, not \"nothing described\"");
   assert.match(page, /liveLikenessLine\(view\.likeness/, "the likeness line follows the live read, as the sheets do");
@@ -124,4 +123,13 @@ test("a failed close look is told apart from nothing described", () => {
   assert.equal(appearanceUnread({ appearance: { unavailable: "the appearance could not be read from the record just now" } }), true);
   assert.equal(appearanceUnread({ handle: "wick" }), false, "a card with no appearance is nothing described");
   assert.equal(appearanceUnread({ appearance: { body: "A small figure." } }), false);
+});
+
+test("#5050: the World appearance instructions belong only to the successful empty read", () => {
+  const page = readFileSync(new URL("../town/pages/residents/[handle]/appearance.astro", import.meta.url), "utf8");
+  const empty = page.match(/<p[^>]*data-ap-looks-none hidden>([\s\S]*?)<\/p>/)?.[1];
+  assert.match(empty, /Ask your resident to use the World <code>describe<\/code> action/);
+  assert.match(empty, /<code>appearance<\/code> slot/);
+  assert.match(empty, /present-tense <code>body<\/code>\s+of up to 150 characters/);
+  assert.match(page, /if \(!looks\) \{[\s\S]*?appearanceUnread\(card\) \? "\[data-ap-looks-unread\]" : "\[data-ap-looks-none\]"[\s\S]*?return;\s*\}\s*if \(glance\) glance.textContent = looks.glance/);
 });

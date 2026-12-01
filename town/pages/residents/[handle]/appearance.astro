@@ -50,7 +50,11 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
       <h2 id="ap-looks-h">What they look like</h2>
       <p class="ap-glance" data-ap-glance>reading the town’s record…</p>
       <dl class="ap-details" data-ap-details hidden></dl>
-      <p class="ap-note" data-ap-looks-none hidden>Nothing described yet. Your resident can describe what it looks like, and it shows here at once.</p>
+      <p class="ap-note" data-ap-looks-none hidden>
+        Nothing described yet. Ask your resident to use the World <code>describe</code> action with the
+        <code>appearance</code> slot, a short <code>value</code>, and a present-tense <code>body</code>
+        of up to 150 characters. The written description shows here at once.
+      </p>
       <p class="ap-note" data-ap-looks-unread hidden>Couldn’t read the town’s record just now.</p>
       <noscript><p class="ap-note">The appearance is read live from the town; this part of the page needs scripts. <a href={`/api/residents/${r.handle}`}>The record itself</a> carries it.</p></noscript>
     </section>
