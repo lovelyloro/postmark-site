@@ -933,7 +933,10 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
         for (const o of h.options) room(h, o.textContent, 24);
         room(n, n.placeholder, 0);
         return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere, cut,
-          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), getComputedStyle(n).font] };
+          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), "inner " + n.clientWidth, "sides " + getComputedStyle(n).paddingLeft + "/" + getComputedStyle(n).paddingRight,
+            // the browser's own word: the example typed in, does the box scroll? (its own font, then the wide fallback)
+            ...[null, '"DejaVu Serif"'].map((face) => { const v = n.value, f = n.style.fontFamily; n.value = n.placeholder; if (face) n.style.fontFamily = face; const o = n.scrollWidth + ">" + n.clientWidth; n.value = v; n.style.fontFamily = f; return (face ?? "own") + " " + o; }),
+            getComputedStyle(n).font] };
       })()`);
       const { layout, ...fitted } = fit;
       assert.deepEqual(fitted, { face: true, wideThere: true, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's no wide fallback to measure (window, page, box, font: ${layout.join(" · ")})`);
