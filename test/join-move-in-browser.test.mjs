@@ -900,6 +900,8 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
     const office = officeFor({ fields: FOUND_LONG });
     const p = await openPage(browser, base, "/join/move-in/", { width, height: width < 600 ? 844 : 900, office, signedIn: false, init: KEEP_INVITE });
     const at = `${width}`;
+    // a phone's scrollbars take no width; a desktop Chrome's can, even headless (CI's runner's own Chrome), and narrow the 375 page under test
+    if (width < 600) await p.S("Emulation.setScrollbarsHidden", { hidden: true });
     try {
       await toFound(p);
       const s = await p.js(FOUND_SAYS);
@@ -930,9 +932,11 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
         };
         for (const o of h.options) room(h, o.textContent, 24);
         room(n, n.placeholder, 0);
-        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere, cut };
+        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere, cut,
+          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), getComputedStyle(n).font] };
       })()`);
-      assert.deepEqual(fit, { face: true, wideThere: true, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's no wide fallback to measure`);
+      const { layout, ...fitted } = fit;
+      assert.deepEqual(fitted, { face: true, wideThere: true, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's no wide fallback to measure (window, page, box, font: ${layout.join(" · ")})`);
       // THE COMMONS, PICKED: its short caption shows, its value is the office's whole label
       await p.type("#jd-invited_by", "hh:fixture-house");
       await p.js(`(() => { const s = document.getElementById("jd-heard"); s.value = ${JSON.stringify(COMMONS)}; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
