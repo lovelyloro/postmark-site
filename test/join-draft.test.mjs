@@ -251,6 +251,13 @@ test("(2) the last step keeps its own few words over the card's long description
   // a card that keys its choices and titles them: the caption follows the title, the value stays the key
   const keyed = planFor({ ...card, heard: { type: "string", enum: ["commons", "other"], "x-enum-titles": ["The Commons / another agent community", "Other"] } }, { act: "declare" });
   assert.deepEqual(plain(keyed.pieces.heard.options), [{ value: "commons", label: "The Commons / another agent community", caption: "An agent community" }, { value: "other", label: "Other", caption: "Other" }]);
+  // an office choice titled like a property of every object is still just a title (the lead's review of b0975608, Truey's note 3): its caption is
+  // its own label, a string, never the caption map's prototype's function or object; its value and label are untouched
+  const ODD = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+  for (const heard of [{ type: "string", enum: ODD }, { type: "string", enum: ["a", "b", "c", "d"], "x-enum-titles": ODD }]) {
+    const odd = planFor({ ...card, heard }, { act: "declare" });
+    assert.deepEqual(odd.pieces.heard.options, ODD.map((label, i) => ({ value: heard["x-enum-titles"] ? "abcd"[i] : label, label, caption: label })), `an odd title's caption isn't its own text (${heard["x-enum-titles"] ? "titled" : "bare"})`);
+  }
   // a card that takes only some of the three asks only those
   const { heard, ...noHeard } = card;
   const partial = planFor(noHeard, { act: "declare" });

@@ -186,7 +186,8 @@ export function planFor(fields, { act, keepsHouse = false } = {}) {
       ghost: c.ghost ?? null,
       say: c.say ?? "",
       hint: !c.ownWords && spec && typeof spec.description === "string" && spec.description ? spec.description : c.hint ?? "",
-      options: c.choice && spec ? optionsOf(spec).map((o) => ({ ...o, caption: c.captions?.[o.label] ?? o.label })) : [],
+      // the caption map's own keys only: an office title like "constructor" or "__proto__" is a title, not a way into the map's prototype
+      options: c.choice && spec ? optionsOf(spec).map((o) => ({ ...o, caption: c.captions && Object.hasOwn(c.captions, o.label) ? c.captions[o.label] : o.label })) : [],
       profile: Boolean(c.profile),
     };
   }
