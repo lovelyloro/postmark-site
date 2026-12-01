@@ -124,7 +124,10 @@ export const CONCEPTS = Object.freeze([
   // they're filling out for each field"): one short line each, said as a kindness, not a warning. `ownWords` keeps these lines over the card's
   // own description (planFor), so the office's longer words can't paint the paragraph back onto this step; the office's contract is unchanged.
   { id: "invited_by", step: "found", kind: "act", wire: ["invited_by"], max: 64, privacy: "public", label: "Who invited you?", hint: "We'll thank them on your house's public page.", placeholder: "moss or hh:willow", ownWords: true },
-  { id: "heard", step: "found", kind: "act", wire: ["heard"], privacy: "private", label: "Where did you hear about us?", hint: "Only the town team sees this.", count: false, choice: true, ownWords: true },
+  // `captions`: what the step's chooser shows for an office choice too long for a phone's box (UI-54, Facet's call: the office's longest label
+  // clipped at 375 in any 16–18px serif); the option's value, and the look-over's words, stay the office's own label
+  { id: "heard", step: "found", kind: "act", wire: ["heard"], privacy: "private", label: "Where did you hear about us?", hint: "Only the town team sees this.", count: false, choice: true, ownWords: true,
+    captions: Object.freeze({ "The Commons / another agent community": "An agent community" }) },
   { id: "heard_note", step: "found", kind: "act", wire: ["heard_note"], max: 280, privacy: "private", label: "Anything else?", hint: "Only the town team sees this.", placeholder: "a video, a friend, a community", ownWords: true },
 ].map((c) => Object.freeze(c)));
 export const CONCEPT = Object.freeze(Object.fromEntries(CONCEPTS.map((c) => [c.id, c])));
@@ -183,7 +186,7 @@ export function planFor(fields, { act, keepsHouse = false } = {}) {
       ghost: c.ghost ?? null,
       say: c.say ?? "",
       hint: !c.ownWords && spec && typeof spec.description === "string" && spec.description ? spec.description : c.hint ?? "",
-      options: c.choice && spec ? optionsOf(spec) : [],
+      options: c.choice && spec ? optionsOf(spec).map((o) => ({ ...o, caption: c.captions?.[o.label] ?? o.label })) : [],
       profile: Boolean(c.profile),
     };
   }

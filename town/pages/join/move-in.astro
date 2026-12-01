@@ -642,7 +642,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       for (const el of $$("[data-hint-for]")) { const p = plan.pieces[el.dataset.hintFor]; if (p && p.hint) el.textContent = p.hint; }
       // the heard question's own options, the office's list
       const heard = control("heard");
-      if (heard && plan.pieces.heard) for (const o of plan.pieces.heard.options) { const opt = document.createElement("option"); opt.value = o.value; opt.textContent = o.label; heard.appendChild(opt); }
+      // (each shows its caption, the step's shorter words where it has them; its value and its label, for the look-over, are the office's)
+      if (heard && plan.pieces.heard) for (const o of plan.pieces.heard.options) { const opt = document.createElement("option"); opt.value = o.value; opt.textContent = o.caption; opt.dataset.label = o.label; heard.appendChild(opt); }
       // the card's fields this design places nowhere
       drawExtra();
       // AN INVITATION LINK (POS-576): the invite box, when the card takes it and it is empty, takes the name /join/?invite= kept in this browser,
@@ -1046,7 +1047,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       ]);
       rowsInto($("[data-review-found-list]"), [
         ...(P.invited_by ? [["Who invited you?", v.invited_by, "public"]] : []),
-        ...(P.heard ? [["Where you heard", control("heard")?.selectedOptions?.[0]?.value ? control("heard").selectedOptions[0].textContent : "", "private"]] : []),
+        ...(P.heard ? [["Where you heard", control("heard")?.selectedOptions?.[0]?.value ? control("heard").selectedOptions[0].dataset.label ?? control("heard").selectedOptions[0].textContent : "", "private"]] : []),
         ...(P.heard_note ? [["Anything to add?", v.heard_note, "private"]] : []),
       ]);
       $("[data-review-found]").hidden = !(P.invited_by || P.heard || P.heard_note);
@@ -1325,8 +1326,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     /* the last step in big words (UI-54): question-sized labels in the question's own face, big boxes, one short line each; this step only */
     .jd-found .jd-sf { margin-top: 1.6em; }
     .jd-found .jd-sf-t { font-family: inherit; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: normal; margin-bottom: 0.4em; }
-    /* the boxes in the page's serif too: at 20px the monospace cut "A friend or another resident" short on a phone */
-    .jd-found .jd-sf input, .jd-found .jd-sf select { font-family: inherit; font-size: 20px; }
+    /* the boxes in the page's serif too, 17px with 10px sides on a phone, 20px on a desktop: measured so the whole example and every office
+       choice fit at 375 and 390 even in a wide fallback serif (DejaVu Serif, close to Android's), where 20px monospace or serif cut them short */
+    .jd-found .jd-sf input, .jd-found .jd-sf select { font-family: inherit; font-size: 17px; padding-left: 10px; padding-right: 10px; }
     .jd-found .jd-sf-hint { margin: 0.45em 0 0; font-size: 17px; }
     .jd-found .jd-found-private { margin-top: 2.2em; }
     .jd-found .jd-found-private .jd-sf:first-child { margin-top: 0; }
@@ -1334,6 +1336,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     @media (min-width: 621px) {
       .jd-found .jd-sf-t { font-size: 28px; }
       .jd-found .jd-found-more .jd-sf-t { font-size: 22px; }
+      .jd-found .jd-sf input, .jd-found .jd-sf select { font-size: 20px; padding-left: 0.85em; padding-right: 0.85em; }
     }
     /* a tag the script draws (the look-over's, "You're in"'s) has no scope attribute, so the tag's rules are the page's global ones */
     .jd-need, :global(.jd-tag) {

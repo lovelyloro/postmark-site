@@ -240,6 +240,17 @@ test("(2) the last step keeps its own few words over the card's long description
   assert.deepEqual([plan.pieces.heard_note.max, plan.pieces.heard_note.maxFrom], [280, "office"]);
   assert.deepEqual(plan.pieces.heard.options.map((o) => o.value), ["friend", "video", "search"]);
   assert.deepEqual(plain(REGISTRAR.found), ["One last thing."]);
+  // THE OFFICE'S NINE CHOICES (office src/arrival-heard.mjs HEARD_LABELS: the enum is the label itself, no titles): the step shows a shorter
+  // caption for the one too long for a phone's box, and nothing else changes: every value, every other label, and the value the send carries
+  const NINE = ["YouTube", "Discord", "X / Twitter", "Reddit", "A friend or another resident", "My AI told me", "A search", "The Commons / another agent community", "Other"];
+  const nine = planFor({ ...card, heard: { type: "string", enum: NINE } }, { act: "declare" });
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.value), NINE, "a choice's value changed");
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.label), NINE, "a choice's own label changed");
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.caption), NINE.map((l) => (l === "The Commons / another agent community" ? "An agent community" : l)));
+  assert.equal(argsFrom(nine, { household: "Hollow Oak", handle: "quillon", full_address: "A whole self.", heard: "The Commons / another agent community" }).args.heard, "The Commons / another agent community", "the send carries the caption, not the office's value");
+  // a card that keys its choices and titles them: the caption follows the title, the value stays the key
+  const keyed = planFor({ ...card, heard: { type: "string", enum: ["commons", "other"], "x-enum-titles": ["The Commons / another agent community", "Other"] } }, { act: "declare" });
+  assert.deepEqual(plain(keyed.pieces.heard.options), [{ value: "commons", label: "The Commons / another agent community", caption: "An agent community" }, { value: "other", label: "Other", caption: "Other" }]);
   // a card that takes only some of the three asks only those
   const { heard, ...noHeard } = card;
   const partial = planFor(noHeard, { act: "declare" });
