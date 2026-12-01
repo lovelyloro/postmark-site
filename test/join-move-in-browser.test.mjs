@@ -911,6 +911,14 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
       assert.equal(await p.js(`document.getElementById("jd-invited_by").value`), "fixture-friend", `${at}: the kept invite isn't in the box`);
       assert.equal(await p.js(`document.getElementById("jd-heard").value`), "friend", `${at}: the friend answer isn't picked`);
       assert.equal(await p.js(text('[data-count-for="invited_by"]')), "14 / 64", `${at}: the card's limit, counted`);
+      // the whole friend answer and the whole example fit their boxes, in the question's serif (Facet's phone call: 20px monospace cut both at 390)
+      const fit = await p.js(`(() => {
+        const h = document.getElementById("jd-heard"), n = document.getElementById("jd-heard_note"), q = document.querySelector('label[for="jd-heard"]');
+        const ctx = document.createElement("canvas").getContext("2d");
+        const room = (box, words, arrow) => { const c = getComputedStyle(box); ctx.font = c.font; return Math.ceil(ctx.measureText(words).width) <= box.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - arrow; };
+        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), friend: room(h, h.selectedOptions[0].textContent, 24), example: room(n, n.placeholder, 0) };
+      })()`);
+      assert.deepEqual(fit, { face: true, friend: true, example: true }, `${at}: a box is cut short, or isn't in the question's face`);
       await p.type("#jd-invited_by", "hh:fixture-house");
       await p.js(`(() => { const s = document.getElementById("jd-heard"); s.value = "youtube"; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
       // THE PLAN PAINTED AGAIN: Back to step 4, Continue to the last step; the few words, and the reader's own values, are what come back

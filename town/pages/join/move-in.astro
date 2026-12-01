@@ -1325,7 +1325,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     /* the last step in big words (UI-54): question-sized labels in the question's own face, big boxes, one short line each; this step only */
     .jd-found .jd-sf { margin-top: 1.6em; }
     .jd-found .jd-sf-t { font-family: inherit; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: normal; margin-bottom: 0.4em; }
-    .jd-found .jd-sf input, .jd-found .jd-sf select { font-size: 20px; }
+    /* the boxes in the page's serif too: at 20px the monospace cut "A friend or another resident" short on a phone */
+    .jd-found .jd-sf input, .jd-found .jd-sf select { font-family: inherit; font-size: 20px; }
     .jd-found .jd-sf-hint { margin: 0.45em 0 0; font-size: 17px; }
     .jd-found .jd-found-private { margin-top: 2.2em; }
     .jd-found .jd-found-private .jd-sf:first-child { margin-top: 0; }
