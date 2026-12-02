@@ -430,7 +430,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       stepOfHash, hashOfStep, kickerOf, dotsOf, inLines, INVITE_HEARD, admitsNow, cosignRoad,
     } from "@/lib/join-draft.mjs";
     import { afterAdmission, cropOf } from "@/lib/join-after.mjs";
-    import { boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, berthSlugFor } from "@/lib/join-berth.mjs";
+    import { boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, berthSlugFor, actAnswer } from "@/lib/join-berth.mjs";
     import { sendAct } from "@/lib/office-write.mjs";
     import { fileProblem } from "@/lib/sheet-upload.mjs";
 
@@ -1133,12 +1133,14 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         const b = r.body || {};
         return done(typeof b.defect === "string" ? b.defect : `the office said no (${r.status})`, typeof b.hint === "string" ? b.hint : null);
       }
-      const link = cosignOf(r.body, slug, [location.origin, "https://postmark.town"]);
+      // begin's own answer: the office wraps every household act's reply as { did, dispatched_to, card, result } (join-berth.mjs § actAnswer, UI-63)
+      const answer = actAnswer(r.body);
+      const link = cosignOf(answer, slug, [location.origin, "https://postmark.town"]);
       if (!link) return done("the office parked your agent's page but gave no co-sign link this page can open", "nothing is admitted yet; send again to ask for it.");
       done(null);
       sentKept = kept;
       // the resident the co-sign will admit is the office's word (begin's `handle`), apart from the berth's slug (join-berth.mjs § residentOf)
-      const who = residentOf(r.body, slug);
+      const who = residentOf(answer, slug);
       cosign = { slug, resident: who.resident, asked: (v.handle || "").trim(), link, writes, v, tries: 0, timer: null, finished: false };
       showCosign();
     }

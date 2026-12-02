@@ -15,9 +15,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords } from "../src/lib/join-berth.mjs";
+import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, actAnswer } from "../src/lib/join-berth.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
+// the office's own reply shapes (test/fixtures/office-join-replies.json names each source line; derived from office train/2026-w49 3f2a5c47)
+const REPLIES = JSON.parse(readFileSync(new URL("./fixtures/office-join-replies.json", import.meta.url), "utf8"));
+
+test("UI-63: begin's answer is read from the office's WRAPPED reply ({ did, dispatched_to, card, result }), once, for the link and the resident", () => {
+  const O = ["https://uat.postmark.town", "https://postmark.town"];
+  const body = REPLIES.beginOk;
+  // before UI-63 the page read the reply's top level: no link there, so "the office parked your agent's page but gave no co-sign link"
+  assert.equal(cosignOf(body, "quillon", O), null, "the top level carries no co-sign link (the J5 failure)");
+  const answer = actAnswer(body);
+  assert.equal(answer, body.result, "the act's own answer");
+  assert.equal(cosignOf(answer, "quillon", O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=quillon&b=1796217739");
+  // the resident is the office's word, apart from the berth's slug: the co-sign prompt names it and admission is checked against it
+  assert.deepEqual(plain(residentOf(answer, "quillon")), { resident: "quillon-of-hollow-oak", berth: "quillon", receiver: true });
+  // an older, unwrapped answer (no `result`) is read as it stands: the nullish compatibility path
+  const flat = { declared: "Hollow Oak", handle: "quillon", cosign_url: "https://postmark.town/api/oauth/berth-cosign?slug=quillon&b=1" };
+  assert.equal(actAnswer(flat), flat);
+  assert.equal(cosignOf(actAnswer(flat), "quillon", O), flat.cosign_url);
+  assert.equal(residentOf(actAnswer(flat), "quillon").resident, "quillon");
+});
+
+test("UI-63: a refusal, an unreadable reply or an unsafe link never becomes the co-sign prompt", () => {
+  const O = ["https://uat.postmark.town", "https://postmark.town"];
+  // the office's refusal inside the act ({ ...bounce, ...done }): no result, no link
+  const refused = REPLIES.beginRefused;
+  assert.equal(cosignOf(actAnswer(refused), "quillon", O), null);
+  for (const odd of [null, undefined, "parked", 7, [], { result: "ok" }, { result: [] }, { result: null }])
+    assert.equal(cosignOf(actAnswer(odd), "quillon", O), null, JSON.stringify(odd));
+  // `result: null` falls back to the top level, which carries no link either
+  assert.equal(actAnswer({ result: null, did: "begin" })?.did, "begin");
+  // a wrapped answer naming another place, another berth or plain http is not followed (cosignOf's checks, unchanged, on the unwrapped answer)
+  const wrap = (cosign_url) => ({ ...REPLIES.beginOk, result: { ...REPLIES.beginOk.result, cosign_url } });
+  for (const bad of ["https://elsewhere.example/api/oauth/berth-cosign?slug=quillon", "https://uat.postmark.town/api/oauth/berth-cosign?slug=someone-else", "http://uat.postmark.town/api/oauth/berth-cosign?slug=quillon", "javascript:alert(1)"])
+    assert.equal(cosignOf(actAnswer(wrap(bad)), "quillon", O), null, bad);
+});
 
 test("the board is keyless and names only the slug", () => {
   const r = boardRequest("https://office.invalid", " quillon ");
@@ -132,7 +166,10 @@ test("admission is the berth key's /me naming the handle; the berth's own standi
 test("the page binds the co-sign to the office's resident: shown, checked for admission, and the finishing writes' target", () => {
   const page = readFileSync(new URL("../town/pages/join/move-in.astro", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
-  assert.match(script, /const who = residentOf\(r\.body, slug\);\s*cosign = \{ slug, resident: who\.resident, asked: \(v\.handle \|\| ""\)\.trim\(\)/);
+  // UI-63: begin's own answer, read ONCE from the office's wrapped reply, for the link and the resident alike
+  assert.match(script, /const answer = actAnswer\(r\.body\);\s*const link = cosignOf\(answer, slug, \[location\.origin, "https:\/\/postmark\.town"\]\);/);
+  assert.match(script, /const who = residentOf\(answer, slug\);\s*cosign = \{ slug, resident: who\.resident, asked: \(v\.handle \|\| ""\)\.trim\(\)/);
+  assert.doesNotMatch(script, /cosignOf\(r\.body|residentOf\(r\.body/, "never the reply's top level");
   assert.match(script, /put\("\[data-cosign-handle\]", cosign\.resident\)/);
   assert.match(script, /residentWords\(cosign\.asked, cosign\.resident\)/);
   assert.match(script, /if \(!admittedBy\(me, cosign\.resident\)\)/);
