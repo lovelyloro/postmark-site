@@ -58,9 +58,10 @@ test("(2) the resident page draws its face, its editor's fields and its Address 
   assert.match(HOUSE, /^import "@\/styles\/resident-page\.css";$/m);
   assert.match(HOUSE, /<div class="res rpage" data-profile data-member=\{t\.handle\}/);
   assert.match(HOUSE, /<div class="res res-rest rpage" data-member=\{t\.handle\}/);
-  assert.match(HOUSE, /<HalloweenMotif spot="resident" \/><ResidentFace face=\{\{/);
+  // CORE-178: the page asks the face and the Address card for the site's one mention (resident-mention-callsites.test.mjs holds their branches)
+  assert.match(HOUSE, /<HalloweenMotif spot="resident" \/><ResidentFace mention face=\{\{/);
   assert.match(HOUSE, /<ProfileEditorFields handle=\{t\.handle\}/);
-  assert.match(HOUSE, /<AddressCardFace name=\{t\.name\} line=\{t\.addressLine\} \/>/);
+  assert.match(HOUSE, /<AddressCardFace name=\{t\.name\} handle=\{t\.handle\} line=\{t\.addressLine\} \/>/);
   // no second copy of the pieces' markup is left in the page
   for (const gone of ['<header class="profile-bubble"', '<div class="profile-avatar"', '<div class="profile-edit-grid">', '<span class="bcard-kind">Address</span>']) assert.equal(HOUSE.includes(gone), false, `${gone} is still drawn by Household itself`);
 });

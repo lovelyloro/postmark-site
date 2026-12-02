@@ -173,9 +173,17 @@ async function openPage(b, base, path, { auth = null, width = 1440, height = 900
 
 // THE SHOWN ONE: a household's page draws every resident's card and shows the active one, so a selector finds the first DRAWN match
 const SHOWN = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getClientRects().length > 0) ?? null`;
-// what a named control shows: its visible words (innerText leaves out the display:none label), its href and classes
+// what a named control shows: its visible words (innerText leaves out the display:none label), its href and classes. CORE-178: the resident's
+// name in the button is the site's one mention, whose face (a monogram letter or a picture) is aria-hidden by design, so `said` is the shown
+// words without it (the face is hidden for the read, then put back), and `mention` whether the shown name is the mention
 const CONTROL = (sel) => `(() => { const e = ${SHOWN(sel)}; if (!e) return null;
-  return { text: e.innerText.replace(/\\s+/g, " ").trim(), href: e.getAttribute("href"), cls: e.className, shown: e.getClientRects().length > 0,
+  const text = e.innerText.replace(/\\s+/g, " ").trim();
+  const hid = [...e.querySelectorAll('[aria-hidden="true"]')].map((h) => [h, h.style.display]);
+  hid.forEach(([h]) => { h.style.display = "none"; });
+  const said = e.innerText.replace(/\\s+/g, " ").trim();
+  hid.forEach(([h, d]) => { h.style.display = d; });
+  return { text, said, href: e.getAttribute("href"), cls: e.className, shown: e.getClientRects().length > 0,
+    mention: [...e.querySelectorAll(".rm")].some((m) => m.getClientRects().length > 0),
     lens: document.documentElement.hasAttribute("data-lens") }; })()`;
 
 // the pages, chosen from the build: a resident with letters (the action row), one with an empty mailbox (its own button), a pair page
@@ -227,11 +235,13 @@ test("a resident's write buttons: 'Sign in to write' with no, a malformed or an 
         if (SIGNED_IN.has(state)) {
           assert.equal(c.lens, true, `${state}: the layout's lens is on`);
           assert.match(c.text, /^✍ Write to \S/, `${state} at ${width}: the button keeps its named words`);
+          assert.equal(c.mention, true, `${state} at ${width}: the name is the site's one mention (CORE-178)`);
         } else {
           assert.equal(c.lens, false, `${state}: the layout's lens is off`);
           assert.equal(c.text, SIGN_IN_TO_WRITE, `${state} at ${width}: the button says "Sign in to write"`);
+          assert.equal(c.mention, false, `${state} at ${width}: the hidden named label's mention is not shown`);
         }
-        assert.equal(await p.axName(sel), c.text, `${state}: its accessible name is the label shown`);
+        assert.equal(await p.axName(sel), c.said, `${state}: its accessible name is the label shown (the mention's aria-hidden face aside)`);
         await p.close();
       }
     }

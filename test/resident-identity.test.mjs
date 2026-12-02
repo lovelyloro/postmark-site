@@ -108,7 +108,10 @@ test("WLD-256: every Site caller hands the provider on by reference, so World's 
   const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(read("../src/lib/circle-reader-mount.mjs"), /\.\.\.\(typeof identityForSpeaker === "function" \? \{ identityForSpeaker \} : \{\}\)/, "mountRoom passes the function itself");
   assert.match(read("../src/lib/world-identity.mjs"), /mod\.setViewerIdentityForSpeaker\(app, identityProvider\(/, "the World page sets the provider itself");
-  assert.match(read("../town/pages/conversations/index.astro"), /\{ identityForSpeaker: identityProvider\(document, speakerFaces,/);
+  // the Conversations door composes the provider with week 50's human hook (the reader takes one hook): the provider is itself the resident half,
+  // and the composition takes the second argument and hands it to both halves (the composition is run below)
+  assert.match(read("../town/pages/conversations/index.astro"), /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces,/);
+  assert.match(read("../town/pages/conversations/index.astro"), /identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| \(resident && resident\(handle, opts\)\) \|\| null/);
   assert.match(read("../town/pages/events/[host]/[slug].astro"), /identityForSpeaker: speakerIdentity \}\)/);
   for (const f of ["../src/lib/circle-reader-mount.mjs", "../src/lib/world-identity.mjs", "../town/pages/conversations/index.astro", "../town/pages/events/[host]/[slug].astro"]) {
     assert.doesNotMatch(read(f), /identityForSpeaker\s*[:=]\s*\(\s*\w+\s*\)\s*=>/, `${f}: no one-argument wrapper around the provider`);
@@ -416,7 +419,35 @@ test("TEXT PIN: the Conversations door builds the identity from the poller's fac
   assert.doesNotMatch(door, /import "@\/styles\//, "the door's module imports no stylesheet (the browser harness serves it raw)");
   for (const m of door.matchAll(/^\s*import [^;]*?from "(@\/[^"]+)"/gm)) assert.match(m[1], /^@\/lib\//, `the door imports only @/lib modules: ${m[1]}`);
   assert.match(src, /hostOwnsHeader = false, primed = null, onCircleRead = null, speakerFaces = null \} = \{\}\) \{/, "the door takes the faces getter (after CORE-156's primed and onCircleRead)");
-  assert.match(src, /\.\.\.\(typeof speakerFaces === "function" \? \{ identityForSpeaker: identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) \} : \{\}\),/);
+  // CORE-178 x week 50: the resident half of the reader's ONE hook (week 50's human hook, postmark#5058 / WLD-248, is the other; the test below runs it)
+  assert.match(src, /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null\),/);
   assert.match(src, /<div hidden data-resident-aliases=\{JSON\.stringify\(mentionAliases\)\}><\/div>/, "the build's renames on the page (no new read)");
   assert.equal((src.match(/speakerFaces: function \(\) \{ return faces; \},/g) ?? []).length, 2, "every card's reader and the one conversation's");
+});
+
+// CORE-178 x week 50 (the merge's one semantic seam on this page): week 50 hands the reader the host's HUMAN identity (postmark#5058 / WLD-248, a
+// house's human: chip and chosen name, null for a resident); CORE-178 hands it the resident mention (null for a human). The reader takes one hook, so
+// the door composes them. This runs the door's own composition, lifted from the page's text, on stand-in halves.
+test("the Conversations door's one hook: the human's for a human, the resident's mention for a resident, the call's options to both, nothing when neither", () => {
+  const src = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const m = /\.\.\.(\(\(human, resident\) => [\s\S]*?: \{\}\)\))\(typeof identityForSpeaker === "function"/.exec(src);
+  assert.ok(m, "the composition is found in the door");
+  const compose = new Function(`return ${m[1]};`)();
+  const calls = [];
+  const human = (h, o) => { calls.push(["human", h, o]); return /^human-of-./.test(h) ? { who: "human", h } : null; };
+  const resident = (h, o) => { calls.push(["resident", h, o]); return h === "wren-alder" ? { who: "resident", h, o } : null; };
+  const { identityForSpeaker: both } = compose(human, resident);
+  assert.deepEqual(both("human-of-fox"), { who: "human", h: "human-of-fox" }, "a house's human: the human hook's chip and chosen name");
+  assert.deepEqual(both("wren-alder", { link: false }), { who: "resident", h: "wren-alder", o: { link: false } }, "a resident: the mention, with the call's options (WLD-256)");
+  assert.deepEqual(calls.slice(-2), [["human", "wren-alder", { link: false }], ["resident", "wren-alder", { link: false }]], "both halves take the second argument");
+  assert.equal(both("never-was"), null, "neither: null, the reader's own byline");
+  // either half alone still works; neither hands the reader nothing (a reader without the option is unchanged)
+  assert.deepEqual(compose(human, null).identityForSpeaker("human-of-fox"), { who: "human", h: "human-of-fox" });
+  assert.equal(compose(human, null).identityForSpeaker("wren-alder"), null);
+  assert.deepEqual(compose(null, resident).identityForSpeaker("wren-alder"), { who: "resident", h: "wren-alder", o: undefined });
+  assert.deepEqual(compose(null, null), {});
+  // and with the real provider as the resident half
+  const real = compose(human, identityProvider(doc, () => FACES)).identityForSpeaker;
+  assert.equal(real("wren-alder").attrs.href, "/residents/wren-alder/", "the provider's linked mention by default");
+  assert.equal(real("wren-alder", { link: false }).attrs.href, undefined, "{ link: false } reaches the provider through the composition");
 });

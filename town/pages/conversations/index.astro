@@ -1227,8 +1227,8 @@ for (const h of declaredHouses()) {
             setTimeout(function () { if (card.__cr && card.__cr.reader) card.__cr.reader.showRoom(); location.hash = "circle-" + encodeURIComponent(id); }, 0);
           },
           faceForSpeaker: faceForSpeaker,
-          speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these
-          identityForSpeaker: identityForSpeaker,         // WLD-248: and each house's human's (chip and chosen name)
+          speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these (WLD-248's human hook next)
+          identityForSpeaker: identityForSpeaker,
           noteCaptions: noteCaptionsIn,
           hostOwnsHeader: true,
         }).then(function (m) {

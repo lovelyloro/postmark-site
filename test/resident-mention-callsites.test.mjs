@@ -269,6 +269,9 @@ const DECLARED = {
   "town/pages/residents/[handle]/view/[rendition].astro": [3, "the back link and the picker's navigation (the byline is moved)"],
   "town/pages/window/[handle].astro": [1, "a permanent redirect to the resident's window"],
   "town/components/HouseholdPage.astro": [1, "the old ?resident= address, redirected to the resident's page"],
+  // (week 50, met by CORE-178's census at the merge)
+  "src/lib/visitor-landing.mjs": [1, "a landing home's \"visit this home →\" link; the home's owner beside it is drawn as the mention (VisitorLanding.astro)"],
+  "src/lib/join-draft.mjs": [1, "inLines' pageHref: the \"You're in\" link to the new resident's page (move-in.astro sets it on its own words)"],
   // a household's key, kept distinct from residents (Facet, 17:38Z)
   "town/pages/town/index.astro": [1, "a think-tank backer row: a HOUSEHOLD key under /residents/, not a resident handle, so never drawn as a resident mention"],
   // uncalled, or retired (an open sibling PR is no boundary: Facet, ~19:1xZ)
@@ -384,12 +387,19 @@ test("the own page's visible person labels and the rendition back label are the 
   const page = code(read("town/components/Household.astro"));
   const raw = [...page.matchAll(/(?<![=$])\{t\.name\}/g)];
   assert.equal(raw.length, 0, `a visible label still paints t.name: ${raw.map((m) => page.slice(m.index - 40, m.index + 12).replace(/\s+/g, " ")).join(" | ")}`);
-  assert.match(page, /<h1><ResidentMention handle=\{t\.handle\} link=\{false\} noFace whole \/><\/h1>/, "the heading: whole, and no second face beside the bubble's avatar");
-  assert.match(page, /✍ Write to <ResidentMention handle=\{t\.handle\} link=\{false\} noFace whole surface=\{BTN_PLATE\} \/><\/a>/, "the header's Write button, inked for the button's gold");
-  assert.match(page, /✍ Write to <ResidentMention handle=\{t\.handle\} link=\{false\} whole surface=\{BTN_PLATE\} \/><\/a>/, "the empty mailbox's Write button, likewise");
+  // week 50 (CORE-188) moved the heading, the avatar and the Address card's title into src/components/resident/'s shared pieces; the page asks
+  // them for the mention (`mention`, `handle`), and the join's draft branches inside them are untouched
+  const face = code(read("src/components/resident/ResidentFace.astro"));
+  const card = code(read("src/components/resident/AddressCardFace.astro"));
+  assert.match(page, /<ResidentFace mention face=\{\{/, "the resident page asks its face for the mention");
+  assert.match(face, /<h1>\{mention \? <ResidentMention handle=\{f\.handle\} link=\{false\} noFace whole \/> : f\.name\}<\/h1>/, "the heading: whole, and no second face beside the bubble's avatar");
+  assert.match(page, /✍ Write to <ResidentMention handle=\{t\.handle\} link=\{false\} noFace whole surface=\{BTN_PLATE\} \/><\/span>/, "the header's Write button, inked for the button's gold (UI-49's signed-in label)");
+  assert.match(page, /✍ Write to <ResidentMention handle=\{t\.handle\} link=\{false\} whole surface=\{BTN_PLATE\} \/><\/span>/, "the empty mailbox's Write button, likewise");
   assert.match(page, /const BTN_PLATE = "#e8c48b";/, "the solid button's darker gradient stop (--pm-gold)");
-  assert.ok((page.match(/<ResidentMention handle=\{t\.handle\} link=\{false\} whole \/>/g) ?? []).length >= 13, "the cards, window, marks, projects and letters labels, with their faces");
-  assert.match(page, /<img src=\{t\.avatarUrl\} alt=\{t\.name\} \/>/, "the avatar's alt stays plain text");
+  assert.ok((page.match(/<ResidentMention handle=\{t\.handle\} link=\{false\} whole \/>/g) ?? []).length >= 12, "the Window card, window, marks, projects and letters labels, with their faces");
+  assert.match(page, /<AddressCardFace name=\{t\.name\} handle=\{t\.handle\} line=\{t\.addressLine\} \/>/, "the Address card is handed the handle");
+  assert.match(card, /\{handle \? <ResidentMention handle=\{handle\} link=\{false\} whole \/> : name\}/, "the Address card's title: the mention, with its face");
+  assert.match(face, /<img src=\{f\.avatarUrl\} alt=\{f\.name\} \/>/, "the avatar's alt stays plain text");
   assert.match(page, /aria-label=\{`Visit \$\{t\.name\}`\}/, "ARIA stays plain text");
   // the rendition page's back label
   const rv = read("town/pages/residents/[handle]/view/[rendition].astro");
