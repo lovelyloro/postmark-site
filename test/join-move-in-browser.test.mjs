@@ -187,7 +187,7 @@ const arrivalOf = (fields) => ({ town: "fixture", join: { how: "POST /households
   properties: Object.fromEntries(Object.entries(fields).map(([k, { required, ...spec }]) => [k, spec])),
   required: Object.entries(fields).filter(([, s]) => s.required).map(([k]) => k) } } });
 
-async function openPage(b, base, path, { width, height = 900, office, signedIn = true }) {
+async function openPage(b, base, path, { width, height = 900, office, signedIn = true, init = "" }) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -202,7 +202,8 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
   // `signedIn: "lapsed"` seeds a sign-in this browser once held, past its time (an invented token, obtained two hours ago for one)
   const seed = signedIn === "lapsed" ? `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-old-token", obtained: Date.now() - 7200e3, expires_in: 3600 }));`
     : signedIn ? `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 }));` : `localStorage.removeItem("pm.oauth.token");`;
-  await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { ${seed} localStorage.removeItem("pm.invite"); localStorage.removeItem("mcp-proto.history"); } catch {}` });
+  // `init`: a test's own words for the new page, after the seed (an invite this browser kept, say)
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { ${seed} localStorage.removeItem("pm.invite"); localStorage.removeItem("mcp-proto.history"); } catch {} ${init}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   b.listeners.push((m) => {
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
@@ -841,6 +842,152 @@ test("A PHONE FRAME: every step fits 375 wide with no sideways scroll, her butto
     await fits("the look-over");
     assert.equal(await p.js(whole), true, "the long line is cut or doesn't wrap at 375 on the look-over, the page as the town will show it");
   } finally { await p.close(); }
+});
+
+// UI-54 · THE LAST STEP IN BIG WORDS (Darko, 2026-12-01: "super big font … big words, not that many words, make it super obvious and clear what
+// they're filling out for each field"). The brief's falsifier: the real renderer, a card whose three found fields carry the office's long
+// descriptions, and an invite this browser kept; then the plan painted again (Back, then Continue). Neither the old prose nor the office's words
+// may come back, the invite's values stay and stay editable, and the keyboard walks her actions and the three controls in order.
+const LONG = "OFFICE-LONG: Public: it goes on your house's record. Private: it stays with the town's operators, and only weekly counts ever leave the office.";
+const { motto: _motto, ...NEXT_FOUND } = NEXT;
+// the office's own nine choices (office src/arrival-heard.mjs HEARD_LABELS: the enum is the label itself, no titles), its longest the Commons
+const NINE = ["YouTube", "Discord", "X / Twitter", "Reddit", "A friend or another resident", "My AI told me", "A search", "The Commons / another agent community", "Other"];
+const COMMONS = "The Commons / another agent community", COMMONS_SHOWN = "An agent community";
+const FOUND_LONG = { ...NEXT_FOUND, invited_by: { ...NEXT.invited_by, description: LONG }, heard: { type: "string", enum: NINE, description: LONG }, heard_note: { ...NEXT.heard_note, description: LONG } };
+// an invite link kept in this browser; the build's roll is empty in a checkout no fetch has run in (households-read.json), so the page is given
+// the one invented name a fetched build's roll would hold, before its script reads it
+const KEEP_INVITE = `try { localStorage.setItem("pm.invite", JSON.stringify({ name: "fixture-friend", at: Date.now() })); } catch {}
+  document.addEventListener("readystatechange", () => { const g = document.querySelector("[data-gate-act]"); if (g && !g.dataset.inviteRoll.includes("fixture-friend")) g.dataset.inviteRoll = JSON.stringify([...JSON.parse(g.dataset.inviteRoll || "[]"), "fixture-friend"]); });`;
+const toFound = async (p) => {
+  await p.until(STEP("household"), "step 1");
+  await p.type("#jd-household", "Fixture Found");
+  await p.click("[data-jf-next]");
+  await p.until(STEP("who"), "step 2");
+  await p.type("#jd-handle", "fixture-found");
+  await p.click("[data-jf-next]");
+  await p.until(STEP("describe"), "step 3");
+  await p.type("#jd-full_address", "A fixture's whole self.");
+  await p.click("[data-jf-next]");
+  await p.until(STEP("more"), "step 4");
+  await p.click("[data-jf-skip]");
+  await p.until(STEP("found"), "step 5");
+};
+// what the step shows and what a screen reader hears from it: her words, its labels, each box's description, and its type sizes in px
+const FOUND_SAYS = `(() => {
+  const s = document.querySelector('[data-step="found"]');
+  const shown = (e) => !!e && e.getClientRects().length > 0;
+  const said = (id) => { const b = document.getElementById(id); return shown(b) ? (b.getAttribute("aria-describedby") || "").split(" ").map((d) => document.getElementById(d)?.textContent.trim()).join(" | ") : null; };
+  const px = (sel) => { const e = document.querySelector(sel); return shown(e) ? parseFloat(getComputedStyle(e).fontSize) : null; };
+  return { words: s.innerText, her: [...document.querySelectorAll('[data-reg-at="act"] [data-reg-words]')].map((r) => r.textContent.trim()).join(""),
+    labels: [...s.querySelectorAll("label")].filter(shown).map((l) => l.textContent.trim()), tags: s.querySelectorAll(".jd-tag").length,
+    invited: said("jd-invited_by"), heard: said("jd-heard"), note: said("jd-heard_note"),
+    px: [px('label[for="jd-invited_by"]'), px('label[for="jd-heard"]'), px('label[for="jd-heard_note"]'), px("#jd-invited_by"), px("#jd-heard"), px("#jd-heard_note")],
+    group: (() => { const g = s.querySelector("[data-found-private]"); return { hidden: g.hidden, height: g.getBoundingClientRect().height }; })(),
+    sideways: document.documentElement.scrollWidth > innerWidth + 1 };
+})()`;
+const THANKS = "We'll thank them on your house's public page.", TEAM = "Only the town team sees this.";
+const fewWords = (s, where) => {
+  for (const old of ["OFFICE-LONG", "Public:", "Private", "operators", "weekly counts", "If an invite link", "resident's handle"]) assert.ok(!s.words.includes(old), `${where}: "${old}" is back on the step`);
+  assert.equal(s.tags, 0, `${where}: a public/private badge is back`);
+  assert.equal((s.words.match(/thank them/g) ?? []).length, s.invited ? 1 : 0, `${where}: the thank-you isn't said once`);
+  assert.equal((s.words.match(new RegExp(TEAM, "g")) ?? []).length, s.heard || s.note ? 1 : 0, `${where}: the town team's line isn't said once`);
+  assert.equal(s.sideways, false, `${where}: sideways scroll`);
+};
+
+test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a restored invite, painted twice, leave the few big words, the invite's values (editable) and the keyboard's road", { skip: SKIP }, async () => {
+  await setup();
+  for (const width of [1440, 390, 375]) {
+    const office = officeFor({ fields: FOUND_LONG });
+    const p = await openPage(browser, base, "/join/move-in/", { width, height: width < 600 ? 844 : 900, office, signedIn: false, init: KEEP_INVITE });
+    const at = `${width}`;
+    // a phone's scrollbars take no width; a desktop Chrome's can, even headless (CI's runner's own Chrome), and narrow the 375 page under test
+    if (width < 600) await p.S("Emulation.setScrollbarsHidden", { hidden: true });
+    try {
+      await toFound(p);
+      const s = await p.js(FOUND_SAYS);
+      assert.equal(s.her, "One last thing.", `${at}: her words`);
+      assert.equal(await p.js(`document.querySelector('[data-step="found"] h2').textContent.trim()`), "How did you find us?");
+      assert.deepEqual(s.labels, ["Who invited you?", "Where did you hear about us?", "Anything else?"], `${at}: the questions`);
+      assert.deepEqual([s.invited, s.heard, s.note], [THANKS, TEAM, TEAM], `${at}: each box's description, the line beside it`);
+      fewWords(s, at);
+      // question-sized: 24px on a phone, 28px on a desktop; the follow-up a step down; the boxes' words 17px on a phone, 20px on a desktop
+      assert.deepEqual(s.px, width < 600 ? [24, 24, 20, 17, 17, 17] : [28, 28, 22, 20, 20, 20], `${at}: the type`);
+      // the invite, restored by the page itself: the inviter's box and the friend answer, both still the reader's to change
+      assert.equal(await p.js(`document.getElementById("jd-invited_by").value`), "fixture-friend", `${at}: the kept invite isn't in the box`);
+      assert.equal(await p.js(`document.getElementById("jd-heard").value`), "A friend or another resident", `${at}: the friend answer isn't picked`);
+      assert.equal(await p.js(text('[data-count-for="invited_by"]')), "14 / 64", `${at}: the card's limit, counted`);
+      // the office's choices as the chooser holds them: every value the office's own, one caption shorter
+      assert.deepEqual(await p.js(`[...document.getElementById("jd-heard").options].slice(1).map((o) => [o.value, o.textContent])`), NINE.map((l) => [l, l === COMMONS ? COMMONS_SHOWN : l]), `${at}: the choices`);
+      // THE PHONE FIT (Facet's call): every choice the chooser shows and the whole example fit their boxes, in the question's serif as this browser
+      // draws it AND in the wide fallback a phone with none of the page's named serifs gets (DejaVu Serif, close to Android's; CI's runner's).
+      // A text box answers for itself: the words typed in, does it scroll? (A canvas estimate doesn't round glyphs as the page does: on CI's runner
+      // it called the example 262px against 256 while the box itself held it without scrolling.) The instrument is checked: words far too long
+      // for any box must scroll. A chooser has no such answer, so its shown choice is measured against its inner room, less ~24px for the arrow.
+      const fit = await p.js(`(() => {
+        const h = document.getElementById("jd-heard"), n = document.getElementById("jd-heard_note"), q = document.querySelector('label[for="jd-heard"]');
+        const ctx = document.createElement("canvas").getContext("2d");
+        const width = (font, words) => { ctx.font = font; return Math.ceil(ctx.measureText(words).width); };
+        const wideThere = width('40px "DejaVu Serif"', "mmmm iiii") !== width('40px "no-such-face-ui54"', "mmmm iiii");
+        const FACES = [null, '"DejaVu Serif"'];
+        const scrolls = (box, words, face) => { const v = box.value, f = box.style.fontFamily; box.value = words; if (face) box.style.fontFamily = face; const o = box.scrollWidth > box.clientWidth; box.value = v; box.style.fontFamily = f; return o; };
+        const cut = [];
+        for (const face of FACES) if (scrolls(n, n.placeholder, face)) cut.push(n.placeholder + " (" + (face ?? "its own serif") + ")");
+        for (const o of h.options) {
+          const c = getComputedStyle(h), has = h.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - 24;
+          for (const font of [c.font, c.fontSize + ' "DejaVu Serif"']) { const need = width(font, o.textContent); if (need > has) cut.push(o.textContent + " (" + font.split(" ").slice(-2).join(" ") + "): " + need + " of " + Math.floor(has)); }
+        }
+        return { face: [h, n].every((b) => getComputedStyle(b).fontFamily === getComputedStyle(q).fontFamily && !/mono/i.test(getComputedStyle(b).fontFamily.split(",")[0])), wideThere,
+          blind: FACES.filter((face) => !scrolls(n, "m".repeat(200), face)).length, cut,
+          layout: [innerWidth, document.documentElement.clientWidth, Math.round(n.getBoundingClientRect().width), "inner " + n.clientWidth, "sides " + getComputedStyle(n).paddingLeft + "/" + getComputedStyle(n).paddingRight, getComputedStyle(n).font] };
+      })()`);
+      const { layout, ...fitted } = fit;
+      assert.deepEqual(fitted, { face: true, wideThere: true, blind: 0, cut: [] }, `${at}: a box is cut short, isn't in the question's face, or there's nothing to measure with (window, page, box: ${layout.join(" · ")})`);
+      // THE COMMONS, PICKED: its short caption shows, its value is the office's whole label
+      await p.type("#jd-invited_by", "hh:fixture-house");
+      await p.js(`(() => { const s = document.getElementById("jd-heard"); s.value = ${JSON.stringify(COMMONS)}; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+      const picked = `[document.getElementById("jd-heard").value, document.getElementById("jd-heard").selectedOptions[0].textContent]`;
+      assert.deepEqual(await p.js(picked), [COMMONS, COMMONS_SHOWN], `${at}: the Commons picked`);
+      // THE PLAN PAINTED AGAIN: Back to step 4, Continue to the last step; the few words, and the reader's own values, are what come back
+      await p.click("[data-jf-back]");
+      await p.until(STEP("more"), "back to step 4");
+      await p.click("[data-jf-next]");
+      await p.until(STEP("found"), "step 5 again");
+      const again = await p.js(FOUND_SAYS);
+      assert.deepEqual([again.her, again.invited, again.heard, again.note], ["One last thing.", THANKS, TEAM, TEAM], `${at}: painted again`);
+      fewWords(again, `${at}, painted again`);
+      assert.equal(await p.js(`document.getElementById("jd-invited_by").value`), "hh:fixture-house", `${at}: the reader's edit was overwritten`);
+      assert.deepEqual(await p.js(picked), [COMMONS, COMMONS_SHOWN], `${at}: the Commons, painted again`);
+      // THE KEYBOARD'S ROAD: the three controls in order, then back up into her actions (Skip for now, Continue)
+      await p.click('label[for="jd-invited_by"]');
+      const focused = () => p.js(`(() => { const a = document.activeElement; return a.id || (a.matches("[data-jf-skip]") ? "skip" : a.matches("[data-jf-next]") ? "continue" : a.tagName.toLowerCase()); })()`);
+      const road = [await focused()];
+      for (const mods of [0, 0, 8, 8, 8, 8]) { await p.key("Tab", mods); road.push(await focused()); }
+      assert.deepEqual(road, ["jd-invited_by", "jd-heard", "jd-heard_note", "jd-heard", "jd-invited_by", "skip", "continue"], `${at}: the keyboard's road`);
+      // Continue still goes on, and the look-over says what was given, in the office's own words (the step's caption is the step's only)
+      await p.click("[data-jf-next]");
+      await p.until(STEP("review"), "the look-over");
+      const looked = await p.js(text("[data-review-found-list]"));
+      assert.ok(looked.includes("hh:fixture-house") && looked.includes(COMMONS), `${at}: the look-over lost the answers: ${looked}`);
+      assert.ok(!looked.includes(COMMONS_SHOWN), `${at}: the look-over shows the step's caption: ${looked}`);
+    } finally { await p.close(); }
+  }
+  // A CARD THAT TAKES FEWER: no private answers, and the pair (and its line) takes no room; only the note, and the line still covers it
+  const { heard: _h, heard_note: _n, ...inviterOnly } = FOUND_LONG;
+  const { heard: _h2, ...noteOnly } = FOUND_LONG;
+  for (const [fields, want] of [[inviterOnly, { labels: ["Who invited you?"], group: { hidden: true, height: 0 } }], [noteOnly, { labels: ["Who invited you?", "Anything else?"], group: { hidden: false } }]]) {
+    const office = officeFor({ fields });
+    const p = await openPage(browser, base, "/join/move-in/", { width: 390, height: 844, office, signedIn: false });
+    try {
+      await toFound(p);
+      const s = await p.js(FOUND_SAYS);
+      const at = `390, a card with ${want.labels.join(" + ")}`;
+      assert.deepEqual(s.labels, want.labels, at);
+      assert.equal(s.group.hidden, want.group.hidden, `${at}: the private pair`);
+      if (want.group.hidden) assert.equal(s.group.height, 0, `${at}: an empty private pair takes room`);
+      else assert.equal(s.note, TEAM, `${at}: the note isn't described by the town team's line`);
+      fewWords(s, at);
+    } finally { await p.close(); }
+  }
 });
 
 test("/join/: Regina from the moment you press Join, her question first, her two answers, and her bubble on every screen of both lanes", { skip: SKIP }, async () => {

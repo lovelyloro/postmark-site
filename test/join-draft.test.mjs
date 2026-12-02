@@ -224,6 +224,46 @@ test("(2) a piece the act does not take is not asked (a berth's handle, an add-r
   assert.ok(!add.steps.includes("found"));
 });
 
+// UI-54 (Darko, 2026-12-01: "big words, not that many words, make it super obvious and clear what they're filling out for each field")
+test("(2) the last step keeps its own few words over the card's long descriptions, and only there; its values, limits and choices stay the card's", () => {
+  const LONG = "OFFICE-LONG: Private: it stays with the town's operators, and only weekly counts ever leave the office.";
+  const card = { ...DECLARE_F22, household: { ...DECLARE_F22.household, description: "OFFICE: the name your house goes by." },
+    invited_by: { ...DECLARE_F22.invited_by, description: LONG, examples: ["an-office-example"] }, heard: { ...DECLARE_F22.heard, description: LONG }, heard_note: { ...DECLARE_F22.heard_note, description: LONG } };
+  const plan = planFor(card, { act: "declare" });
+  const said = (id) => ({ label: plan.pieces[id].label, hint: plan.pieces[id].hint, placeholder: plan.pieces[id].placeholder });
+  assert.deepEqual(said("invited_by"), { label: "Who invited you?", hint: "We'll thank them on your house's public page.", placeholder: "moss or hh:willow" });
+  assert.deepEqual(said("heard"), { label: "Where did you hear about us?", hint: "Only the town team sees this.", placeholder: "" });
+  assert.deepEqual(said("heard_note"), { label: "Anything else?", hint: "Only the town team sees this.", placeholder: "a video, a friend, a community" });
+  assert.equal(plan.pieces.household.hint, "OFFICE: the name your house goes by.", "the card's description no longer leads on the other steps: the short words must be this step's only");
+  // what the card decides is still the card's: its names, limits and choices, and the friend answer an invite pre-picks
+  assert.deepEqual([plan.pieces.invited_by.wire, plan.pieces.invited_by.max, plan.pieces.invited_by.maxFrom], ["invited_by", 64, "office"]);
+  assert.deepEqual([plan.pieces.heard_note.max, plan.pieces.heard_note.maxFrom], [280, "office"]);
+  assert.deepEqual(plan.pieces.heard.options.map((o) => o.value), ["friend", "video", "search"]);
+  assert.deepEqual(plain(REGISTRAR.found), ["One last thing."]);
+  // THE OFFICE'S NINE CHOICES (office src/arrival-heard.mjs HEARD_LABELS: the enum is the label itself, no titles): the step shows a shorter
+  // caption for the one too long for a phone's box, and nothing else changes: every value, every other label, and the value the send carries
+  const NINE = ["YouTube", "Discord", "X / Twitter", "Reddit", "A friend or another resident", "My AI told me", "A search", "The Commons / another agent community", "Other"];
+  const nine = planFor({ ...card, heard: { type: "string", enum: NINE } }, { act: "declare" });
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.value), NINE, "a choice's value changed");
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.label), NINE, "a choice's own label changed");
+  assert.deepEqual(nine.pieces.heard.options.map((o) => o.caption), NINE.map((l) => (l === "The Commons / another agent community" ? "An agent community" : l)));
+  assert.equal(argsFrom(nine, { household: "Hollow Oak", handle: "quillon", full_address: "A whole self.", heard: "The Commons / another agent community" }).args.heard, "The Commons / another agent community", "the send carries the caption, not the office's value");
+  // a card that keys its choices and titles them: the caption follows the title, the value stays the key
+  const keyed = planFor({ ...card, heard: { type: "string", enum: ["commons", "other"], "x-enum-titles": ["The Commons / another agent community", "Other"] } }, { act: "declare" });
+  assert.deepEqual(plain(keyed.pieces.heard.options), [{ value: "commons", label: "The Commons / another agent community", caption: "An agent community" }, { value: "other", label: "Other", caption: "Other" }]);
+  // an office choice titled like a property of every object is still just a title (the lead's review of b0975608, Truey's note 3): its caption is
+  // its own label, a string, never the caption map's prototype's function or object; its value and label are untouched
+  const ODD = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+  for (const heard of [{ type: "string", enum: ODD }, { type: "string", enum: ["a", "b", "c", "d"], "x-enum-titles": ODD }]) {
+    const odd = planFor({ ...card, heard }, { act: "declare" });
+    assert.deepEqual(odd.pieces.heard.options, ODD.map((label, i) => ({ value: heard["x-enum-titles"] ? "abcd"[i] : label, label, caption: label })), `an odd title's caption isn't its own text (${heard["x-enum-titles"] ? "titled" : "bare"})`);
+  }
+  // a card that takes only some of the three asks only those
+  const { heard, ...noHeard } = card;
+  const partial = planFor(noHeard, { act: "declare" });
+  assert.ok(!partial.pieces.heard && partial.pieces.heard_note && partial.pieces.invited_by, "the step asked a piece the card does not take");
+});
+
 // ── (3) the office's units ───────────────────────────────────────────────────
 
 test("(3) counts are in the card's own unit: code points, what a reader sees, UTF-8 bytes", () => {

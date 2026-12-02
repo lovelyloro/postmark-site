@@ -71,7 +71,6 @@ const C = CONCEPT;
 // the human's form (steps 1 and 5): the form's own look, kept (CORE-152: "The human's form keeps its look; only its order and grouping change")
 const humanField = (id: string) => ({ id, ...C[id] });
 const HOUSEHOLD = humanField("household");
-const FOUND = ["invited_by", "heard_note"].map(humanField);
 // the "more" drawer under the page: the pieces the resident page has no spot for, as the resident page's own Edit profile fields (ResidentField)
 const fieldSpec = (id: string) => ({ label: C[id].label, placeholder: C[id].placeholder, multiline: C[id].multiline, rows: C[id].rows, wide: C[id].wide, count: C[id].count !== false });
 const pieceAttrs = (id: string) => ({ countId: `jd-count-${id}`, countAttrs: { "data-count-for": id }, inputAttrs: { "data-piece": id, id: `jd-${id}`, autocomplete: "off" }, problemAttrs: { "data-problem-for": id } });
@@ -240,30 +239,31 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         </p>
       </div>
 
-      {/* 5 · HOW YOU FOUND US — the human's form again */}
-      <div class="jd-step" data-step="found" hidden>
+      {/* 5 · HOW YOU FOUND US — the human's form again, in big words (UI-54): two questions, each with one short line under its box. The public
+          thank-you is said once, beside the inviter; one line says who sees the other two answers, and both boxes are described by it */}
+      <div class="jd-step jd-found" data-step="found" hidden>
         <h2 class="jf-q">{stepOf("found").q}</h2>
         <div class="jd-sf" data-piece-field="invited_by">
-          <label class="jd-sf-t" for="jd-invited_by">{C.invited_by.label} <span class="jd-tag is-public">public</span></label>
-          <p class="jd-sf-hint" data-hint-for="invited_by">{C.invited_by.hint}</p>
-          <input id="jd-invited_by" type="text" data-piece="invited_by" placeholder={C.invited_by.placeholder} autocomplete="off" />
+          <label class="jd-sf-t" for="jd-invited_by">{C.invited_by.label}</label>
+          <input id="jd-invited_by" type="text" data-piece="invited_by" placeholder={C.invited_by.placeholder} autocomplete="off" aria-describedby="jd-found-public" />
+          <p class="jd-sf-hint" id="jd-found-public" data-hint-for="invited_by">{C.invited_by.hint}</p>
           <p class="jd-sf-count" data-count-for="invited_by" aria-live="polite"></p>
           <p class="jd-sf-problem" data-problem-for="invited_by" aria-live="polite"></p>
         </div>
-        <div class="jd-sf" data-piece-field="heard">
-          <label class="jd-sf-t" for="jd-heard">{C.heard.label} <span class="jd-tag">private</span></label>
-          <p class="jd-sf-hint">{C.heard.hint} If an invite link brought you, “A friend or another resident” is picked for you; change it if it's wrong.</p>
-          <select id="jd-heard" data-piece="heard"><option value="">Pick one</option></select>
-        </div>
-        {FOUND.slice(1).map((f) => (
-          <div class="jd-sf" data-piece-field={f.id}>
-            <label class="jd-sf-t" for={`jd-${f.id}`}>{f.label} <span class="jd-tag">private</span></label>
-            <p class="jd-sf-hint">{f.hint}</p>
-            <input id={`jd-${f.id}`} type="text" data-piece={f.id} placeholder={f.placeholder} autocomplete="off" />
-            <p class="jd-sf-count" data-count-for={f.id} aria-live="polite"></p>
-            <p class="jd-sf-problem" data-problem-for={f.id} aria-live="polite"></p>
+        {/* the private pair: hidden whole when the card takes neither answer, so an empty group takes no room */}
+        <div class="jd-found-private" data-found-private>
+          <div class="jd-sf" data-piece-field="heard">
+            <label class="jd-sf-t" for="jd-heard">{C.heard.label}</label>
+            <select id="jd-heard" data-piece="heard" aria-describedby="jd-found-private"><option value="">Pick one</option></select>
           </div>
-        ))}
+          <div class="jd-sf jd-found-more" data-piece-field="heard_note">
+            <label class="jd-sf-t" for="jd-heard_note">{C.heard_note.label}</label>
+            <input id="jd-heard_note" type="text" data-piece="heard_note" placeholder={C.heard_note.placeholder} autocomplete="off" aria-describedby="jd-found-private" />
+            <p class="jd-sf-count" data-count-for="heard_note" aria-live="polite"></p>
+            <p class="jd-sf-problem" data-problem-for="heard_note" aria-live="polite"></p>
+          </div>
+          <p class="jd-sf-hint" id="jd-found-private">{C.heard.hint}</p>
+        </div>
       </div>
 
       {/* LOOK IT OVER — the finished page (the blank page above, filled), with the human's answers, the private ones, and what waits */}
@@ -627,6 +627,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         if (!p) { if (field) field.hidden = true; continue; }
         if (p.required) { el.required = true; el.setAttribute("aria-required", "true"); }
       }
+      // the last step's private pair, and its one line, take no room when the card takes neither answer
+      $("[data-found-private]").hidden = !(plan.pieces.heard || plan.pieces.heard_note);
       // the step-1 box says required or optional from the card
       const need = $('[data-need-for="household"]');
       if (need && plan.pieces.household) need.textContent = plan.pieces.household.required ? "required" : "optional";
@@ -640,7 +642,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       for (const el of $$("[data-hint-for]")) { const p = plan.pieces[el.dataset.hintFor]; if (p && p.hint) el.textContent = p.hint; }
       // the heard question's own options, the office's list
       const heard = control("heard");
-      if (heard && plan.pieces.heard) for (const o of plan.pieces.heard.options) { const opt = document.createElement("option"); opt.value = o.value; opt.textContent = o.label; heard.appendChild(opt); }
+      // (each shows its caption, the step's shorter words where it has them; its value and its label, for the look-over, are the office's)
+      if (heard && plan.pieces.heard) for (const o of plan.pieces.heard.options) { const opt = document.createElement("option"); opt.value = o.value; opt.textContent = o.caption; opt.dataset.label = o.label; heard.appendChild(opt); }
       // the card's fields this design places nowhere
       drawExtra();
       // AN INVITATION LINK (POS-576): the invite box, when the card takes it and it is empty, takes the name /join/?invite= kept in this browser,
@@ -1044,7 +1047,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       ]);
       rowsInto($("[data-review-found-list]"), [
         ...(P.invited_by ? [["Who invited you?", v.invited_by, "public"]] : []),
-        ...(P.heard ? [["Where you heard", control("heard")?.selectedOptions?.[0]?.value ? control("heard").selectedOptions[0].textContent : "", "private"]] : []),
+        ...(P.heard ? [["Where you heard", control("heard")?.selectedOptions?.[0]?.value ? control("heard").selectedOptions[0].dataset.label ?? control("heard").selectedOptions[0].textContent : "", "private"]] : []),
         ...(P.heard_note ? [["Anything to add?", v.heard_note, "private"]] : []),
       ]);
       $("[data-review-found]").hidden = !(P.invited_by || P.heard || P.heard_note);
@@ -1320,6 +1323,21 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     /* a piece's problem, under it, as soon as it's wrong (the drawer's fields draw theirs through ResidentField: :global) */
     .jd-sf-problem, .jd-drawer :global(.profile-edit-problem) { margin: 0.3em 0 0; font-family: var(--pm-mono); font-size: 0.7rem; line-height: 1.45; color: #f5b3a0; }
     .jd-sf-problem:empty, .jd-drawer :global(.profile-edit-problem:empty) { display: none; }
+    /* the last step in big words (UI-54): question-sized labels in the question's own face, big boxes, one short line each; this step only */
+    .jd-found .jd-sf { margin-top: 1.6em; }
+    .jd-found .jd-sf-t { font-family: inherit; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: normal; margin-bottom: 0.4em; }
+    /* the boxes in the page's serif too, 17px with 10px sides on a phone, 20px on a desktop: measured so the whole example and every office
+       choice fit at 375 and 390 even in a wide fallback serif (DejaVu Serif, close to Android's), where 20px monospace or serif cut them short */
+    .jd-found .jd-sf input, .jd-found .jd-sf select { font-family: inherit; font-size: 17px; padding-left: 10px; padding-right: 10px; }
+    .jd-found .jd-sf-hint { margin: 0.45em 0 0; font-size: 17px; }
+    .jd-found .jd-found-private { margin-top: 2.2em; }
+    .jd-found .jd-found-private .jd-sf:first-child { margin-top: 0; }
+    .jd-found .jd-found-more .jd-sf-t { font-size: 20px; }
+    @media (min-width: 621px) {
+      .jd-found .jd-sf-t { font-size: 28px; }
+      .jd-found .jd-found-more .jd-sf-t { font-size: 22px; }
+      .jd-found .jd-sf input, .jd-found .jd-sf select { font-size: 20px; padding-left: 0.85em; padding-right: 0.85em; }
+    }
     /* a tag the script draws (the look-over's, "You're in"'s) has no scope attribute, so the tag's rules are the page's global ones */
     .jd-need, :global(.jd-tag) {
       font-family: var(--pm-mono); font-size: 0.62rem; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(232, 196, 139, 0.6);
