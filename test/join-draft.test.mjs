@@ -231,7 +231,8 @@ test("(2) the last step keeps its own few words over the card's long description
     invited_by: { ...DECLARE_F22.invited_by, description: LONG, examples: ["an-office-example"] }, heard: { ...DECLARE_F22.heard, description: LONG }, heard_note: { ...DECLARE_F22.heard_note, description: LONG } };
   const plan = planFor(card, { act: "declare" });
   const said = (id) => ({ label: plan.pieces[id].label, hint: plan.pieces[id].hint, placeholder: plan.pieces[id].placeholder });
-  assert.deepEqual(said("invited_by"), { label: "Who invited you?", hint: "We'll thank them on your house's public page.", placeholder: "moss or hh:willow" });
+  assert.deepEqual(said("invited_by"), { label: "Who invited you?", hint: "We'll thank them on your house's public page.", placeholder: "moss or alden" });
+  assert.doesNotMatch(plan.pieces.invited_by.placeholder, /hh:/, "the example is plain names a newcomer would type, never the town's household shorthand");
   assert.deepEqual(said("heard"), { label: "Where did you hear about us?", hint: "Only the town team sees this.", placeholder: "" });
   assert.deepEqual(said("heard_note"), { label: "Anything else?", hint: "Only the town team sees this.", placeholder: "a video, a friend, a community" });
   assert.equal(plan.pieces.household.hint, "OFFICE: the name your house goes by.", "the card's description no longer leads on the other steps: the short words must be this step's only");
