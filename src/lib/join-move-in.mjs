@@ -63,6 +63,32 @@ export function actForTier(tier) {
   return Object.prototype.hasOwnProperty.call(ACT_FOR_TIER, key) ? ACT_FOR_TIER[key] : null;
 }
 
+// ── the founding acts are OFFERED, not listed (UI-63; office CORE-114) ──────
+//
+// Office CORE-114 (#1079, 2026-11-17) moved `declare` and `begin` out of the
+// household door's ACTS into OFFERED_ACTS (office src/household-apex.mjs): the
+// bare read names them in `next`, never in `acts`. The gate used to require an
+// `acts` entry for the reader's act, so every signed-in newcomer was shown "no
+// form" from week 48 on. These two alone pass without an index entry; their
+// form comes from the act's OWN card (fieldsFor reads the card first), and with
+// no card and no entry there is still no form. Every other act still needs its
+// index entry. The office's index is not re-listed here: CORE-114 stands.
+
+/** The acts the door offers without listing them in `acts` (office OFFERED_ACTS, CORE-114). */
+export const OFFERED_ACTS = Object.freeze(["declare", "begin"]);
+
+/**
+ * Whether the door lets this reader's act through to its card, and the act's index entry if the bare read listed it.
+ * @param {string|null} act  actForTier's answer
+ * @param {Array<{action: string}>} offered  the bare read's index (collectActions)
+ * @returns {{ pass: boolean, entry: object|null }}
+ */
+export function gateFor(act, offered) {
+  if (!act) return { pass: false, entry: null };
+  const entry = (Array.isArray(offered) ? offered : []).find((a) => a && a.action === act) ?? null;
+  return { pass: Boolean(entry) || OFFERED_ACTS.includes(act), entry };
+}
+
 // ── the house a keeper already keeps (Keemin, 2026-09-27) ───────────────────
 //
 // "it seems to allow starforge 2? confused as to why I even get a field for

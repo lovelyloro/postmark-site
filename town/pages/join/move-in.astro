@@ -418,6 +418,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
   <script is:inline src="/join/move-in/mcp-proto.js"></script>
 
   <script>
+    import { gateFor } from "@/lib/join-move-in.mjs";
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import {
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
@@ -567,8 +568,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const offered = window.MCPProto._internals.collectActions(bare);
       const standing = standingLine(bare);
       act = actForTier(bare.tier);
-      const indexEntry = act ? offered.find((a) => a.action === act) : null;
-      if (!act || !indexEntry) {
+      // declare and begin are OFFERED, not listed in `acts` (office CORE-114): they pass to their own card below (join-move-in.mjs § gateFor, UI-63)
+      const { pass, entry: indexEntry } = gateFor(act, offered);
+      if (!pass) {
         put("[data-noact-standing]", standing || String(bare.tier || "someone this page does not recognise"));
         listInto($("[data-noact-next]"), doorNext(bare));
         return only(gateNoAct);
