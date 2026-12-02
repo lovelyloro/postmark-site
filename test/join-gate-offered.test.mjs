@@ -15,7 +15,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { actForTier, fieldsFor, gateFor, OFFERED_ACTS } from "../src/lib/join-move-in.mjs";
+import { actForTier, fieldsFor, gateFor, cardTrouble, OFFERED_ACTS } from "../src/lib/join-move-in.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const REPLIES = JSON.parse(read("./fixtures/office-join-replies.json"));
@@ -65,10 +65,32 @@ test("UI-63: only the offered pair passes without an index entry; every other ac
 });
 
 test("UI-63: the page's gate asks gateFor, and nothing else about the boot changed", () => {
-  assert.match(PAGE, /import \{ gateFor \} from "@\/lib\/join-move-in\.mjs";/);
+  assert.match(PAGE, /import \{ gateFor, cardTrouble \} from "@\/lib\/join-move-in\.mjs";/);
   assert.match(PAGE, /const \{ pass, entry: indexEntry \} = gateFor\(act, offered\);\n\s*if \(!pass\) \{/);
   assert.doesNotMatch(PAGE, /const indexEntry = act \? offered\.find\(\(a\) => a\.action === act\) : null;/, "the old gate is gone");
   // the card read and its fallback are the page's own, unchanged: the act's card first, the index entry (now possibly none) after
-  assert.match(PAGE, /const cardEntry = await P\.callTool\("household", \{ read: act \}\)/);
-  assert.match(PAGE, /const picked = fieldsFor\(cardPayload, indexEntry\);\n\s*if \(!picked\) \{/);
+  assert.match(PAGE, /cardEntry = await P\.callTool\("household", \{ read: act \}\); if \(cardEntry\.ok\) cardPayload = doorPayload\(cardEntry\);/);
+  assert.match(PAGE, /const picked = fieldsFor\(cardPayload, indexEntry\);/);
+});
+
+// ── UI-63 FIX: a failed card read is that failure, never "no form" ────────────────────────────────────────────────────────────────────────────────
+// Once the gate lets an OFFERED act through with no index entry, its form depends on the card read alone. A read that threw, a sign-in the office
+// refused (401/403) and any other answer that is not ok say what happened, in the page's existing states; only an ok card with no fields is "no form".
+// A LISTED act still falls back to its index entry, as before. (Truey f3's finding on 4570c8d0; Facet's decision.)
+
+test("UI-63 FIX: a card read that failed says so: unreachable, sign-in refused, the office's own defect; only an ok card without fields is no-form", () => {
+  assert.equal(cardTrouble(null, null).state, "shut", "the read threw: the office could not be reached");
+  assert.match(cardTrouble(null, null).words, /could not be reached .*Nothing was sent/);
+  for (const status of [401, 403]) assert.deepEqual(cardTrouble({ ok: false, status }, { defect: "no key" }).state, "signedout", `HTTP ${status}: the sign-in state`);
+  assert.deepEqual(cardTrouble({ ok: false, status: 503 }, { error: "bounce", defect: "the card desk is closed for a moment" }),
+    { state: "shut", words: "the card desk is closed for a moment" }, "the office's own words");
+  assert.match(cardTrouble({ ok: false, status: 500 }, null).words, /could not give this form just now/, "no words from the office: the page's");
+  assert.equal(cardTrouble({ ok: false, status: 200 }, { unavailable: "cards are unavailable" }).words, "cards are unavailable", "a tool error (isError) at HTTP 200");
+  assert.equal(cardTrouble({ ok: true, status: 200 }, { read: "declare", card: { act: "declare" } }), null, "an ok card with no fields: the office answered, no form is the truth");
+  // the page: the trouble is asked only for an offered act with no fields and no index entry, and goes to the EXISTING states
+  assert.match(PAGE, /const trouble = !picked && !indexEntry \? cardTrouble\(cardEntry, cardEntry \? doorPayload\(cardEntry\) : null\) : null;/);
+  assert.match(PAGE, /if \(trouble\) return trouble\.state === "signedout" \? signedOut\(trouble\.words\) : doorShut\(trouble\.words\);/);
+  assert.match(PAGE, /catch \{ cardEntry = null;/, "a thrown read is no entry");
+  // a listed act with a failed card still falls back to its index entry (fieldsFor), and so never asks cardTrouble
+  assert.deepEqual(fieldsFor(null, { action: "add-resident", fields: { handle: { required: true } } }), { fields: { handle: { required: true } }, source: "index" });
 });

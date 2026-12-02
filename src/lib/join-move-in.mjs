@@ -89,6 +89,25 @@ export function gateFor(act, offered) {
   return { pass: Boolean(entry) || OFFERED_ACTS.includes(act), entry };
 }
 
+/**
+ * What a card read that gave no fields MEANS, for an act the gate let through with no index entry to fall back on (an offered act, gateFor). The
+ * bare read has just offered the act, so a read that failed is that failure, said as such, and never "there is no form for you" (UI-63 FIX):
+ *   · it threw (the office could not be reached)        → shut: the page's could-not-reach state, nothing was sent;
+ *   · 401 or 403 (the sign-in was not accepted)          → signedout: the page's existing sign-in state;
+ *   · any other answer that is not ok                    → shut, in the office's own words (its defect) where it gave them;
+ *   · an ok card that carries no fields                  → null: the office answered, and the no-form card is the truth.
+ * @param {{ ok?: boolean, status?: number }|null} entry  the card read's entry (callTool's answer), or null when it threw
+ * @param {object|null} payload  doorPayload(entry)
+ * @returns {null | { state: "shut" | "signedout", words: string }}
+ */
+export function cardTrouble(entry, payload) {
+  if (!entry || typeof entry !== "object") return { state: "shut", words: "The town office could not be reached for this form just now. Nothing was sent; a reload usually fixes it." };
+  if (entry.status === 401 || entry.status === 403) return { state: "signedout", words: "Your sign-in was not accepted when this page asked the office for its form. Signing in again usually fixes it." };
+  if (entry.ok) return null;
+  const said = payload && typeof payload === "object" ? payload.defect || payload.unavailable || payload.text : null;
+  return { state: "shut", words: typeof said === "string" && said.trim() ? said.trim() : "The office could not give this form just now. Nothing was sent; a reload usually fixes it." };
+}
+
 // ── the house a keeper already keeps (Keemin, 2026-09-27) ───────────────────
 //
 // "it seems to allow starforge 2? confused as to why I even get a field for

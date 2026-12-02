@@ -418,7 +418,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
   <script is:inline src="/join/move-in/mcp-proto.js"></script>
 
   <script>
-    import { gateFor } from "@/lib/join-move-in.mjs";
+    import { gateFor, cardTrouble } from "@/lib/join-move-in.mjs";
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import {
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
@@ -578,10 +578,13 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
       // The act's OWN card, for the typed fields, their required flags and their limits
       arm(tok);
-      let cardPayload = null;
-      try { const cardEntry = await P.callTool("household", { read: act }); if (cardEntry.ok) cardPayload = doorPayload(cardEntry); }
-      catch { /* the abridged entry is the fallback, and it is enough to send */ }
+      let cardPayload = null, cardEntry = null;
+      try { cardEntry = await P.callTool("household", { read: act }); if (cardEntry.ok) cardPayload = doorPayload(cardEntry); }
+      catch { cardEntry = null; /* a listed act falls back to its index entry; an offered one says the failure (below) */ }
       const picked = fieldsFor(cardPayload, indexEntry);
+      // an OFFERED act (declare, begin) has no index entry to fall back on: a card read that failed is that failure, never "no form" (UI-63 FIX)
+      const trouble = !picked && !indexEntry ? cardTrouble(cardEntry, cardEntry ? doorPayload(cardEntry) : null) : null;
+      if (trouble) return trouble.state === "signedout" ? signedOut(trouble.words) : doorShut(trouble.words);
       if (!picked) {
         put("[data-noact-standing]", standing);
         listInto($("[data-noact-next]"), doorNext(bare));
