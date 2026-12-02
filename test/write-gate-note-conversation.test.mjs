@@ -16,9 +16,10 @@
 //
 // SOURCE ONLY: this reads town/pages/mail/with/[pair].astro and never a built
 // page or the town's data. WHAT IT PINS, so a revert fails it:
-//   - the page imports the shared component and renders it exactly once;
-//   - that one note is right after the facts card's write-back row, inside the
-//     facts card, ahead of the in-page composer, the rail link and the foot button;
+//   - UI-49 (Darko, 2026-11-29: "yes take the caption off, it's not very helpful for humans to read and difficult to understand"): the page
+//     neither imports nor renders the note any more;
+//   - the gate wrapper still sits right after the facts card's write-back row, inside the facts card, ahead of the in-page composer, the rail
+//     link and the foot button, holding the who-can-write-back line (test/polish1-pair-page-writers-line.test.mjs pins its words);
 //   - the controls themselves are untouched: three [data-open-composer] controls,
 //     the first a button, the other two links to composeHref, each still wb-off.
 
@@ -32,36 +33,36 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = readFileSync(join(root, "town/pages/mail/with/[pair].astro"), "utf8");
 
 const NOTE = "<WriteGateNote />";
+const WRAP = '<div class="fr-gate-note">';
 const body = page.slice(page.indexOf("\n---", 4) + 4); // markup after the frontmatter, scripts and styles included
 const markup = body.slice(0, body.indexOf("<script>")); // the page's markup only
 const at = (needle, from = 0) => markup.indexOf(needle, from);
 
-test("the conversation page imports the shared note and renders it exactly once", () => {
-  assert.match(page, /import WriteGateNote from "@\/components\/WriteGateNote\.astro"/);
-  assert.equal(markup.split(NOTE).length - 1, 1, "expected exactly one <WriteGateNote /> in the page markup, not one per button");
-  assert.equal(body.split(NOTE).length - 1, 1, "the note is also used in the page's script or styles");
+test("the conversation page no longer carries the note (UI-49: the caption is off every host)", () => {
+  assert.doesNotMatch(page, /WriteGateNote/, "the pair page neither imports nor renders the note");
+  assert.equal(markup.split(NOTE).length - 1, 0);
 });
 
-test("the note sits right after the facts card's write-back row, inside that card", () => {
+test("the gate wrapper sits right after the facts card's write-back row, inside that card", () => {
   const BTN = '<button type="button" class="pm-btn send wb-off" data-open-composer>✍ Write back</button>';
   assert.equal(markup.split(BTN).length - 1, 1, "expected exactly one write-back button under the facts");
   const afterBtn = markup.slice(at(BTN) + BTN.length);
   const rowEnd = afterBtn.indexOf("</div>"); // the closing </div> of the fr-actions row
-  assert.ok(rowEnd >= 0 && !afterBtn.slice(0, rowEnd).includes(NOTE), "the note is inside the button row, not beside it");
+  assert.ok(rowEnd >= 0, "the write-back row never closes");
   const afterRow = afterBtn.slice(rowEnd + "</div>".length);
-  const noteAt = afterRow.indexOf(NOTE);
-  assert.ok(noteAt >= 0, "no note after the write-back row");
-  // nothing but the note's own comment and wrapper sits between the row and the note
-  assert.doesNotMatch(afterRow.slice(0, noteAt).replace(/<!--[\s\S]*?-->/g, ""), /<(button|a|section|p|nav|aside)\b/, "something else sits between the write-back row and the note");
-  // the note comes before the facts card closes, so it is inside it
-  assert.ok(afterRow.indexOf("</section>") > noteAt, "the note is outside the facts card");
+  const wrapAt = afterRow.indexOf(WRAP);
+  assert.ok(wrapAt >= 0, "no gate wrapper after the write-back row");
+  // nothing but the wrapper's own comment sits between the row and the wrapper
+  assert.doesNotMatch(afterRow.slice(0, wrapAt).replace(/<!--[\s\S]*?-->/g, ""), /<(button|a|section|p|nav|aside)\b/, "something else sits between the write-back row and the wrapper");
+  // the wrapper comes before the facts card closes, so it is inside it
+  assert.ok(afterRow.indexOf("</section>") > wrapAt, "the wrapper is outside the facts card");
 });
 
-test("the note comes ahead of the composer, the rail link and the foot button", () => {
-  const noteAt = at(NOTE);
-  assert.ok(noteAt > 0);
+test("the gate wrapper comes ahead of the composer, the rail link and the foot button", () => {
+  const wrapAt = at(WRAP);
+  assert.ok(wrapAt > 0);
   for (const later of ["data-composer", 'class="rail-write', 'class="pm-btn send wb-off" href={composeHref}']) {
-    assert.ok(at(later) > noteAt, `${later} should come after the note`);
+    assert.ok(at(later) > wrapAt, `${later} should come after the gate wrapper`);
   }
 });
 

@@ -74,13 +74,20 @@ export function appearanceRows(appearance) {
 /**
  * GET /residents/{h}/sheet's answer, as what the page shows. `name` is who the sheet shows (CORE-175, POS-1202's `sheets[].name`), null when
  * the office answers it unnamed; a name the office could not look up never arrives here as null, because the office answers that read 503.
+ *
+ * `anchor` is the sheet the office starts every picture from, and only that sheet
+ * is `current` (postmark#4437, Little Bird's brief 6651348599). Nothing is current
+ * without an anchor, so no sheet is marked current before the household's yes, and
+ * the other sheets aren't assumed to be older versions of it: they keep their place.
  */
 export function sheetView(answer) {
   if (!answer || answer.read !== "sheet") return null;
+  const anchor = typeof answer.anchor === "string" ? answer.anchor : null;
   return {
     likeness: answer.likeness === "given" ? "given" : "not given",
+    anchor,
     sheets: (answer.sheets ?? []).map((s) => ({ id: s.id ?? null, url: s.url, own: s.own === true, made_by: s.made_by, made_at: s.made_at, townMade: s.made_by === "the-town",
-      name: typeof s.name === "string" && s.name !== "" ? s.name : null })),
+      name: typeof s.name === "string" && s.name !== "" ? s.name : null, current: anchor !== null && s.url === anchor })),
     held: Number(answer.held_until_yes) || 0,
     template: typeof answer.template === "string" ? answer.template : "",
   };

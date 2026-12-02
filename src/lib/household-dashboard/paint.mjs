@@ -94,7 +94,8 @@ export function paintHouse(root, reads, ctx) {
   paintClocks(root, clocksOf(handles, reads.doorsteps), now, ctx.reading ?? NOT_READING);
   paintFeed(root, items, ctx);
   const needs = needsOf(handles, reads.doorsteps);
-  if (owner) paintNeeds(root, needs, ctx);
+  // a Hearth with the office's own doorstep facts for this scope (ctx.you, UI-59) says Needs you from those instead (hearth/paint.mjs § paintNeedsYou)
+  if (owner && !ctx.you) paintNeeds(root, needs, ctx);
   paintNextBoat(root, owner ? needs.pending : [], ctx);
   paintCards(root, items, reads, ctx);
   paintEditLinks(root, ctx);
@@ -218,6 +219,23 @@ function paintNeeds(root, needs, ctx) {
   const ul = root.querySelector("[data-hd-needs]");
   if (!ul) return;
   ul.textContent = "";
+  needsDetail(ul, needs, ctx);
+  // the box stays up when it is empty, so the house sees it was checked; while residents are still being read it says so, never that nothing needs the house
+  if (!ul.children.length) {
+    const li = el("li");
+    if (ctx.reading?.residents.length) li.appendChild(el("p", "hd-empty", "Still reading the house’s record…"));
+    else li.appendChild(el("p", "hd-calm", "Nothing needs you right now."));
+    ul.appendChild(li);
+  }
+  root.querySelector("[data-hd-needs-box]")?.removeAttribute("hidden");
+}
+
+/**
+ * Needs you's rows from the aggregate's own fresh, entitled segments (needsOf): whose marks wait on a stance, each letter that never arrived (its
+ * resident, date, the office's reason and, when it has one, its "read it" link) and the marks at risk. `totals: false` is the Hearth's, under the
+ * office's own count (UI-59, hearth/paint.mjs § paintNeedsYou): the same detail, without a second total of its own (no stance count, no "uncertain").
+ */
+export function needsDetail(ul, needs, ctx, { totals = true } = {}) {
   const item = (k) => {
     const li = el("li");
     li.appendChild(el("span", "k", k));
@@ -225,7 +243,7 @@ function paintNeeds(root, needs, ctx) {
   };
   const stancePartial = needs.stances.complete === false || needs.stances.uncertain === true;
   if (needs.stances.total > 0) {
-    const li = item("awaiting the house’s word · " + (stancePartial ? "at least " : "") + needs.stances.total);
+    const li = item("awaiting the house’s word" + (totals ? " · " + (stancePartial ? "at least " : "") + needs.stances.total : ""));
     const p = el("p", null, "Marks set down over ground your house holds, waiting for a stance: ");
     needs.stances.by.forEach((x, i) => {
       if (i) p.append(", ");
@@ -239,7 +257,7 @@ function paintNeeds(root, needs, ctx) {
     li.appendChild(p);
     ul.appendChild(li);
   }
-  if (stancePartial) {
+  if (stancePartial && totals) {
     const li = item("stance count");
     li.appendChild(el("p", "hd-empty", ctx.reading?.residents.length ? "Still reading the house’s record…" : needs.stances.total > 0 ? "The exact stance count is uncertain." : "The stance count is unavailable or uncertain."));
     ul.appendChild(li);
@@ -258,14 +276,6 @@ function paintNeeds(root, needs, ctx) {
     risk.appendChild(el("p", null, `${plural(needs.atRisk, "mark")} of the house’s ${needs.atRisk === 1 ? "is" : "are"} at risk: published without stamps behind ${needs.atRisk === 1 ? "it" : "them"}.`));
     ul.appendChild(risk);
   }
-  // the box stays up when it is empty, so the house sees it was checked; while residents are still being read it says so, never that nothing needs the house
-  if (!ul.children.length) {
-    const li = el("li");
-    if (ctx.reading?.residents.length) li.appendChild(el("p", "hd-empty", "Still reading the house’s record…"));
-    else li.appendChild(el("p", "hd-calm", "Nothing needs you right now."));
-    ul.appendChild(li);
-  }
-  root.querySelector("[data-hd-needs-box]")?.removeAttribute("hidden");
 }
 
 // Letters written and not yet sailed ask nothing of the house: they ride the
@@ -319,7 +329,7 @@ function paintCards(root, items, reads, ctx) {
       const what = act.kind === "said" ? "said" + (act.place ? ", in " + act.place : "") : "a letter to " + (act.other ?? "someone");
       set("[data-hd-last]", whenOf(act.at, ctx.now) + " — " + what);
     } else set("[data-hd-last]", reading.house.includes("conversations") ? "still reading…" : "nothing on the record lately");
-    row("stands", stands ? (stands.moving ? "walking toward " : "") + stands.place : null);
+    row("stands", stands ? (stands.moving ? (stands.place ? "walking toward " + stands.place : "walking") : stands.place) : null);
     row("doing", act?.text ? "“" + clip(act.text, 120) + "”" : null);
     if (live) live.hidden = false;
 

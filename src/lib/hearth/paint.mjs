@@ -13,9 +13,11 @@
 // that read has answered or failed, and says "could not be read" only for the second.
 
 import { marksOf, mailOf, postsOf, townEventsOf, placesOf, chartOf, countdownOf, leftWords } from "./fold.mjs";
-import { feedOf, whenOf, dayWordOf, NOT_READING } from "../household-dashboard/fold.mjs";
+import { feedOf, whenOf, dayWordOf, needsOf, NOT_READING } from "../household-dashboard/fold.mjs";
 import { inkOn, mentionModel, mentionNode } from "../resident-mention.mjs";
 import { resolveHandle } from "../resident-identity.mjs";
+import { needsDetail } from "../household-dashboard/paint.mjs";
+import { needsWords, unreadWords } from "./doorstep.mjs";
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -88,10 +90,49 @@ export function paintMarks(root, items, ctx) {
   }
 }
 
+/**
+ * Needs you, from the office's own facts when the stage holds them for this scope (`ctx.you`, UI-59: the same totals and words the doorstep's You
+ * says), and BENEATH them the detail the house acts on, from the same read's fresh, entitled segments (household-dashboard/paint.mjs § needsDetail,
+ * without a second total): whose marks wait on a stance, each letter that never arrived with its "read it" link, the marks at risk. Otherwise the
+ * dashboard's fold drew it (§ paintNeeds). A reader who is not the house's own leaves it empty.
+ */
+export function paintNeedsYou(root, reads, ctx) {
+  const box = root.querySelector("[data-hd-needs-box]");
+  const ul = box?.querySelector("[data-hd-needs]");
+  if (!ul) return;
+  if (!ctx.owner) { ul.textContent = ""; box.hidden = true; return; }
+  if (!ctx.you) return;
+  ul.textContent = "";
+  for (const w of needsWords(ctx.you.needs)) { const li = el("li"); li.appendChild(el("p", w.cls, w.text)); ul.appendChild(li); }
+  // the detail covers the residents the total covers (FIX 3): the office's held residents ashore, never every resident the aggregate carries a public
+  // count for (the house read carries each ashore member's public stance count, held or not)
+  const detail = needsOf(ctx.you.members, reads.doorsteps);
+  // the house-wide risk block says whose it is (`stakes.scope`): beneath a held-scope total it shows only when it covers no one the total does not
+  const stakes = ctx.you.members.map((h) => reads.doorsteps?.[h]?.stakes).find(Boolean);
+  if (Array.isArray(stakes?.scope) && !stakes.scope.every((h) => ctx.you.members.includes(h))) detail.atRisk = 0;
+  needsDetail(ul, detail, ctx, { totals: false });
+  box.hidden = false;
+}
+
 export function paintMail(root, reads, ctx) {
   const box = root.querySelector("[data-hx-mail]");
   if (!box) return;
-  if (!ctx.owner) { box.hidden = true; return; }       // private: the house's own sign-in, and no one else's
+  if (!ctx.owner) { listOf(box, "[data-hx-mail-list]"); box.hidden = true; return; }       // private: the house's own sign-in, and no one else's
+  if (ctx.you) {
+    // the office's own facts for this scope (UI-59): its unread, and its count of what waits on a word, as the doorstep's You and Needs you say them
+    const ul = listOf(box, "[data-hx-mail-list]");
+    const u = unreadWords(ctx.you);
+    ul.appendChild(el("li", u.cls, u.text));
+    const n = ctx.you.needs;
+    if (!n) said(ul, "What needs the house could not be read just now.");
+    else if (n.count > 0) ul.appendChild(el("li", null, needsWords(n)[0].text));
+    else if (n.count === 0) ul.appendChild(el("li", "hd-calm", "Nothing waits on a word from the house."));
+    // the house's own letters waiting for the crossing are neither a need nor an unread: the aggregate's alone, as before
+    const waiting = mailOf(ctx.handles, reads.doorsteps)?.waiting ?? 0;
+    if (waiting > 0) ul.appendChild(el("li", null, plural(waiting, "letter") + " waiting for the crossing"));
+    box.hidden = false;
+    return;
+  }
   const stillOut = (ctx.reading ?? NOT_READING).residents.length;
   const m = mailOf(ctx.handles, reads.doorsteps);
   if (!m && stillOut) return;              // no doorstep has answered yet, and some are still coming: the box stays hidden
@@ -140,8 +181,8 @@ export function paintMap(root, reads, ctx) {
   const places = placesOf(ctx.handles, reads.walkers);
   if (places == null) { box.appendChild(el("p", "hd-empty", "The walkers’ roll could not be read just now.")); return; }
   for (const p of places) {
-    const tile = el("div", "hx-place" + (p.place ? "" : " is-unknown"));
-    tile.appendChild(el("p", "hx-place-name", p.place ? (p.moving ? "on the way to " : "") + p.place : "not on the roll"));
+    const tile = el("div", "hx-place" + (p.place || p.moving ? "" : " is-unknown"));
+    tile.appendChild(el("p", "hx-place-name", p.place ? (p.moving ? "on the way to " : "") + p.place : p.moving ? "on the way" : "not on the roll"));
     const row = el("p", "hx-place-who");
     p.who.forEach((h, i) => { if (i) row.append(" "); row.appendChild(resident(ctx.faces, h, ctx.seatHref)); });
     tile.appendChild(row);
@@ -206,6 +247,7 @@ export function paintExtras(root, reads, extras, ctx) {
   const items = feedOf(ctx.handles, reads, ctx.now);
   paintPosts(root, extras, ctx);
   paintMarks(root, items, ctx);
+  paintNeedsYou(root, reads, ctx);
   paintMail(root, reads, ctx);
   paintTown(root, reads, ctx);
   paintMap(root, reads, ctx);

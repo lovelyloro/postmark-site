@@ -14,10 +14,11 @@
 // shown, and /me only ever says this browser's sign-in holds an invented handle. Owning a real resident is never mocked.
 //
 // WHAT IT PROVES, with real key events on the real page:
-//   · an unnamed one-person sheet reads exactly as before (no label, no box, today's caption and alt); a visitor and another household see names as
-//     text and no box; a markup-looking name stays literal text;
+//   · an unnamed one-person sheet reads as before (no label, no box, today's alt, today's caption plus the anchor's " · current", postmark#4437: the fixture's
+//     office anchors sheet 1); a visitor and another household see names as text and no box; a markup-looking name stays literal text;
 //   · the owner (ownerGate: /me holds the handle; never the sheet's own/maker flag, so the town-made sheet gets a box too) names sheet 1, corrects it,
-//     clears it, by keyboard: one PATCH each with the kept URL and nothing else; sheet 2, both image URLs and the anchor stay as they were;
+//     clears it, by keyboard: one PATCH each with the kept URL and nothing else; sheet 2, both image URLs and the anchor stay as they were, and the anchored
+//     sheet 1 stays " · current" through the name, the correction and the clear (no other sheet becomes current);
 //   · 81 code points are refused before the network, 80 emoji are taken; a blank Save on an unnamed sheet sends nothing; the office's 422 and 503
 //     are shown in its words with the typed text and the shown name kept, never "cleared" or "saved";
 //   · both upload paths: the link path with a name keeps it on the same PATCH; the file path with the box untouched sends the bare { sheet }; a
@@ -275,7 +276,7 @@ test("UNNAMED, ONE PERSON: today's presentation exactly, no label and no box; a 
   try {
     await p.until(painted(1), "the one sheet");
     const [s] = await p.js(sheetsNow);
-    assert.equal(s.cap, "the household's own", "the caption is today's words, nothing more");
+    assert.equal(s.cap, "the household's own · current", "the caption is today's words plus the anchor's current marker (the one sheet is the anchor), nothing more");
     assert.equal(s.name, null); assert.deepEqual(s.tags, [], "no label element at all");
     assert.equal(s.alt, `${SOLO}'s reference sheet`);
     assert.equal(s.box, false, "no box for a visitor");
@@ -300,10 +301,10 @@ test("NAMES ARE TEXT: a visitor and another household see names, a markup-lookin
       await new Promise((r) => setTimeout(r, 300));
       const [a, b] = await p.js(sheetsNow);
       assert.equal(a.name, evil, `${me}: the name is the literal text`);
-      assert.equal(a.cap, `${evil} · the household's own`);
+      assert.equal(a.cap, `${evil} · the household's own · current`, "the literal name, whose it is, and the anchor's current marker (sheet 1 is the anchor)");
       assert.deepEqual(a.tags, ["span"], `${me}: the name never became markup`);
       assert.equal(a.alt, `${MANY}'s reference sheet: ${evil}`);
-      assert.equal(b.name, null); assert.equal(b.cap, "the household's own", "the unnamed sheet beside it reads as today");
+      assert.equal(b.name, null); assert.equal(b.cap, "the household's own", "the unnamed sheet beside it reads as today: not the anchor, so not current");
       assert.equal(a.box || b.box, false, `${me}: no box; the gate is /me, not the sheet's own flag (both sheets are own: true)`);
       assert.equal(await p.js(`window.__core175 === undefined && !document.querySelector("figcaption img, figcaption b")`), true);
       if (me === "other") assert.ok(office.asked.includes("GET /api/me"), "another household was asked /me and refused");
@@ -338,11 +339,14 @@ test("THE FALSIFIER: the owner names sheet 1, corrects it, clears it, by keyboar
     await p.key("Enter");
     await p.until(`${figs}[0].querySelector("[data-ap-sheet-name]")?.textContent === "Julian"`, "the name painted from the office's answer");
     let now = await p.js(sheetsNow);
-    assert.equal(now[0].cap, "Julian · the household's own"); assert.equal(now[0].alt, `${MANY}'s reference sheet: Julian`); assert.equal(now[0].status, "Saved.");
+    assert.equal(now[0].cap, "Julian · the household's own · current", "named: the anchored sheet is still current"); assert.equal(now[0].alt, `${MANY}'s reference sheet: Julian`); assert.equal(now[0].status, "Saved.");
+    assert.equal(now[1].cap, "the household's own", "the sibling is not current");
     // 2. CORRECT
     await p.type(box1, "Vex Alaric");
     await p.key("Enter");
     await p.until(`${figs}[0].querySelector("[data-ap-sheet-name]")?.textContent === "Vex Alaric"`, "the corrected name");
+    now = await p.js(sheetsNow);
+    assert.equal(now[0].cap, "Vex Alaric · the household's own · current", "corrected: still current"); assert.equal(now[1].cap, "the household's own");
     // Clear is offered now, and reachable: box → Save → Clear
     await p.js(`document.querySelector("${box1}").focus(), true`);
     await p.key("Tab"); await p.key("Tab");
@@ -351,7 +355,8 @@ test("THE FALSIFIER: the owner names sheet 1, corrects it, clears it, by keyboar
     await p.key(" ");
     await p.until(`!${figs}[0].querySelector("[data-ap-sheet-name]")`, "the name cleared");
     now = await p.js(sheetsNow);
-    assert.equal(now[0].cap, "the household's own", "cleared reads as today"); assert.equal(now[0].alt, `${MANY}'s reference sheet`);
+    assert.equal(now[0].cap, "the household's own · current", "cleared reads as today, and the anchored sheet is still current"); assert.equal(now[0].alt, `${MANY}'s reference sheet`);
+    assert.equal(now[1].cap, "the household's own", "no other sheet became current");
     assert.equal(now[0].input, ""); assert.equal(now[0].status, "Name cleared.");
     assert.equal(await p.js(`${figs}[0].querySelector("[data-ap-name-clear]").hidden`), true);
     // the town-made sheet is the household's to name too (the gate, not the maker)
@@ -426,7 +431,7 @@ test("A CLEAR THE OFFICE DIDN'T ACKNOWLEDGE: 2xx with no body, or no sheet, keep
       await p.until(`${figs}[0].querySelector("[data-ap-name-status]").textContent !== "" && !/Saving/.test(${figs}[0].querySelector("[data-ap-name-status]").textContent)`, `the answer to ${what}`);
       const s = (await p.js(sheetsNow))[0];
       assert.equal(s.status, "The office answered, but its answer doesn't show that name as saved. Reload the page to see what stands.", what);
-      assert.equal(s.name, "Julian", `${what}: the shown name was erased`); assert.equal(s.cap, before.cap); assert.equal(s.alt, before.alt);
+      assert.equal(s.name, "Julian", `${what}: the shown name was erased`); assert.equal(s.cap, before.cap); assert.equal(s.cap, "Julian · the household's own · current", `${what}: the caption, current included, is as it was`); assert.equal(s.alt, before.alt);
       assert.equal(s.input, "Julian", `${what}: the box was emptied`);
       assert.equal(await p.js(`getComputedStyle(${figs}[0].querySelector("[data-ap-name-clear]")).display !== "none"`), true, `${what}: Clear went away`);
       assert.equal(await p.js(`${figs}[0].querySelector("[data-ap-name-status]").classList.contains("ap-name-status-warn")`), true);
@@ -435,7 +440,7 @@ test("A CLEAR THE OFFICE DIDN'T ACKNOWLEDGE: 2xx with no body, or no sheet, keep
     await p.js(`${figs}[0].querySelector("[data-ap-name-clear]").click(), true`);
     await p.until(`!${figs}[0].querySelector("[data-ap-sheet-name]")`, "the acknowledged clear");
     const s = (await p.js(sheetsNow))[0];
-    assert.equal(s.status, "Name cleared."); assert.equal(s.cap, "the household's own"); assert.equal(s.input, "");
+    assert.equal(s.status, "Name cleared."); assert.equal(s.cap, "the household's own · current", "an acknowledged clear leaves the anchored sheet current"); assert.equal(s.input, "");
     assert.deepEqual(sheetPatches(office).map((b) => b.sheet_name), ["", "", ""], "three clears sent, each the explicit \"\"");
     assert.deepEqual(p.faults, []);
   } finally { await p.close(); }

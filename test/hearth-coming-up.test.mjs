@@ -82,7 +82,8 @@ const CAL = { now: [], coming: [
 test("§ 1 a public coming-up slot is registered; the first draw and the preview template are one component with the dashboard's own hooks", () => {
   assert.ok(SLOT_NAMES.includes("coming-up"));
   assert.equal(SLOTS["coming-up"].private, false, "public: no bearer, no owner gate");
-  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["mail", "needs-you"], "no private slot was added");
+  // Coming up added no private slot; the private ones since are UI-55's two doorstep parts (test/hearth-doorstep.test.mjs)
+  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["here", "mail", "nearby", "needs-you"], "no private slot was added");
   const slot = read("src/components/hearth/HearthSlot.astro");
   const block = slot.slice(slot.indexOf('{name === "coming-up" && ('), slot.indexOf('{name === "around-town" && ('));
   assert.match(block, /data-hearth-slot="coming-up" data-hd-coming hidden/, "ships hidden; the painter shows it");

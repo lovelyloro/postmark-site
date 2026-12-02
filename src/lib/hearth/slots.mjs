@@ -39,6 +39,14 @@ export const SLOTS = Object.freeze({
   "stamps-went": { label: "where the house's stamps went: behind marks, ideas, ballots, pots and gifts", private: false, bundle: "went" },
   town:      { label: "the town as one feed, with a sort the reader picks", private: false, bundle: "feed" },
   day:       { label: "each resident's day, in plain sentences from the public record", private: false, bundle: "day" },
+  // THE DOORSTEP'S PARTS (UI-55, Darko 2026-12-01: "the doorstep is currently a strict subset of all of the information that is potentially available in the
+  // household hearth" must be true, "without any separate scripting"). One house-wide model (doorstep.mjs) feeds all five; `doorstep` is the whole glance, the
+  // other four its pieces. A mixed part (quests, doorstep) is public with its house-only half marked inside it; nearby and here are the house's own.
+  quests:    { label: "the town's open quests, and (to the house's own sign-in) its residents' progress on theirs", private: false, doorstep: "quests" },
+  votes:     { label: "the town's open votes, each leading to the town's votes board", private: false, doorstep: "votes" },
+  nearby:    { label: "who is active near each of the house's residents, from each one's own view of the world", private: true, doorstep: "nearby" },
+  here:      { label: "where each of the house's residents stands, and what is happening there", private: true, doorstep: "here" },
+  doorstep:  { label: "the doorstep at a glance: what needs the house and its residents (private), where they are (private), and the town's open quests, event, votes and headline", private: false, doorstep: "doorstep" },
   // THE HOUSE'S OWN SCRIPTED PART (POS-1024/a, /d). Where the entry's `hearth.js` draws. It runs on this page, not in a frame (Darko, 09:21:
   // "the 100 stamp min and our close manual pr review is the security that precisely lets us AVOID the sandboxing friction of iframes or
   // whatever. DONT do that"). The site draws an empty box here; script.mjs hands it to the entry's script.

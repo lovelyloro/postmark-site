@@ -170,11 +170,13 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
   const nameBoxes: HTMLElement[] = [];
   const showNameBoxes = () => nameBoxes.forEach((f) => { f.hidden = !owner; });
 
-  /** The caption: who it shows (plain text) before whose it is; an unnamed sheet's caption is exactly today's. */
+  /** The caption: who it shows (plain text) before whose it is; an unnamed sheet's caption is exactly today's. Only the office's anchor is captioned current
+   *  (postmark#4437), and it is said HERE, so it holds the first time the caption is drawn and again after a rename redraws it. */
   const caption = (cap: HTMLElement, s: any, name: string | null) => {
-    if (!name) { cap.textContent = sheetWhose(s); return; }
+    const now = s.current ? " · current" : "";
+    if (!name) { cap.textContent = sheetWhose(s) + now; return; }
     const who = document.createElement("span"); who.className = "ap-sheet-name"; who.dataset.apSheetName = ""; who.textContent = name;
-    cap.replaceChildren(who, document.createTextNode(` · ${sheetWhose(s)}`));
+    cap.replaceChildren(who, document.createTextNode(` · ${sheetWhose(s)}${now}`));
   };
 
   /** The owner's box under one kept sheet: name, correct or clear it, with no upload. A refusal keeps what was typed and what shows. */

@@ -174,6 +174,26 @@
 .hearth-stage .hd-nums dt { order: 2; font-family: var(--pm-mono); font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hx-accent); }
 .hearth-stage .dash-holo-note { margin: 0.6em 0 0; font-size: 0.8rem; }
 
+/* ── the doorstep's parts (UI-55): quests, votes, nearby, here, and the whole glance. One stacked column on a phone; You and Here beside Town wider ── */
+.hearth-stage .hx-dq h3 { margin: 0.9em 0 0.2em; font-family: var(--pm-mono); font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hx-accent); }
+.hearth-stage .hx-dq .hx-dq-title { color: var(--hx-warm); }
+.hearth-stage .hx-dq .hx-dq-sub { opacity: 0.85; }
+.hearth-stage .hx-dq .hx-dq-more, .hearth-stage .hx-dq .hx-dq-scope { font-size: 0.85rem; opacity: 0.85; }
+.hearth-stage .hx-dq .hx-dq-row .hx-who { margin-right: 0.15em; }
+.hearth-stage .hx-dq .hx-dq-all { margin-top: 0.3em; }
+.hearth-stage .hx-dq .hx-dq-all > summary { cursor: pointer; font-family: var(--pm-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--hx-accent); padding: 0.35em 0; }
+.hearth-stage .hx-dq .hx-dq-all > summary:focus-visible { outline: 2px solid var(--hx-accent); outline-offset: 2px; border-radius: 4px; }
+.hearth-stage .hx-ds-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.2em 1.4em; }
+.hearth-stage .hx-ds-k { font-family: var(--pm-mono); font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--hx-accent); margin-right: 0.6em; }
+@media (min-width: 761px) {
+  .hearth-stage .hx-ds-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "you town" "here town"; }
+  .hearth-stage .hx-ds-you { grid-area: you; }
+  .hearth-stage .hx-ds-here { grid-area: here; }
+  .hearth-stage .hx-ds-town { grid-area: town; }
+  /* a visitor has no You or Here: the town's half takes the whole width rather than leave a column empty */
+  .hearth-stage[data-hd-view="public"] .hx-ds-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "town"; }
+}
+
 /* ── around town, the map, the chart ── */
 .hearth-stage .hx-boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: 1em; margin-top: 0.4em; }
 .hearth-stage .hx-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 0.6em; margin-top: 0.4em; }

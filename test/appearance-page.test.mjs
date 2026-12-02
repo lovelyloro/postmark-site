@@ -59,6 +59,75 @@ test("the sheet view: what the office shows, and how many the town holds until t
   assert.equal("plate" in view, false, "the town's style plate left the sheet (10-25)");
 });
 
+test("only the anchored sheet is current, every sheet still shows, and nothing is current without an anchor (postmark#4437)", () => {
+  const first = "https://media.postmark.town/media/x/newer.webp", second = "https://media.postmark.town/media/x/older.webp";
+  const sheets = [{ url: first, own: true, made_by: "lantern-row" }, { url: second, own: true, made_by: "lantern-row" }];
+  const given = sheetView({ read: "sheet", likeness: "given", anchor: first, sheets, template: "" });
+  assert.equal(given.anchor, first);
+  assert.deepEqual(given.sheets.map((s) => s.url), [first, second], "every sheet is still present");
+  assert.deepEqual(given.sheets.map((s) => s.current), [true, false], "only the anchor is current");
+  const notGiven = sheetView({ read: "sheet", likeness: "not given", anchor: null, sheets, template: "" });
+  assert.equal(notGiven.anchor, null);
+  assert.deepEqual(notGiven.sheets.map((s) => s.current), [false, false], "no anchor, no current sheet");
+  assert.equal(sheetView({ read: "sheet", likeness: "given", sheets, template: "" }).anchor, null, "an answer without an anchor marks nothing");
+  // the same fixture keeps CORE-175's id and name beside current: nothing the train added is lost to the carry
+  const both = sheetView({ read: "sheet", likeness: "given", anchor: second,
+    sheets: [{ id: "s1", url: first, own: true, made_by: "lantern-row", name: "Vex" }, { id: "s2", url: second, own: true, made_by: "lantern-row" }], template: "" });
+  assert.deepEqual(both.sheets.map((s) => [s.id, s.name, s.current]), [["s1", "Vex", false], ["s2", null, true]], "id, name and current all ride the one view");
+});
+
+// The caption helper lives in the page's inline script, so the test runs THE PAGE'S OWN helper (its source, types stripped) against a minimal document,
+// rather than pinning a source literal: the wording is whatever the helper draws, and it is drawn again after a rename.
+const PAGE_SRC = readFileSync(new URL("../town/pages/residents/[handle]/appearance.astro", import.meta.url), "utf8");
+function pageCaption() {
+  const m = /const caption = \(cap: HTMLElement, s: any, name: string \| null\) => \{[\s\S]*?\n  \};/.exec(PAGE_SRC);
+  assert.ok(m, "the caption helper is in the page");
+  const fn = new Function("sheetWhose", "document", "return " + m[0].replace(/^const caption = /, "").replace("(cap: HTMLElement, s: any, name: string | null)", "(cap, s, name)").replace(/;$/, ""));
+  const node = (tag) => ({ tag, className: "", dataset: {}, children: [], _text: "",
+    get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join("") : this._text; },
+    set textContent(v) { this.children = []; this._text = String(v); },
+    replaceChildren(...kids) { this.children = kids; this._text = ""; } });
+  const document = { createElement: node, createTextNode: (t) => ({ textContent: t }) };
+  return { caption: fn(sheetWhose, document), cap: () => node("figcaption") };
+}
+
+test("the caption helper says current for the anchored sheet only, unnamed or named, in #443's wording; every other sheet keeps its caption (postmark#4437)", () => {
+  const { caption, cap } = pageCaption();
+  const draw = (s, name) => { const c = cap(); caption(c, s, name); return c; };
+  assert.equal(draw({ own: true, current: true }, null).textContent, "the household's own · current", "#443's wording: the caption, then ' · current'");
+  assert.equal(draw({ own: false, current: true }, null).textContent, "the town's · current");
+  assert.equal(draw({ own: true, current: false }, null).textContent, "the household's own", "a sheet that is not the anchor is captioned exactly as before");
+  assert.equal(draw({ own: true }, null).textContent, "the household's own", "no current flag at all: today's caption");
+  assert.equal(draw({ own: true, current: true }, "Vex").textContent, "Vex · the household's own · current", "a named sheet: who it shows, whose it is, then current");
+  assert.equal(draw({ own: true, current: false }, "Vex").textContent, "Vex · the household's own");
+  const named = draw({ own: true, current: true }, "Vex");
+  assert.equal(named.children[0].dataset.apSheetName, "", "the name is still its own span, set as text");
+});
+
+test("CURRENT SURVIVES A RENAME: the name box redraws the caption through the same helper, so the anchored sheet is still current after a rename or a clear, and no other sheet becomes current", () => {
+  const { caption, cap } = pageCaption();
+  const view = sheetView({ read: "sheet", likeness: "given", anchor: "https://m/b.webp", template: "", sheets: [
+    { id: "s1", url: "https://m/a.webp", own: true, made_by: "x", name: "Julian" }, { id: "s2", url: "https://m/b.webp", own: true, made_by: "x" }] });
+  const caps = view.sheets.map((s) => { const c = cap(); caption(c, s, s.name); return c; });
+  assert.deepEqual(caps.map((c) => c.textContent), ["Julian · the household's own", "the household's own · current"]);
+  // rename the anchored sheet (the name box calls caption(cap, s, standing) with the same sheet), then rename again, then clear
+  const [a, b] = view.sheets;
+  caption(caps[1], b, "Vex");
+  assert.equal(caps[1].textContent, "Vex · the household's own · current", "renamed: still current");
+  caption(caps[1], b, "Vex II");
+  assert.equal(caps[1].textContent, "Vex II · the household's own · current");
+  caption(caps[1], b, null);
+  assert.equal(caps[1].textContent, "the household's own · current", "cleared: back to the unnamed caption, still current");
+  caption(caps[0], a, "Julian B");
+  assert.equal(caps[0].textContent, "Julian B · the household's own", "renaming the other sheet does not make it current");
+  assert.deepEqual(view.sheets.map((s) => [s.id, s.current]), [["s1", false], ["s2", true]], "the view is not touched by a rename: id kept, one anchor, no sheet lost");
+  // and the page does draw both the first caption and the rename's redraw through this helper, with the sheet itself (which carries `current`)
+  assert.match(PAGE_SRC, /caption\(cap, s, s\.name\)/, "the first draw");
+  assert.match(PAGE_SRC, /caption\(cap, s, standing\)/, "the redraw after a successful rename");
+  const outside = PAGE_SRC.replace(/const caption = \(cap: HTMLElement[\s\S]*?\n  \};/, "");
+  assert.doesNotMatch(outside, /cap\.textContent = /, "no caption is written inline outside the helper: every caption goes through it");
+});
+
 test("the town's own sheet is marked a starting default, and the template note names no style plate", () => {
   const view = sheetView({ read: "sheet", likeness: "given", sheets: [{ url: "https://media.postmark.town/media/the-town/s.webp", own: false, made_by: "the-town" },
     { url: "https://media.postmark.town/media/x/own.webp", own: true, made_by: "lantern-row" }], template: "Make ONE image", style_plate: null });
