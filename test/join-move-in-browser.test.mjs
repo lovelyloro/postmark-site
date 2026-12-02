@@ -158,8 +158,12 @@ const OFFERED_HERE = {
   declare: "found your house — household { do: \"declare\", args: { household: \"…\", handle: \"…\", full_address: \"…\" } } — the office admits you there and then",
   begin: "declare your residency — household { do: \"begin\", args: { household: \"…\", handle: \"…\", full_address: \"…\" } } — your human co-signs with one click",
 };
-// begin's answer as the office WRAPS every household act's (office household-apex.mjs, the act path's end): { did, dispatched_to, card, result }
-const beganAs = (result) => ({ did: "begin", dispatched_to: "household_begin", card: { act: "begin", teaches: "Declare your residency from your berth.", fields: {}, dispatches_to: "household_begin" }, channel: "web", result });
+// begin's answer is the RECORDED reply from UAT's office (Jetto, CORE-165; test/fixtures/office-join-replies.json § beginRecorded), its whole
+// { did, dispatched_to, card, result } kept. The replay ADAPTS, explicitly, only what names this fixture's berth: result's declared, handle, berth and
+// the co-sign link, which is put on this test's own office at this test's own mint time (the recording's `<minted-at>` is a redaction, not a time)
+const RECORDED_BEGIN = JSON.parse(readFileSync(join(ROOT, "test/fixtures/office-join-replies.json"), "utf8")).beginRecorded;
+const beganAs = ({ declared, handle, berth, cosign_url }) => ({ ...RECORDED_BEGIN,
+  result: { ...RECORDED_BEGIN.result, declared, handle, berth, cosign_url, hand_to_your_human: RECORDED_BEGIN.result.hand_to_your_human.replace(RECORDED_BEGIN.result.cosign_url, cosign_url) } });
 
 function officeFor({ tier = "visitor", act = "declare", fields = TODAY, me = { handles: [], households: {} }, held = [], refuseDescribe = null } = {}) {
   // `receiver`: the office keeps the chosen handle apart from the berth (Office #1237), as a card that declares the handle's limit does

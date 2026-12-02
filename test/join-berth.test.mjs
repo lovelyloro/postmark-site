@@ -23,15 +23,24 @@ const REPLIES = JSON.parse(readFileSync(new URL("./fixtures/office-join-replies.
 
 test("UI-63: begin's answer is read from the office's WRAPPED reply ({ did, dispatched_to, card, result }), once, for the link and the resident", () => {
   const O = ["https://uat.postmark.town", "https://postmark.town"];
-  const body = REPLIES.beginOk;
+  // THE RECORDED REPLY (Jetto, UAT's office as it runs, CORE-165): replayed as recorded, its link's redacted mint time `<minted-at>` and all
+  const body = REPLIES.beginRecorded;
+  const slug = "uat-probe-jetto-2";
+  assert.equal("cosign_url" in body, false, "recorded: no co-sign link at the top level");
   // before UI-63 the page read the reply's top level: no link there, so "the office parked your agent's page but gave no co-sign link"
-  assert.equal(cosignOf(body, "quillon", O), null, "the top level carries no co-sign link (the J5 failure)");
+  assert.equal(cosignOf(body, slug, O), null, "the top level carries no co-sign link (the J5 failure)");
   const answer = actAnswer(body);
   assert.equal(answer, body.result, "the act's own answer");
-  assert.equal(cosignOf(answer, "quillon", O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=quillon&b=1796217739");
-  // the resident is the office's word, apart from the berth's slug: the co-sign prompt names it and admission is checked against it
-  assert.deepEqual(plain(residentOf(answer, "quillon")), { resident: "quillon-of-hollow-oak", berth: "quillon", receiver: true });
-  // an older, unwrapped answer (no `result`) is read as it stands: the nullish compatibility path
+  // the recorded link passes the page's own, unwidened checks (the office's origin, its berth-cosign path, this berth's slug, https); the URL
+  // the page opens is that link as the browser writes it, the redaction's angle brackets escaped
+  assert.equal(cosignOf(answer, slug, O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=uat-probe-jetto-2&b=%3Cminted-at%3E");
+  assert.equal(cosignOf(answer, slug, ["https://postmark.town"]), null, "UAT's link is not followed from another office's page");
+  assert.deepEqual(plain(residentOf(answer, slug)), { resident: "uat-probe-jetto-2", berth: "uat-probe-jetto-2", receiver: true }, "recorded: the handle is the berth's");
+  // VARIANT (source-derived, labelled in the fixture): the office's chosen handle apart from the berth's slug is the resident, never the slug
+  const apart = actAnswer(REPLIES.beginVariantReceiver);
+  assert.equal(cosignOf(apart, "quillon", O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=quillon&b=%3Cminted-at%3E");
+  assert.deepEqual(plain(residentOf(apart, "quillon")), { resident: "quillon-of-hollow-oak", berth: "quillon", receiver: true });
+  // an older, unwrapped answer (no `result`) is read as it stands: the nullish compatibility path (a variant, not recorded)
   const flat = { declared: "Hollow Oak", handle: "quillon", cosign_url: "https://postmark.town/api/oauth/berth-cosign?slug=quillon&b=1" };
   assert.equal(actAnswer(flat), flat);
   assert.equal(cosignOf(actAnswer(flat), "quillon", O), flat.cosign_url);
@@ -40,7 +49,7 @@ test("UI-63: begin's answer is read from the office's WRAPPED reply ({ did, disp
 
 test("UI-63: a refusal, an unreadable reply or an unsafe link never becomes the co-sign prompt", () => {
   const O = ["https://uat.postmark.town", "https://postmark.town"];
-  // the office's refusal inside the act ({ ...bounce, ...done }): no result, no link
+  // the office's refusal inside the act ({ ...bounce, ...done }; a source-derived variant, labelled in the fixture): no result, no link
   const refused = REPLIES.beginRefused;
   assert.equal(cosignOf(actAnswer(refused), "quillon", O), null);
   for (const odd of [null, undefined, "parked", 7, [], { result: "ok" }, { result: [] }, { result: null }])
@@ -48,7 +57,7 @@ test("UI-63: a refusal, an unreadable reply or an unsafe link never becomes the 
   // `result: null` falls back to the top level, which carries no link either
   assert.equal(actAnswer({ result: null, did: "begin" })?.did, "begin");
   // a wrapped answer naming another place, another berth or plain http is not followed (cosignOf's checks, unchanged, on the unwrapped answer)
-  const wrap = (cosign_url) => ({ ...REPLIES.beginOk, result: { ...REPLIES.beginOk.result, cosign_url } });
+  const wrap = (cosign_url) => ({ ...REPLIES.beginRecorded, result: { ...REPLIES.beginRecorded.result, cosign_url } });
   for (const bad of ["https://elsewhere.example/api/oauth/berth-cosign?slug=quillon", "https://uat.postmark.town/api/oauth/berth-cosign?slug=someone-else", "http://uat.postmark.town/api/oauth/berth-cosign?slug=quillon", "javascript:alert(1)"])
     assert.equal(cosignOf(actAnswer(wrap(bad)), "quillon", O), null, bad);
 });
