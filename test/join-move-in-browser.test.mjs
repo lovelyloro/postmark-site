@@ -164,7 +164,7 @@ const beganAs = (result) => ({ did: "begin", dispatched_to: "household_begin", c
 function officeFor({ tier = "visitor", act = "declare", fields = TODAY, me = { handles: [], households: {} }, held = [], refuseDescribe = null } = {}) {
   // `receiver`: the office keeps the chosen handle apart from the berth (Office #1237), as a card that declares the handle's limit does
   const receiver = Boolean(fields?.handle?.["x-limit"]);
-  const o = { asked: [], sent: [], me, writes: [], bodies: [], events: [], auths: [], boarded: [], begun: [], berths: {}, chosen: {}, receiver, cosigned: false, held, refuseDescribe, fields };
+  const o = { asked: [], sent: [], me, writes: [], bodies: [], events: [], auths: [], boarded: [], begun: [], berths: {}, chosen: {}, receiver, cosigned: false, held, refuseDescribe, fields, act, cardFails: null };
   o.cosign = () => { o.cosigned = true; o.events.push("cosign"); };
   o.meFor = (auth) => {
     const slug = Object.keys(o.berths).find((s) => auth === `Bearer ${o.berths[s]}`);
@@ -232,7 +232,18 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     office.bodies.push(request.postData ?? "");
     const auth = Object.entries(request.headers ?? {}).find(([k]) => k.toLowerCase() === "authorization")?.[1] ?? null;
     office.auths.push({ at: `${request.method} ${u.pathname}`, auth });
-    if (local && request.method === "POST" && u.pathname === "/api/mcp") { const msg = JSON.parse(request.postData || "{}"); const r = office.answer(msg); return r ? reply(200, r) : reply(202, null); }
+    if (local && request.method === "POST" && u.pathname === "/api/mcp") {
+      const msg = JSON.parse(request.postData || "{}");
+      // UI-63 FIX: the act's card read, failing as the office can fail it (`office.cardFails`): unreachable (the request fails), the sign-in refused
+      // (HTTP 401), or a tool refusal in the office's own words (HTTP 200, isError, its JSON in the content)
+      if (office.cardFails && msg.method === "tools/call" && msg.params?.arguments?.read === office.act) {
+        office.events.push(`card:${office.cardFails}`);
+        if (office.cardFails === "unreachable") return S("Fetch.failRequest", { requestId, errorReason: "ConnectionRefused" }).catch(() => {});
+        if (office.cardFails === "signin") return reply(401, { error: "bounce", code: 401, defect: "fixture: this key is no longer accepted", refused: true });
+        return reply(200, { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 503, defect: "fixture: the card desk is closed for a moment", hint: "try again shortly" }) }] } });
+      }
+      const r = office.answer(msg); return r ? reply(200, r) : reply(202, null);
+    }
     if (local && request.method === "GET" && u.pathname === "/api/me") { const m = office.meFor(auth); return m ? reply(200, m) : reply(401, { defect: "fixture: signed out" }); }
     // the front door, public: the declaration's schema, for a reader with no sign-in
     if (local && request.method === "GET" && u.pathname === "/api/join") return reply(200, arrivalOf(office.fields));
@@ -795,6 +806,29 @@ test("A HELD NAME: the board's refusal is said in the office's words, nothing is
 
 // The review of 8d8b6802: "A lapsed sign-in now lands quietly on the new-house road … When a stale token is present, a few words in welcomeNew
 // would cover it." TODAY'S CARD, with no token at all, is the control: her first line there starts "Good:" with no word of a lapse.
+// UI-63 FIX: a signed-in newcomer's act (declare) is OFFERED, not listed, so its form is the card read alone. When that read fails, the page says what
+// failed in its existing states, and never the testers' "Nothing here is yours to fill in" (Truey f3 on 4570c8d0).
+for (const [fails, gate, words] of [
+  ["unreachable", "[data-gate-doorshut]", /could not be reached for this form just now/],
+  ["signin", "[data-gate-signedout]", /sign-in was not accepted when this page asked the office for its form/],
+  ["defect", "[data-gate-doorshut]", /fixture: the card desk is closed for a moment/],
+]) {
+  test(`UI-63 FIX · A CARD READ THAT FAILS (${fails}): the page says so in its own state, never "no form", and sends nothing`, { skip: SKIP }, async () => {
+    await setup();
+    const office = officeFor();
+    office.cardFails = fails;
+    const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office });
+    try {
+      await p.until(`!document.querySelector(${JSON.stringify(gate)}).hidden`, `the ${fails} state`);
+      assert.match(await p.js(`document.querySelector(${JSON.stringify(gate)}).innerText`), words);
+      assert.equal(await p.js(`document.querySelector("[data-gate-noact]").hidden`), true, "not the no-form card");
+      assert.equal(await p.js(`document.querySelector("[data-gate-act]").hidden`), true, "no form either");
+      assert.ok(office.events.includes(`card:${fails}`), "the card read was asked, and failed as set");
+      assert.equal(office.sent.length, 0, "nothing was sent");
+    } finally { await p.close(); }
+  });
+}
+
 test("A LAPSED SIGN-IN: the new-house road says so on its first step, and points a keeper at the sign-in line", { skip: SKIP }, async () => {
   await setup();
   const office = officeFor();
