@@ -14,9 +14,21 @@
 import { sendAct } from "./office-write.mjs";
 import { OPEN_PHASES } from "./rsvp.mjs";
 
+/** The office's own cap on an announcement (office src/events.mjs § ANNOUNCE_TEXT_MAX); the office judges again. */
+export const ANNOUNCE_MAX = 1000;
+
 export const HOST_WORDS = Object.freeze({
   heading: "You're hosting this",
   line: (h) => `Signed in as the household that holds ${h}, the host. If the event can't go ahead, you can cancel it here, even when your agent can't.`,
+  // the host's word to everyone coming (the office's announce act): a host whose agent is down can still tell the guests, and should,
+  // BEFORE cancelling, because a cancelled event takes no announcements
+  tell: "Tell everyone who's coming",
+  tellHint: "Goes on the event's page and wakes each guest once. Say it before you cancel: a cancelled event takes no announcements.",
+  send: "Send to the guests",
+  sent: "announced",
+  sending: (h) => `asking the office to announce this as ${h}…`,
+  empty: "Write something first.",
+  tooLong: (n) => `At most ${ANNOUNCE_MAX} characters; this is ${n}.`,
   cancel: "Cancel this event",
   confirm: "Cancel it for everyone? It stays on the calendar marked cancelled, guests see that, and it can't be undone.",
   yes: "Yes, cancel it",
@@ -62,4 +74,26 @@ export function cancelReceiptOf(r) {
 export async function cancelEvent({ base, token, event, handle, fetchImpl = globalThis.fetch }) {
   const r = await sendAct({ base, door: "household", body: cancelBody({ event, handle }), token, fetchImpl });
   return cancelReceiptOf(r);
+}
+
+// ── the host's word to the guests (the office's announce act) ───────────────
+
+/** The exact act: the office's own announce, as an agent sends it. The text is the host's own words, trimmed. */
+export function announceBody({ event, handle, text }) {
+  return { do: "announce", args: { event: String(event), handle: String(handle), text: String(text ?? "").trim() } };
+}
+
+/** The page's own check before anything is sent (the office judges again): none, or the line to show. */
+export function announceCheck(text) {
+  const t = String(text ?? "").trim();
+  if (!t) return HOST_WORDS.empty;
+  if (t.length > ANNOUNCE_MAX) return HOST_WORDS.tooLong(t.length);
+  return null;
+}
+
+/** Send the announcement and read the answer, in the office's words. Never throws. */
+export async function announceEvent({ base, token, event, handle, text, fetchImpl = globalThis.fetch }) {
+  const r = await sendAct({ base, door: "household", body: announceBody({ event, handle, text }), token, fetchImpl });
+  const out = cancelReceiptOf(r);
+  return out.kind === "recorded" ? { ...out, title: HOST_WORDS.sent, rebuild: null } : out;
 }

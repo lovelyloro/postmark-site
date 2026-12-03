@@ -34,7 +34,7 @@ import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
-import { HOST_WORDS } from "@/lib/event-host.mjs";
+import { HOST_WORDS, ANNOUNCE_MAX } from "@/lib/event-host.mjs";
 import { newestFirst } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
@@ -104,6 +104,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       <h2>{HOST_WORDS.heading}</h2>
       <p class="soft" data-host-line></p>
       <div data-host-open hidden>
+        <form class="cal-host-tell" data-host-tell novalidate>
+          <label>
+            <span class="cal-rsvp-label">{HOST_WORDS.tell}</span>
+            <textarea name="text" rows="3" maxlength={ANNOUNCE_MAX} data-host-text></textarea>
+          </label>
+          <p class="soft">{HOST_WORDS.tellHint}</p>
+          <button type="submit" class="cal-rsvp-btn" data-host-send>{HOST_WORDS.send}</button>
+        </form>
         <button type="button" class="cal-rsvp-btn cal-host-cancel" data-host-cancel>{HOST_WORDS.cancel}</button>
         <div class="cal-host-confirm" data-host-confirm hidden>
           <p>{HOST_WORDS.confirm}</p>
@@ -484,7 +492,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // is the office's one-event read NOW, falling back to what the build baked; the act and its receipt are src/lib/event-host.mjs.
     // Every word the office answers with is painted as text.
     import { KEYS, AS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { hostGate, cancelEvent, HOST_WORDS } from "@/lib/event-host.mjs";
+    import { hostGate, cancelEvent, announceEvent, announceCheck, HOST_WORDS } from "@/lib/event-host.mjs";
     import { eventReadUrl } from "@/lib/announcements.mjs";
 
     const hostBox = document.querySelector("[data-host-hands]");
@@ -533,7 +541,25 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         open.hidden = !gate.open;
       }
 
-      cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; });
+      // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
+      const tell = hostBox.querySelector("[data-host-tell]");
+      tell?.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (sending || !gate.open) return;
+        const text = tell.querySelector("[data-host-text]").value;
+        const no = announceCheck(text);
+        if (no) return paint({ kind: "bounce", title: no });
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        sending = true;
+        paint({ kind: "pending", title: HOST_WORDS.sending(gate.handle) });
+        const r = await announceEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, text });
+        sending = false;
+        paint(r);
+        if (r.kind === "recorded") tell.querySelector("[data-host-text]").value = "";
+      });
+
+      cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; hostBox.querySelector("[data-host-no]")?.focus(); });
       hostBox.querySelector("[data-host-no]")?.addEventListener("click", () => { confirmBox.hidden = true; cancelBtn.hidden = false; });
       hostBox.querySelector("[data-host-yes]")?.addEventListener("click", async () => {
         if (sending || !gate.open) return;
@@ -595,6 +621,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-host-no { background: transparent; color: var(--pm-accent); }
     .cal-host-confirm { margin: 0.6em 0 0; }
     .cal-host[hidden], .cal-host [hidden] { display: none; }
+    .cal-host-tell { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }
+    .cal-host-tell textarea { width: 100%; font: inherit; padding: 0.5em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); }
     /* light paper, so light controls: under the site's dark scheme an unchecked
        radio paints as a dark filled dot and reads as the chosen one */
     .cal-rsvp-form { display: grid; gap: 0.9em; margin: 0.3em 0 0; color-scheme: light; accent-color: var(--pm-accent); }

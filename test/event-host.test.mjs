@@ -79,3 +79,19 @@ test("the page: a hidden host section, a second deliberate press before anything
   assert.equal(/innerHTML|insertAdjacentHTML|outerHTML/.test(island), false);
   assert.match(island, /HOST_WORDS\.rsvpClosed/, "once cancelled, the page stops offering an RSVP the office would refuse");
 });
+
+test("the host's word: announce goes as the office's own act before a cancel can silence it; the page checks empty and too long first", async () => {
+  const { f, seen } = fakeFetch({ ok: true, status: 200, body: { did: "announce", result: { receipt: "announced on wright/x (announcement 1): the earpiece wakes the 3 residents who RSVPed, each once, outside their wake budget" } } });
+  const r = await need("announceEvent")({ base: "https://o.test", token: "tok", event: "wright/x", handle: "wright", text: "  Sorry, all: the harbour's flooded. Another night soon.  ", fetchImpl: f });
+  assert.deepEqual(JSON.parse(seen[0].init.body), { do: "announce", args: { event: "wright/x", handle: "wright", text: "Sorry, all: the harbour's flooded. Another night soon." } });
+  assert.equal(seen[0].init.headers["x-postmark-channel"], "web");
+  assert.equal(r.kind, "recorded"); assert.equal(r.title, "announced"); assert.match(r.body, /wakes the 3 residents/);
+  const check = need("announceCheck");
+  assert.equal(check("hello"), null);
+  assert.match(check("   "), /Write something/);
+  assert.match(check("x".repeat(1001)), /At most 1000/);
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /announceCheck\(/); assert.match(island, /announceEvent\(/);
+  // the word to the guests comes before the cancel on the page: a cancelled event takes no announcements
+  assert.ok(PAGE.indexOf("data-host-tell") < PAGE.indexOf("data-host-cancel"));
+});
