@@ -544,7 +544,15 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const r = await cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle });
         sending = false;
         paint(r);
-        if (r.kind === "recorded") { open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled; }
+        if (r.kind === "recorded") {
+          open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled;
+          // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place
+          const rsvpBox = document.querySelector("[data-rsvp]");
+          if (rsvpBox) {
+            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none], [data-rsvp-leave]")) el.hidden = true;
+            rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
+          }
+        }
         else { confirmBox.hidden = true; cancelBtn.hidden = false; }
       });
 

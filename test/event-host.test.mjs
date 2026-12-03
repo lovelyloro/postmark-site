@@ -50,6 +50,7 @@ test("FALSIFIER: the press sends the office's own cancel-event act to the househ
   assert.deepEqual(JSON.parse(seen[0].init.body), { do: "cancel-event", args: { event: EVENT.id, handle: "june" } });
   assert.equal(r.kind, "recorded");
   assert.match(r.body, /marked cancelled/);
+  assert.match(r.rebuild, /as cancelled on the site's next build/, "the coda speaks of the cancellation, not of an RSVP");
 });
 
 test("the office's refusals are its own words; no answer is said as no answer, never as done", async () => {
@@ -76,4 +77,5 @@ test("the page: a hidden host section, a second deliberate press before anything
   const first = island.slice(island.indexOf("cancelBtn?.addEventListener"), island.indexOf("[data-host-no]"));
   assert.equal(/cancelEvent\(/.test(first), false, "the first press sends the cancellation");
   assert.equal(/innerHTML|insertAdjacentHTML|outerHTML/.test(island), false);
+  assert.match(island, /HOST_WORDS\.rsvpClosed/, "once cancelled, the page stops offering an RSVP the office would refuse");
 });

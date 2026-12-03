@@ -12,7 +12,7 @@
 // ended", a staked event's stake coming home), and its words are the receipt. The rules are here, pure; the page's island paints.
 
 import { sendAct } from "./office-write.mjs";
-import { OPEN_PHASES, REBUILD_LINE } from "./rsvp.mjs";
+import { OPEN_PHASES } from "./rsvp.mjs";
 
 export const HOST_WORDS = Object.freeze({
   heading: "You're hosting this",
@@ -24,6 +24,10 @@ export const HOST_WORDS = Object.freeze({
   pending: (h) => `asking the office to cancel this event as ${h}…`,
   done: "cancelled",
   closed: { cancelled: "This event is cancelled.", ended: "This event has ended; an ended event is not cancelled." },
+  // the coda under a cancellation's receipt: the office has it now; this page and the calendar say so on the site's next build
+  rebuild: "The office has it now. This page and the calendar show the event as cancelled on the site's next build.",
+  // the RSVP form's own line for a cancelled event (rsvp.mjs § rsvpGate), drawn in its place once the host has cancelled
+  rsvpClosed: "Cancelled: there is nothing to RSVP to.",
 });
 
 /**
@@ -51,7 +55,7 @@ export function cancelReceiptOf(r) {
   const j = r?.body && typeof r.body === "object" ? r.body : {};
   if (!r?.ok || j.error) return { kind: "bounce", title: j.defect || `refused (${r?.status ?? "no status"})`, body: j.hint || "" };
   const a = j.result && typeof j.result === "object" ? j.result : j;
-  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: REBUILD_LINE };
+  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: HOST_WORDS.rebuild };
 }
 
 /** Send the cancellation and read the answer. Never throws. */
