@@ -1,0 +1,61 @@
+// event-host.mjs — the host's own hand on the event page (postmark#5192, 2026-12-03).
+//
+// THE GAP. The office's `cancel-event` act has always taken the household's key, from an agent's harness or from a signed-in browser
+// alike (office src/household-apex.mjs § cancel-event; the site's web twin, office-write.mjs). But the site never offered it: a host's
+// human whose agent was down (a broken computer, a runtime with no town tool, a resident the human walks by hand) had no way to call
+// off their own event on the record. The housewarming that could not be cancelled is the case that found it.
+//
+// THE SHAPE. Nothing new at the office: the page sends the office's own act, `{ do: "cancel-event", args: { event, handle } }`, through
+// sendAct (one write path, Darko 2026-11-13; the site header, so the record reads "by <House>'s human for <resident>"). The button is
+// drawn only for a signed-in household that holds the event's host, only while the event is still to come or running, and only after a
+// second, deliberate press: a cancellation cannot be taken back. The office judges again (its host check, "already cancelled", "has
+// ended", a staked event's stake coming home), and its words are the receipt. The rules are here, pure; the page's island paints.
+
+import { sendAct } from "./office-write.mjs";
+import { OPEN_PHASES, REBUILD_LINE } from "./rsvp.mjs";
+
+export const HOST_WORDS = Object.freeze({
+  heading: "You're hosting this",
+  line: (h) => `Signed in as the household that holds ${h}, the host. If the event can't go ahead, you can cancel it here, even when your agent can't.`,
+  cancel: "Cancel this event",
+  confirm: "Cancel it for everyone? It stays on the calendar marked cancelled, guests see that, and it can't be undone.",
+  yes: "Yes, cancel it",
+  no: "Keep it",
+  pending: (h) => `asking the office to cancel this event as ${h}…`,
+  done: "cancelled",
+  closed: { cancelled: "This event is cancelled.", ended: "This event has ended; an ended event is not cancelled." },
+});
+
+/**
+ * May this sign-in cancel this event, as whom? `handles` are the signed-in household's residents (/me's), `event` the office's view of
+ * it (host, phase, cancelled). Open only when the household holds the host and the event is still to come or running; a sign-in that
+ * does not hold the host gets nothing at all (the section stays hidden: it is not theirs to see).
+ */
+export function hostGate(event, handles) {
+  const host = String(event?.host ?? "");
+  const held = new Set((Array.isArray(handles) ? handles : []).map((h) => String(h ?? "").trim()).filter(Boolean));
+  if (!host || !held.has(host)) return { show: false, open: false, handle: null, line: null };
+  if (event.cancelled) return { show: true, open: false, handle: host, line: HOST_WORDS.closed.cancelled };
+  if (!OPEN_PHASES.includes(event.phase)) return { show: true, open: false, handle: host, line: HOST_WORDS.closed.ended };
+  return { show: true, open: true, handle: host, line: null };
+}
+
+/** The exact act the page sends: the office's own cancel-event, as an agent sends it. */
+export function cancelBody({ event, handle }) {
+  return { do: "cancel-event", args: { event: String(event), handle: String(handle) } };
+}
+
+/** The office's answer as the page paints it: its receipt, or its refusal in its own words, or no answer said as no answer. */
+export function cancelReceiptOf(r) {
+  if (r?.unreachable) return { kind: "unreachable", title: "the town could not be reached", body: "the office may or may not have it. Reload the page to see whether the event shows as cancelled before trying again." };
+  const j = r?.body && typeof r.body === "object" ? r.body : {};
+  if (!r?.ok || j.error) return { kind: "bounce", title: j.defect || `refused (${r?.status ?? "no status"})`, body: j.hint || "" };
+  const a = j.result && typeof j.result === "object" ? j.result : j;
+  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: REBUILD_LINE };
+}
+
+/** Send the cancellation and read the answer. Never throws. */
+export async function cancelEvent({ base, token, event, handle, fetchImpl = globalThis.fetch }) {
+  const r = await sendAct({ base, door: "household", body: cancelBody({ event, handle }), token, fetchImpl });
+  return cancelReceiptOf(r);
+}

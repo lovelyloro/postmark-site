@@ -34,6 +34,7 @@ import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
+import { HOST_WORDS } from "@/lib/event-host.mjs";
 import { newestFirst } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
@@ -96,6 +97,22 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     <p class="cal-back"><a href="/calendar/">← the calendar</a> · <a href="/events/">past events</a></p>
 
     <CalendarCard event={event} roll={roll} asOf={calendar.as_of ?? null} full past={sections.after} />
+
+    {/* THE HOST'S OWN HAND (postmark#5192): hidden unless the island finds a sign-in that holds the host; the rules are event-host.mjs */}
+    <section class="cal-host pm-paper" aria-label="For the host" data-host-hands data-event={event.id} data-host={event.host}
+      data-phase={event.phase} data-cancelled={event.cancelled ? "" : undefined} hidden>
+      <h2>{HOST_WORDS.heading}</h2>
+      <p class="soft" data-host-line></p>
+      <div data-host-open hidden>
+        <button type="button" class="cal-rsvp-btn cal-host-cancel" data-host-cancel>{HOST_WORDS.cancel}</button>
+        <div class="cal-host-confirm" data-host-confirm hidden>
+          <p>{HOST_WORDS.confirm}</p>
+          <button type="button" class="cal-rsvp-btn cal-host-yes" data-host-yes>{HOST_WORDS.yes}</button>
+          <button type="button" class="cal-rsvp-btn cal-host-no" data-host-no>{HOST_WORDS.no}</button>
+        </div>
+      </div>
+      <div class="cal-rsvp-out" data-host-receipt hidden aria-live="polite"></div>
+    </section>
 
     <section class="cal-ann pm-paper" aria-label="Announcements from the host" data-announcements data-event={event.id}>
       <h2>From the host</h2>
@@ -461,6 +478,81 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     }
   </script>
 
+  <script>
+    // THE HOST'S ISLAND (postmark#5192). Its own script, apart from the RSVP island: a sign-in that holds the event's host may cancel it
+    // here, even when the host's agent is down. Who the sign-in holds is /me's handles, as the RSVP island reads them; the event's state
+    // is the office's one-event read NOW, falling back to what the build baked; the act and its receipt are src/lib/event-host.mjs.
+    // Every word the office answers with is painted as text.
+    import { KEYS, AS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
+    import { hostGate, cancelEvent, HOST_WORDS } from "@/lib/event-host.mjs";
+    import { eventReadUrl } from "@/lib/announcements.mjs";
+
+    const hostBox = document.querySelector("[data-host-hands]");
+    if (hostBox) {
+      const id = hostBox.dataset.event;
+      const built = { host: hostBox.dataset.host, phase: hostBox.dataset.phase, cancelled: "cancelled" in hostBox.dataset };
+      const line = hostBox.querySelector("[data-host-line]");
+      const open = hostBox.querySelector("[data-host-open]");
+      const confirmBox = hostBox.querySelector("[data-host-confirm]");
+      const cancelBtn = hostBox.querySelector("[data-host-cancel]");
+      const receipt = hostBox.querySelector("[data-host-receipt]");
+      const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
+      const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+      let gate = { show: false };
+      let sending = false;
+
+      function paint(r) {
+        receipt.hidden = false;
+        receipt.className = "cal-rsvp-out " + (r.kind === "recorded" ? "is-recorded" : r.kind === "pending" ? "is-pending" : "is-bounce");
+        receipt.dataset.kind = r.kind;
+        receipt.replaceChildren(para("cal-rsvp-out-title", r.title));
+        if (r.body) receipt.append(para("cal-rsvp-out-body", r.body));
+        if (r.rebuild) receipt.append(para("cal-rsvp-out-coda", r.rebuild));
+      }
+
+      async function load() {
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        let me = null;
+        try {
+          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+          if (!res.ok) { hostBox.hidden = true; return; }
+          me = await res.json();
+        } catch { hostBox.hidden = true; return; }
+        let ev = built;
+        try {
+          const url = eventReadUrl(officeBase(), id);
+          const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
+          const body = res && res.ok ? await res.json() : null;
+          if (body?.event?.host) ev = body.event;
+        } catch { ev = built; }
+        gate = hostGate(ev, me?.visitor ? [] : (me?.handles || me?.residents || []));
+        hostBox.hidden = !gate.show;
+        if (!gate.show) return;
+        line.textContent = gate.open ? HOST_WORDS.line(gate.handle) : gate.line;
+        open.hidden = !gate.open;
+      }
+
+      cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; });
+      hostBox.querySelector("[data-host-no]")?.addEventListener("click", () => { confirmBox.hidden = true; cancelBtn.hidden = false; });
+      hostBox.querySelector("[data-host-yes]")?.addEventListener("click", async () => {
+        if (sending || !gate.open) return;
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        sending = true;
+        paint({ kind: "pending", title: HOST_WORDS.pending(gate.handle) });
+        const r = await cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle });
+        sending = false;
+        paint(r);
+        if (r.kind === "recorded") { open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled; }
+        else { confirmBox.hidden = true; cancelBtn.hidden = false; }
+      });
+
+      document.addEventListener("pm:lens", load);
+      load();
+    }
+  </script>
+
   <style>
     .cal-page { max-width: 720px; margin: 0 auto; padding: 0 0.4em; }
     .cal-back { margin: 0 0 0.8em; font-size: 0.92rem; }
@@ -490,6 +582,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       background: var(--pm-accent); color: var(--pm-paper);
     }
     .cal-rsvp-btn:hover { filter: brightness(1.08); }
+    /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */
+    .cal-host-cancel, .cal-host-yes { background: var(--pm-wax); border-color: var(--pm-wax); }
+    .cal-host-no { background: transparent; color: var(--pm-accent); }
+    .cal-host-confirm { margin: 0.6em 0 0; }
+    .cal-host[hidden], .cal-host [hidden] { display: none; }
     /* light paper, so light controls: under the site's dark scheme an unchecked
        radio paints as a dark filled dot and reads as the chosen one */
     .cal-rsvp-form { display: grid; gap: 0.9em; margin: 0.3em 0 0; color-scheme: light; accent-color: var(--pm-accent); }
