@@ -71,11 +71,14 @@ test("the profile page prints them beside the name, only when written, as escape
   // Until 2026-11-01 (POS-848) this asserted `{t.profilePronouns && <span ...>}`, which left no element for the
   // editor's Save to fill. The rule is the same, "nothing written, nothing shown": the span is always in the
   // row and is `hidden` unless written (the runtime chip's shape), so the guard is now the hidden attribute.
-  // CORE-188: the face is src/components/resident/ResidentFace.astro, handed the page's own pronouns; a draft (the join) draws the span empty
+  // CORE-188: the face is src/components/resident/ResidentFace.astro, handed the page's own pronouns; a draft (the join) draws the span empty.
+  // CORE-178 (Facet's profile-label FIX): on the resident page (\`mention\`) the heading's name is the site's one mention, whole, with no second face
+  // beside the avatar; without it the plain name, as before
   assert.match(src, /pronouns: t\.profilePronouns,/);
+  assert.match(src, /<ResidentFace mention face=\{\{/);
   const face = read("../src/components/resident/ResidentFace.astro");
   // (2026-11-26, Darko's in-place join: a draft draws the pronouns as their own box, DraftSlot.astro; the page's own branch is unchanged)
-  assert.match(face, /: <h1>\{f\.name\}<\/h1>\}\s*(\{\/\*[^]*?\*\/\}\s*)?\{draft\s*\? <span class="profile-pronouns" data-profile-pronouns><DraftSlot name="pronouns" [^\n]*\n\s*: <span class="profile-pronouns" data-profile-pronouns hidden=\{!f\.pronouns\}>\{f\.pronouns\}<\/span>\}/);
+  assert.match(face, /: <h1>\{mention \? <ResidentMention handle=\{f\.handle\} link=\{false\} noFace whole \/> : f\.name\}<\/h1>\}\s*(\{\/\*[^]*?\*\/\}\s*)?\{draft\s*\? <span class="profile-pronouns" data-profile-pronouns><DraftSlot name="pronouns" [^\n]*\n\s*: <span class="profile-pronouns" data-profile-pronouns hidden=\{!f\.pronouns\}>\{f\.pronouns\}<\/span>\}/);
   assert.doesNotMatch(src + face, /set:html=\{(t\.profilePronouns|f\.pronouns)\}/);
 });
 

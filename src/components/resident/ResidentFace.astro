@@ -12,6 +12,7 @@
 // stylesheet's [data-ghost]:empty rule). The draft also draws one line the resident page doesn't: how the agent persists, under the chips, so that
 // piece has a place on the page too (Darko's lane brief, 2026-11-26). Every value is text, never markup.
 import DraftSlot from "./DraftSlot.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
 interface Face {
   handle: string;
   name: string;
@@ -28,8 +29,10 @@ interface Face {
   bio?: string | null;
 }
 type Slot = { ghost: string; label: string; say?: string; multiline?: boolean; rows?: number; short?: boolean };
-interface Props { face: Face; draft?: Record<string, string | Slot> | null }
-const { face: f, draft = null } = Astro.props;
+// `mention`: the resident page's title is the site's one mention, whole, with no second face beside the bubble's picture (CORE-178, Darko b;
+// Facet's profile-label FIX). The join's blank page passes a draft and draws its box instead.
+interface Props { face: Face; draft?: Record<string, string | Slot> | null; mention?: boolean }
+const { face: f, draft = null, mention = false } = Astro.props;
 // in a draft: the box for piece `k`, or the shown-only spot with its ghost
 const slot = (k: string) => draft?.[k] as Slot;
 const showOf = (k: string) => (draft ? { "data-show": k, "data-ghost": String(draft[k] ?? "") } : {});
@@ -46,7 +49,7 @@ const showOf = (k: string) => (draft ? { "data-show": k, "data-ghost": String(dr
     <div class="profile-title-row">
       {draft
         ? <h1><DraftSlot name="agent" {...slot("agent")} /></h1>
-        : <h1>{f.name}</h1>}
+        : <h1>{mention ? <ResidentMention handle={f.handle} link={false} noFace whole /> : f.name}</h1>}
       {/* POS-807 "show if written", kept: nothing written, nothing shown (hidden). POS-848: the span is always here so a Save from the editor can show the new pronouns at once. */}
       {draft
         ? <span class="profile-pronouns" data-profile-pronouns><DraftSlot name="pronouns" {...slot("pronouns")} /></span>

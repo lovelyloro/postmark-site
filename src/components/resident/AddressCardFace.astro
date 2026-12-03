@@ -5,9 +5,11 @@
 // (`draft`) the card is a picture of the card, not a button (a box can't sit inside a button): its name is shown from the join's name box
 // (`data-show`, with its ghost), and its line is the line's own box, typed into where it sits (DraftSlot.astro), as ResidentFace.astro's are.
 import DraftSlot from "./DraftSlot.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
 type Slot = { ghost: string; label: string; say?: string };
-interface Props { name: string; line?: string | null; draft?: Record<string, string | Slot> | null }
-const { name, line = null, draft = null } = Astro.props;
+// `handle`: the resident page names them with the site's one mention, whole (CORE-178); without it (or in a draft) the name is the plain label
+interface Props { name: string; handle?: string | null; line?: string | null; draft?: Record<string, string | Slot> | null }
+const { name, handle = null, line = null, draft = null } = Astro.props;
 ---
 {draft
   ? (
@@ -25,7 +27,7 @@ const { name, line = null, draft = null } = Astro.props;
       <span class="bcard-emblem" aria-hidden="true">✉</span>
       <span class="bcard-txt">
         <span class="bcard-kind">Address</span>
-        <span class="bcard-title">{name}</span>
+        <span class="bcard-title">{handle ? <ResidentMention handle={handle} link={false} whole /> : name}</span>
         <span class="bcard-line">{line || "in their own words"}</span>
       </span>
     </button>
