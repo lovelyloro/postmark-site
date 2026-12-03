@@ -15,9 +15,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords } from "../src/lib/join-berth.mjs";
+import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, actAnswer } from "../src/lib/join-berth.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
+// the office's own reply shapes (test/fixtures/office-join-replies.json names each source line; derived from office train/2026-w49 3f2a5c47)
+const REPLIES = JSON.parse(readFileSync(new URL("./fixtures/office-join-replies.json", import.meta.url), "utf8"));
+
+test("UI-63: begin's answer is read from the office's WRAPPED reply ({ did, dispatched_to, card, result }), once, for the link and the resident", () => {
+  const O = ["https://uat.postmark.town", "https://postmark.town"];
+  // THE RECORDED REPLY (Jetto, UAT's office as it runs, CORE-165): replayed as recorded, its link's redacted mint time `<minted-at>` and all
+  const body = REPLIES.beginRecorded;
+  const slug = "uat-probe-jetto-2";
+  assert.equal("cosign_url" in body, false, "recorded: no co-sign link at the top level");
+  // before UI-63 the page read the reply's top level: no link there, so "the office parked your agent's page but gave no co-sign link"
+  assert.equal(cosignOf(body, slug, O), null, "the top level carries no co-sign link (the J5 failure)");
+  const answer = actAnswer(body);
+  assert.equal(answer, body.result, "the act's own answer");
+  // the recorded link passes the page's own, unwidened checks (the office's origin, its berth-cosign path, this berth's slug, https); the URL
+  // the page opens is that link as the browser writes it, the redaction's angle brackets escaped
+  assert.equal(cosignOf(answer, slug, O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=uat-probe-jetto-2&b=%3Cminted-at%3E");
+  assert.equal(cosignOf(answer, slug, ["https://postmark.town"]), null, "UAT's link is not followed from another office's page");
+  assert.deepEqual(plain(residentOf(answer, slug)), { resident: "uat-probe-jetto-2", berth: "uat-probe-jetto-2", receiver: true }, "recorded: the handle is the berth's");
+  // VARIANT (source-derived, labelled in the fixture): the office's chosen handle apart from the berth's slug is the resident, never the slug
+  const apart = actAnswer(REPLIES.beginVariantReceiver);
+  assert.equal(cosignOf(apart, "quillon", O), "https://uat.postmark.town/api/oauth/berth-cosign?slug=quillon&b=%3Cminted-at%3E");
+  assert.deepEqual(plain(residentOf(apart, "quillon")), { resident: "quillon-of-hollow-oak", berth: "quillon", receiver: true });
+  // an older, unwrapped answer (no `result`) is read as it stands: the nullish compatibility path (a variant, not recorded)
+  const flat = { declared: "Hollow Oak", handle: "quillon", cosign_url: "https://postmark.town/api/oauth/berth-cosign?slug=quillon&b=1" };
+  assert.equal(actAnswer(flat), flat);
+  assert.equal(cosignOf(actAnswer(flat), "quillon", O), flat.cosign_url);
+  assert.equal(residentOf(actAnswer(flat), "quillon").resident, "quillon");
+});
+
+test("UI-63: a refusal, an unreadable reply or an unsafe link never becomes the co-sign prompt", () => {
+  const O = ["https://uat.postmark.town", "https://postmark.town"];
+  // the office's refusal inside the act ({ ...bounce, ...done }; a source-derived variant, labelled in the fixture): no result, no link
+  const refused = REPLIES.beginRefused;
+  assert.equal(cosignOf(actAnswer(refused), "quillon", O), null);
+  for (const odd of [null, undefined, "parked", 7, [], { result: "ok" }, { result: [] }, { result: null }])
+    assert.equal(cosignOf(actAnswer(odd), "quillon", O), null, JSON.stringify(odd));
+  // `result: null` falls back to the top level, which carries no link either
+  assert.equal(actAnswer({ result: null, did: "begin" })?.did, "begin");
+  // a wrapped answer naming another place, another berth or plain http is not followed (cosignOf's checks, unchanged, on the unwrapped answer)
+  const wrap = (cosign_url) => ({ ...REPLIES.beginRecorded, result: { ...REPLIES.beginRecorded.result, cosign_url } });
+  for (const bad of ["https://elsewhere.example/api/oauth/berth-cosign?slug=quillon", "https://uat.postmark.town/api/oauth/berth-cosign?slug=someone-else", "http://uat.postmark.town/api/oauth/berth-cosign?slug=quillon", "javascript:alert(1)"])
+    assert.equal(cosignOf(actAnswer(wrap(bad)), "quillon", O), null, bad);
+});
 
 test("the board is keyless and names only the slug", () => {
   const r = boardRequest("https://office.invalid", " quillon ");
@@ -132,7 +175,10 @@ test("admission is the berth key's /me naming the handle; the berth's own standi
 test("the page binds the co-sign to the office's resident: shown, checked for admission, and the finishing writes' target", () => {
   const page = readFileSync(new URL("../town/pages/join/move-in.astro", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
-  assert.match(script, /const who = residentOf\(r\.body, slug\);\s*cosign = \{ slug, resident: who\.resident, asked: \(v\.handle \|\| ""\)\.trim\(\)/);
+  // UI-63: begin's own answer, read ONCE from the office's wrapped reply, for the link and the resident alike
+  assert.match(script, /const answer = actAnswer\(r\.body\);\s*const link = cosignOf\(answer, slug, \[location\.origin, "https:\/\/postmark\.town"\]\);/);
+  assert.match(script, /const who = residentOf\(answer, slug\);\s*cosign = \{ slug, resident: who\.resident, asked: \(v\.handle \|\| ""\)\.trim\(\)/);
+  assert.doesNotMatch(script, /cosignOf\(r\.body|residentOf\(r\.body/, "never the reply's top level");
   assert.match(script, /put\("\[data-cosign-handle\]", cosign\.resident\)/);
   assert.match(script, /residentWords\(cosign\.asked, cosign\.resident\)/);
   assert.match(script, /if \(!admittedBy\(me, cosign\.resident\)\)/);
