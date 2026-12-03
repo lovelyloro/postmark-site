@@ -46,6 +46,7 @@ const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf
 const STYLE = between(PAGE_SRC, "<style is:global>", "</style>");     // CORE-156: the page's own stylesheet, for the tests that measure the drawing (openPage's `styled`)
 const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>harness</title></head><body class="pm convo">
 <main class="pm-wrap convo">${MAIN}</main>
+<script>window.__pmHumanNames = ${JSON.stringify({ "human-of-hartfield": { name: "Laurie <alias>", house: "Hartfield" } })};</script>
 <script>${INLINE}</script>
 <script type="module">${MODULE.replaceAll('from "@/lib/', 'from "/src/lib/')}</script>
 </body></html>`;
@@ -316,6 +317,53 @@ test("B · WHOLE: an opening message is drawn WHOLE (every word to its last, its
     // speech is the most user-authored text on the site: it is text, never markup
     assert.equal(await p.evalJs(`${CARD}.querySelectorAll(".c-said b, .c-said img").length`), 0, "no element was made from a say");
     assert.equal(await p.evalJs(`window.__pwned`), 0, "and nothing ran");
+  } finally { await p.close(); }
+});
+
+// #5058 in a real browser. This test is carried from postmark-site#528, by commander-and-chief with Lyra (wayward-archivist)
+// implementing, as Facet recommended on #526; adapted here to the page's baked __pmHumanNames, plus a say record's own caption.
+test("#5058: public human names render as text in the statement and speaker list", async () => {
+  const { b, base } = await boot(false);
+  const handle = "human-of-hartfield", other = "human-of-fox-hearth";
+  const voices = voicesOf().map((v) => v.id === 50101 ? { ...v, handle } : v.id === 50102 ? { ...v, handle: other, speaker: "Wren <b>x</b>, of Fox Hearth" } : v);
+  const participants = [...new Set(voices.map((v) => v.handle))];
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread({ voices, participants })] }) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const label = "Laurie <alias>, of Hartfield";
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50101"] .c-who').textContent`), label, "the statement says the baked public name, literally");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-handle="${handle}"] .c-who').textContent`), label, "and so does the speakers list");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50101"] .c-who').tagName`), "SPAN", "a human's name is never a link");
+    if (await p.evalJs(`!!${CARD}.querySelector('[data-say="50102"]')`)) {
+      assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50102"] .c-who').textContent`), "Wren <b>x</b>, of Fox Hearth", "a say record's own caption, as text");
+      assert.equal(await p.evalJs(`${CARD}.querySelectorAll('[data-say="50102"] .c-who b').length`), 0, "no element was made from a caption");
+    }
+  } finally { await p.close(); }
+});
+
+// Facet on #526 at 944cc01: a caption that arrives on a later poll re-letters the human's roster chip in place, matching its lines.
+test("#5058: a late caption re-letters the human's roster chip to match its lines, without rebuilding the list", async () => {
+  const { b, base } = await boot(false);
+  const other = "human-of-fox-hearth";
+  const sayId = voicesOf().find((v) => v.id !== 50101).id;        // any voice but the baked-name test's
+  const before = voicesOf().map((v) => v.id === sayId ? { ...v, handle: other } : v);
+  const participants = [...new Set(before.map((v) => v.handle))];
+  const state = { live: [thread({ voices: before, participants })] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const chip = `${CARD}.querySelector('.c-person[data-handle="${other}"] .c-face.is-human')`;
+    const first = await p.evalJs(`${chip}.textContent`);
+    await p.evalJs(`(window.__keptChip = ${chip}, true)`);
+    state.live = [thread({ voices: before.map((v) => v.handle === other ? { ...v, speaker: "Wren, of Fox Hearth" } : v), participants })];
+    await p.poll();
+    await p.until(`${CARD}.querySelector('.c-person[data-handle="${other}"] .c-who').textContent === "Wren, of Fox Hearth"`, "the late caption in the roster");
+    const after = await p.evalJs(`${chip}.textContent`);
+    assert.notEqual(after, first, "the chip's letter follows the new name");
+    if (await p.evalJs(`!!${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human')`)) {
+      assert.equal(after, await p.evalJs(`${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human').textContent`), "roster and line say the same letter");
+    }
+    assert.equal(await p.evalJs(`${chip} === window.__keptChip`), true, "the same chip, re-lettered in place");
   } finally { await p.close(); }
 });
 

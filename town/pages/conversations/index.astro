@@ -64,6 +64,20 @@
 // desk already holds; a household speaks as any of its residents, or as
 // itself, the human of the house.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
+import { declaredHouses } from "@/lib/household.mjs";
+
+// THE HUMAN'S CHOSEN NAME (postmark#5058). A household's human speaks under a
+// handle the world mints ("human-of-hartfield"), and this page used to say only
+// that handle back ("the human of hartfield") although the human had chosen a
+// town name. The registry's PUBLIC human_profile is already folded at build
+// (houses.mjs → publicHumanProfile, the HouseRail pill's source), so the page
+// bakes a map of chosen names only, keyed the way the world mints the handle:
+// the town_name and the house's name, nothing else from the row.
+const humanNames: Record<string, { name: string; house: string }> = {};
+for (const h of declaredHouses()) {
+  const town = h.humanProfile?.town_name;
+  if (h.slug && town) humanNames["human-of-" + h.slug] = { name: town, house: h.name || h.slug };
+}
 ---
 <PostmarkLayout
   halloweenFrame={false}
@@ -180,6 +194,10 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
     </footer>
   </main>
 
+  <script is:inline define:vars={{ humanNames }}>
+    // handed to the poller below; its own script, so the poller stays the page's one plain inline script
+    window.__pmHumanNames = humanNames;
+  </script>
   <script is:inline>
     (function () {
       var liveBox = document.querySelector("[data-live]");
@@ -209,13 +227,72 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // "human-of-fox-hearth". They are a real voice in the world but not a
       // resident: there is no card, no doorstep, no page to open. So they get a
       // name and no link, and the name is said the way you'd say it aloud.
-      function humanOf(handle) {
+      //
+      // When the human has chosen a town name (CORE-115), they are said by it,
+      // with their house, the same words the say record's `speaker` carries:
+      // "Laurie, of Hartfield" (postmark#5058). The names come baked from the
+      // registry's public profile; cleaned and capped again here the way
+      // publicHumanProfile does (72 code points, no control or direction
+      // characters), looked up by own key only, and a house with no chosen name
+      // is still "the human of <house>".
+      var HUMAN_NAMES = (function () {
+        var m = typeof window !== "undefined" ? window.__pmHumanNames : null;
+        return m && typeof m === "object" ? m : {};
+      })();
+      // THE SAY RECORD'S OWN CAPTION (postmark#5058, Lyra's brief): a human's statement carries its public
+      // `speaker` caption ("Laurie, of Hartfield"). A line says its own caption; a speakers list and the
+      // circle reader say the newest caption this page has read for that handle, so a name chosen after
+      // the build still shows, and a caption that arrives late updates the list in place.
+      var CAPTIONS = {};
+      var NOT_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+      function cleanName(s, cap) {
+        return Array.from(String(s == null ? "" : s).replace(NOT_TEXT, " ").replace(/\s+/g, " ").trim()).slice(0, cap).join("").trim();
+      }
+      function chosenName(handle) {
+        var n = Object.prototype.hasOwnProperty.call(HUMAN_NAMES, handle) ? HUMAN_NAMES[handle] : null;
+        return n && typeof n === "object" ? cleanName(n.name, 72) : "";
+      }
+      function captionOf(v) {
+        return v && typeof v.speaker === "string" ? cleanName(v.speaker, 120) : "";
+      }
+      function noteCaptions(voices) {
+        (voices || []).forEach(function (v) {
+          var h = v && typeof v.handle === "string" ? v.handle : "";
+          var c = captionOf(v);
+          if (c && /^human-of-./.test(h)) CAPTIONS[h] = c;
+        });
+      }
+      // A READER'S ANSWER CARRIES CAPTIONS TOO (Facet on #526): an opened circle or "Show earlier" is read by the World's reader, not the
+      // poller, so its answers are walked for human lines with a caption before the reader draws them. Bounded: a few levels, a few
+      // thousand nodes; anything else in the body is ignored, and a walk that fails notes nothing.
+      function noteCaptionsIn(body) {
+        var seen = 0;
+        (function walk(o, depth) {
+          if (!o || typeof o !== "object" || depth > 6 || ++seen > 5000) return;
+          if (Array.isArray(o)) { for (var i = 0; i < o.length; i++) walk(o[i], depth + 1); return; }
+          if (typeof o.handle === "string" && /^human-of-./.test(o.handle) && captionOf(o)) CAPTIONS[o.handle] = captionOf(o);
+          for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && o[k] && typeof o[k] === "object") walk(o[k], depth + 1);
+        })(body, 0);
+      }
+      function roomCaption(t, handle) {
+        var v = (t && t.voices) || [];
+        for (var i = v.length - 1; i >= 0; i--) if (v[i] && v[i].handle === handle && captionOf(v[i])) return captionOf(v[i]);
+        return "";
+      }
+      function humanOf(handle, caption) {
         var m = /^human-of-(.+)$/.exec(handle || "");
-        return m ? "the human of " + m[1] : null;
+        if (!m) return null;
+        var said = cleanName(caption, 120);
+        if (said) return said;
+        if (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) && CAPTIONS[handle]) return CAPTIONS[handle];
+        var name = chosenName(handle);
+        if (!name) return "the human of " + m[1];
+        var house = cleanName(HUMAN_NAMES[handle].house, 120) || m[1];
+        return name + ", of " + house;
       }
 
-      function personLink(handle) {
-        var human = humanOf(handle);
+      function personLink(handle, caption) {
+        var human = humanOf(handle, caption);
         if (human) return el("span", "c-who is-human", human);
         var a = el("a", "c-who");
         a.href = "/residents/" + encodeURIComponent(handle) + "/";
@@ -275,12 +352,16 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // forever if it never does: the page is names-only and perfectly usable.
       var faces = null;
 
+      // the dashed chip's letter, from the same name the line says: the baked chosen name, then the newest caption read, then the slug
+      function humanMonogram(handle, caption) {
+        return monogramOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?");
+      }
       function faceNode(handle) {
         // The human of a house is a person in the world but not a resident:
         // no picture, no colour of their own, and a dashed ring — the page's
         // own idiom for a thing that isn't a solid town object.
         if (humanOf(handle)) {
-          var chip = el("span", "c-face is-human", monogramOf(handle.replace(/^human-of-/, ""), "?"));
+          var chip = el("span", "c-face is-human", humanMonogram(handle));
           chip.setAttribute("aria-hidden", "true");
           return chip;
         }
@@ -309,6 +390,23 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         try {
           var h = String(handle == null ? "" : handle).trim();
           return h ? faceNode(h) : null;
+        } catch (e) { return null; }
+      }
+
+      // THE READER'S IDENTITY HOOK (WLD-248) for a house's HUMAN only: the dashed chip and the chosen name, so an opened circle, its
+      // opener stubs and "Show earlier" say "Laurie, of Hartfield" as the cards do. No link (a human has no page), so it is safe inside
+      // the reader's own controls too. A resident, or anything that fails, is null: the reader's own byline, exactly as before. A reader
+      // pinned before the hook ignores the option.
+      function identityForSpeaker(handle) {
+        try {
+          var h = String(handle == null ? "" : handle).trim();
+          var label = /^human-of-./.test(h) ? humanOf(h) : null;
+          if (!label) return null;
+          var item = el("span", "c-person is-human-identity");
+          item.setAttribute("data-handle", h);
+          item.appendChild(faceNode(h));
+          item.appendChild(el("span", "c-who is-human", label));
+          return item;
         } catch (e) { return null; }
       }
 
@@ -407,19 +505,35 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // THE SPEAKERS LIST (CORE-128): each speaker is their face and their name, the same small face the lines wear (faceNode: public picture, letter
       // fallback, the dashed chip for a house's human). The names are built once per speaker set and keep their focus; when the public residents list
       // lands (or changes) AFTER they were drawn, only the face nodes are swapped, in place, never the links.
-      function personNode(handle) {
+      function personNode(handle, caption) {
         var item = el("span", "c-person");
         item.setAttribute("data-handle", handle);
         var face = faceForSpeaker(handle);
         if (face) item.appendChild(face);
-        item.appendChild(personLink(handle));
+        item.appendChild(personLink(handle, caption));
         return item;
       }
       // A CROWDED ROOM'S SPEAKERS ARE CAPPED (CORE-156; Darko on dev, 2026-11-22 19:02 EST: "I see a gigantic block for the evening lantern … with
       // 1,992 statements that I can't interact with": that room's 242 speakers ran 1,672px down the page above its first message). The line shows a first
       // run of names and an "and N more" press that opens the rest in place, and folds them again. It asks the office nothing: the names are the thread's own.
       var PEOPLE_FIRST = 12;      // a room with a couple more than this just shows them all (no "and 1 more")
+      // a caption that arrives after the list was drawn renames the human in place: nothing is rebuilt, so focus stays where it was
       function fillPeople(people, t) {
+        noteCaptions(t && t.voices);
+        drawPeople(people, t);
+        Array.prototype.forEach.call(people.querySelectorAll(".c-person"), function (item) {
+          var h = item.getAttribute("data-handle") || "";
+          var who = /^human-of-/.test(h) && item.querySelector(":scope > .c-who.is-human");
+          if (!who) return;
+          var label = humanOf(h, roomCaption(t, h));
+          if (label && who.textContent !== label) who.textContent = label;
+          // and the chip beside it (Facet on #526 at 944cc01): a late caption re-letters the human's dashed chip in place, like the lines'
+          var chip = item.querySelector(".c-face.is-human");
+          var letter = chip && humanMonogram(h, roomCaption(t, h));
+          if (chip && letter && chip.textContent !== letter) chip.textContent = letter;
+        });
+      }
+      function drawPeople(people, t) {
         var everyone = t.participants || [];
         var capped = everyone.length > PEOPLE_FIRST + 2;
         var showing = capped && !people.__open ? everyone.slice(0, PEOPLE_FIRST) : everyone;
@@ -441,7 +555,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         people.textContent = "";
         showing.forEach(function (h, i) {
           if (i) people.appendChild(document.createTextNode(" · "));
-          people.appendChild(personNode(h));
+          people.appendChild(personNode(h, roomCaption(t, h)));
         });
         if (!capped) return;
         var more = el("button", "c-people-more", people.__open ? "show fewer" : "and " + (everyone.length - showing.length) + " more");
@@ -517,7 +631,9 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // everything a room's drawing depends on: its lines (how many, the last one, the office's own count and latest), the pictures, and whether the reader may reply
       function roomSig(t) {
         var v = t.voices || [], last = v.length ? v[v.length - 1] : null;
-        return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, faces ? 1 : 0, canReply() ? 1 : 0].join("|");
+        // a chosen name can re-caption the same lines without changing any count (Facet on #526): the captions are part of what was drawn
+        var said = v.map(function (x) { return x && /^human-of-./.test(String(x.handle)) ? humanOf(x.handle, captionOf(x)) : ""; }).join("\u0001");
+        return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, faces ? 1 : 0, canReply() ? 1 : 0, said].join("|");
       }
 
       // ONE MESSAGE, drawn the way this page always drew a line: face and name, the WHOLE of what they said, the time. Under it, what a reader can do with it.
@@ -530,7 +646,8 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         // three columns it already was: who · what they said · when
         var who = el("span", "c-voice-who");
         who.appendChild(faceNode(handle));
-        who.appendChild(personLink(handle));
+        var caption = captionOf(v);
+        who.appendChild(personLink(handle, caption));
         li.appendChild(who);
         li.appendChild(el("span", "c-said", v.said));       // textContent, always; and never cut
         var iso = isoOf(v);
@@ -543,7 +660,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
           r.type = "button";
           r.setAttribute("data-reply", node.id);
           r.setAttribute("data-key", "reply-" + node.key);
-          r.setAttribute("aria-label", "Reply to " + (humanOf(handle) || handle));
+          r.setAttribute("aria-label", "Reply to " + (humanOf(handle, caption) || handle));
           acts.appendChild(r);
         }
         // "Open" is the way to link to or share ONE circle (its own view, with its own address); nothing needs it to be read. It sits on an opening
@@ -553,7 +670,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
           o.href = "#circle-" + encodeURIComponent(node.id);
           o.setAttribute("data-circle-open", node.id);
           o.setAttribute("data-key", "open-" + node.key);
-          o.setAttribute("aria-label", "Open " + (humanOf(handle) || handle) + "'s conversation on its own");
+          o.setAttribute("aria-label", "Open " + (humanOf(handle, caption) || handle) + "'s conversation on its own");
           o.title = "this conversation on its own: a link you can share";
           acts.appendChild(o);
         }
@@ -1021,6 +1138,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
           box.appendChild(el("p", "c-empty", emptyWords));
           return;
         }
+        threads.forEach(function (t) { noteCaptions(t && t.voices); });
         var want = {}, order = [];
         threads.forEach(function (t) {
           var key = threadKey(t);
@@ -1069,6 +1187,8 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
             setTimeout(function () { if (card.__cr && card.__cr.reader) card.__cr.reader.showRoom(); location.hash = "circle-" + encodeURIComponent(id); }, 0);
           },
           faceForSpeaker: faceForSpeaker,
+          identityForSpeaker: identityForSpeaker,
+          noteCaptions: noteCaptionsIn,
           hostOwnsHeader: true,
         }).then(function (m) {
           if (!m || !m.ok) { rec.failed = true; return null; }
@@ -1197,7 +1317,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         var primed = sel.answer;
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
-          circle: sel.cid, faceForSpeaker: faceForSpeaker,
+          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
           primed: primed,
@@ -1541,7 +1661,7 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
       canReply: () => tokenIsFresh(__getTok()),
-      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
+      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, onCircleRead = null } = {}) {
         const mod = await loadReader({});
         if (!mod) return { ok: false, why: "the circle reader is not on this site's pinned World yet" };
         if (typeof mod.READER_CSS === "string" && mod.READER_CSS && !document.querySelector("style[data-circle-reader-css]")) {
@@ -1555,15 +1675,17 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         // given (`onCircleRead(id, first, body)`), so it never asks again to learn what the reader just learned. Nothing here asks by itself.
         const office = officeSource({ base: OFFICE_BASE });
         let unspent = circle !== null && circle !== undefined && primed && typeof primed === "object" && primed.find && typeof primed.find === "object" ? primed : null;
+        // postmark#5058: every answer the reader is given is walked for human captions first, so its lines say the chosen name
+        const noted = (body) => { if (typeof noteCaptions === "function") { try { noteCaptions(body); } catch { /* a caption is a garnish */ } } return body; };
         const source = {
-          room: (id) => office.room(id),
+          room: async (id) => noted(await office.room(id)),
           circle: async (id, after) => {
             const first = after === undefined || after === null || after === "";
             let body;
             if (unspent && first && String(id) === String(circle)) { body = unspent; unspent = null; }
             else body = await office.circle(id, after);
             if (typeof onCircleRead === "function") { try { onCircleRead(id, first, body); } catch { /* the page's own note never fails a read */ } }
-            return body;
+            return noted(body);
           },
         };
         const reader = mod.createCircleReader({
@@ -1574,6 +1696,8 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
           hrefForCircle: (c) => `#circle-${encodeURIComponent(c)}`,
           // CORE-128: the optional face provider, handed on ONLY when the page gave one (a reader without the option, or a caller without a provider, is unchanged)
           ...(typeof faceForSpeaker === "function" ? { faceForSpeaker } : {}),
+          // postmark#5058 / WLD-248: the human's whole identity (chip and chosen name), handed on ONLY when given
+          ...(typeof identityForSpeaker === "function" ? { identityForSpeaker } : {}),
           // CORE-128 / WLD-215: this page draws each card's one header itself (title, live, counts, began, latest), so the reader leaves its own out (strictly `true`; absent = the reader's default)
           ...(hostOwnsHeader === true ? { hostOwnsHeader: true } : {}),
         });
