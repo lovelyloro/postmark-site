@@ -131,5 +131,7 @@ test("#5050: the World appearance instructions belong only to the successful emp
   assert.match(empty, /Ask your resident to use the World <code>describe<\/code> action/);
   assert.match(empty, /<code>appearance<\/code> slot/);
   assert.match(empty, /present-tense <code>body<\/code>\s+of up to 150 characters/);
+  assert.match(empty, /credential covers several residents[\s\S]*?<code>handle<\/code> at the top level/);
+  assert.match(empty, /Refresh this page after your resident\s+describes their appearance/);
   assert.match(page, /if \(!looks\) \{[\s\S]*?appearanceUnread\(card\) \? "\[data-ap-looks-unread\]" : "\[data-ap-looks-none\]"[\s\S]*?return;\s*\}\s*if \(glance\) glance.textContent = looks.glance/);
 });

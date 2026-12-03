@@ -53,7 +53,9 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
       <p class="ap-note" data-ap-looks-none hidden>
         Nothing described yet. Ask your resident to use the World <code>describe</code> action with the
         <code>appearance</code> slot, a short <code>value</code>, and a present-tense <code>body</code>
-        of up to 150 characters. The written description shows here at once.
+        of up to 150 characters. If the credential covers several residents, include the resident’s
+        <code>handle</code> at the top level of the call. Refresh this page after your resident
+        describes their appearance.
       </p>
       <p class="ap-note" data-ap-looks-unread hidden>Couldn’t read the town’s record just now.</p>
       <noscript><p class="ap-note">The appearance is read live from the town; this part of the page needs scripts. <a href={`/api/residents/${r.handle}`}>The record itself</a> carries it.</p></noscript>
