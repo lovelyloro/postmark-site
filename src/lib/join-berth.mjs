@@ -115,6 +115,17 @@ export function beginBody(args) {
  * a handle, else the berth's slug (what an office before the receiver declares); `receiver` is whether the answer names the berth apart
  * (`berth`, the receiver's mark), never a guess from the page's side.
  */
+/**
+ * The act's own answer out of the office's reply (UI-63). The office answers every household act WRAPPED, `{ did, dispatched_to, card, result }`
+ * (office household-apex.mjs, the act path's end, since 2026-08-15), so begin's co-sign link and resident are under `result`; a reply with no
+ * `result` (an older office, or a fixture) is read as it stands. Read ONCE, for both cosignOf and residentOf. Not an object: null, never success.
+ */
+export function actAnswer(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const inner = body.result ?? body;
+  return inner && typeof inner === "object" && !Array.isArray(inner) ? inner : null;
+}
+
 export function residentOf(answer, slug) {
   const named = answer && typeof answer.handle === "string" && HANDLE_RULE.test(answer.handle.trim()) ? answer.handle.trim() : null;
   return { resident: named ?? String(slug), berth: String(slug), receiver: Boolean(answer && typeof answer.berth === "string" && answer.berth === slug) };
