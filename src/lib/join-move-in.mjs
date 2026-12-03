@@ -63,6 +63,51 @@ export function actForTier(tier) {
   return Object.prototype.hasOwnProperty.call(ACT_FOR_TIER, key) ? ACT_FOR_TIER[key] : null;
 }
 
+// ── the founding acts are OFFERED, not listed (UI-63; office CORE-114) ──────
+//
+// Office CORE-114 (#1079, 2026-11-17) moved `declare` and `begin` out of the
+// household door's ACTS into OFFERED_ACTS (office src/household-apex.mjs): the
+// bare read names them in `next`, never in `acts`. The gate used to require an
+// `acts` entry for the reader's act, so every signed-in newcomer was shown "no
+// form" from week 48 on. These two alone pass without an index entry; their
+// form comes from the act's OWN card (fieldsFor reads the card first), and with
+// no card and no entry there is still no form. Every other act still needs its
+// index entry. The office's index is not re-listed here: CORE-114 stands.
+
+/** The acts the door offers without listing them in `acts` (office OFFERED_ACTS, CORE-114). */
+export const OFFERED_ACTS = Object.freeze(["declare", "begin"]);
+
+/**
+ * Whether the door lets this reader's act through to its card, and the act's index entry if the bare read listed it.
+ * @param {string|null} act  actForTier's answer
+ * @param {Array<{action: string}>} offered  the bare read's index (collectActions)
+ * @returns {{ pass: boolean, entry: object|null }}
+ */
+export function gateFor(act, offered) {
+  if (!act) return { pass: false, entry: null };
+  const entry = (Array.isArray(offered) ? offered : []).find((a) => a && a.action === act) ?? null;
+  return { pass: Boolean(entry) || OFFERED_ACTS.includes(act), entry };
+}
+
+/**
+ * What a card read that gave no fields MEANS, for an act the gate let through with no index entry to fall back on (an offered act, gateFor). The
+ * bare read has just offered the act, so a read that failed is that failure, said as such, and never "there is no form for you" (UI-63 FIX):
+ *   · it threw (the office could not be reached)        → shut: the page's could-not-reach state, nothing was sent;
+ *   · 401 or 403 (the sign-in was not accepted)          → signedout: the page's existing sign-in state;
+ *   · any other answer that is not ok                    → shut, in the office's own words (its defect) where it gave them;
+ *   · an ok card that carries no fields                  → null: the office answered, and the no-form card is the truth.
+ * @param {{ ok?: boolean, status?: number }|null} entry  the card read's entry (callTool's answer), or null when it threw
+ * @param {object|null} payload  doorPayload(entry)
+ * @returns {null | { state: "shut" | "signedout", words: string }}
+ */
+export function cardTrouble(entry, payload) {
+  if (!entry || typeof entry !== "object") return { state: "shut", words: "The town office could not be reached for this form just now. Nothing was sent; a reload usually fixes it." };
+  if (entry.status === 401 || entry.status === 403) return { state: "signedout", words: "Your sign-in was not accepted when this page asked the office for its form. Signing in again usually fixes it." };
+  if (entry.ok) return null;
+  const said = payload && typeof payload === "object" ? payload.defect || payload.unavailable || payload.text : null;
+  return { state: "shut", words: typeof said === "string" && said.trim() ? said.trim() : "The office could not give this form just now. Nothing was sent; a reload usually fixes it." };
+}
+
 // ── the house a keeper already keeps (Keemin, 2026-09-27) ───────────────────
 //
 // "it seems to allow starforge 2? confused as to why I even get a field for
