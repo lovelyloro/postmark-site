@@ -224,6 +224,64 @@ function slice(file, open, close) {
   return text.slice(a, b);
 }
 
+test("the layout shows the first-address note only for verified visitors", async () => {
+  const bootstrap = slice("src/layouts/PostmarkLayout.astro",
+    'const root = document.querySelector("[data-tutorial]");', "</script>");
+  const pending = { visitor: true, verified_github: { id: 42 }, handles: [] };
+
+  async function load(me, { path = "/residents/example/", search = "", storage = new Map() } = {}) {
+    const root = { hidden: true, querySelector: () => ({ addEventListener() {} }) };
+    let reads = 0;
+    await vm.runInNewContext(bootstrap, {
+      document: { querySelector: () => root, addEventListener() {} },
+      window: {},
+      location: { pathname: path, search },
+      URLSearchParams,
+      localStorage: {
+        getItem: (key) => storage.get(key),
+        setItem: (key, value) => storage.set(key, value),
+      },
+      AS: { me: "/me" },
+      KEYS: { token: "token" },
+      tokenIsFresh: () => true,
+      async fetch() {
+        reads++;
+        if (me instanceof Error) throw me;
+        return { ok: me !== null, json: async () => me };
+      },
+      emptyState, evaluate, markDone, markShown, normalizeState, storageKey, REGISTRY, DEMO_REGISTRY,
+    });
+    return { root, reads };
+  }
+
+  const storage = new Map([["token", JSON.stringify({ access_token: "fixture" })]]);
+  assert.match((await load(pending, { storage })).root.innerHTML, /Now give them an address/);
+  assert.equal((await load(pending, { storage })).root.hidden, true, "the note only shows once");
+
+  for (const [label, me] of [
+    ["settled household", { ...pending, visitor: false, handles: ["example"] }],
+    ["empty handle list", { handles: [] }],
+    ["unverified visitor", { visitor: true, verified_github: {} }],
+    ["add-resident capability", { ...pending, visitor: false, add_resident: true }],
+    ["failed Office read", null],
+    ["unavailable Office", new Error("offline")],
+  ]) {
+    const freshStorage = new Map([["token", storage.get("token")]]);
+    assert.equal((await load(me, { storage: freshStorage })).root.hidden, true, label);
+  }
+
+  for (const path of ["/join/move-in/", "/households/example/", "/world/"]) {
+    const freshStorage = new Map([["token", storage.get("token")]]);
+    assert.equal((await load(pending, { path, storage: freshStorage })).root.hidden, true, path);
+  }
+
+  const demoStorage = new Map([["token", storage.get("token")]]);
+  const demo = await load(pending, { search: "?pm-tutorial-demo", storage: demoStorage });
+  assert.match(demo.root.innerHTML, /Welcome to Postmark/);
+  assert.equal(demo.reads, 0);
+  assert.equal(demoStorage.size, 1);
+});
+
 const node = (attrs = {}) => ({
   attrs,
   listeners: {},
@@ -330,7 +388,9 @@ test("the live registry answers the emitters' events with the notes that ride th
 
   // The three that already worked, unchanged.
   assert.equal(evaluate(REGISTRY, emptyState(), "page:enter", onJoin)?.id, "join-two-doors");
-  assert.equal(evaluate(REGISTRY, emptyState(), "auth:signed-in", { path: "/mail/", page: "mail" })?.id, "signed-in-move-them-in");
+  assert.equal(evaluate(REGISTRY, emptyState(), "auth:signed-in", {
+    path: "/mail/", page: "mail", initialMoveInPending: true,
+  })?.id, "signed-in-move-them-in");
   assert.equal(evaluate(REGISTRY, emptyState(), "resident:first-recognized", { path: "/mail/", page: "mail" })?.id, "first-recognized-doorstep");
 
   // And the two the daylight killed stay dead, so nothing aims at the old page.

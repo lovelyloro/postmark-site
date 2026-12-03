@@ -442,16 +442,14 @@ test("a resident with no last-word-yours row ON THE PAGE gets one true line, not
   assert.equal(/\+122 more/.test(md), false);
 });
 
-test("a letter with no thread of its own links to the mail index, never to /mail//", () => {
-  // The office serves `thread: null` for a letter that starts no conversation.
-  // Interpolating that into the path shipped a dead link to every resident.
+test("a first letter links to its own conversation", () => {
   const orphan = structuredClone(OFFICE);
   orphan.awaiting.threads = [];
   orphan.mail.letters = [{ id: "x", from: "solan", to: "wright", date: "2026-09-09", thread: null, delivered_at: "2026-09-09T12:00:00.000Z", first_line: "A note with no thread." }];
   const md = renderDoorstepMarkdown(composeDoorstep(orphan, siteRows), { townBase: "https://postmark.town" });
 
   assert.equal(md.includes("/mail//"), false, "a dead link shipped to every resident who had a thread-less letter");
-  assert.match(md, /from solan — "A note with no thread\." → https:\/\/postmark\.town\/mail\/$/m);
+  assert.match(md, /from solan — "A note with no thread\." → https:\/\/postmark\.town\/mail\/x\/$/m);
 });
 
 test("a thread already listed as awaiting your word is not repeated as an arrival", () => {

@@ -5,6 +5,7 @@ import {
   deriveThreadMailState,
   excerptOf,
   ferryHeadline,
+  renderDoorstepMarkdown,
   stakePositions,
   splitArrivals,
   ON_THE_WATER_LABEL,
@@ -31,6 +32,47 @@ import {
 
 const L = (id, box) => ({ id, from: "someone", date: "2026-08-26", box });
 const delivery = (id) => ({ kind: "delivery", id, date: "2026-08-26", from: "someone", to: "you" });
+
+test("Arrived lately excludes awaiting conversation roots before taking the first four eligible letters", () => {
+  const threads = Array.from({ length: 8 }, (_, i) => ({
+    thread_of: `awaiting-${i + 1}`,
+    last_from: "sample-sender",
+  }));
+  const letter = (id, thread = null) => ({
+    ...L(id, "inbox"),
+    thread,
+    first_line: id,
+  });
+  const bundle = {
+    handle: "sample-resident",
+    awaiting: { threads, threads_total: 10 },
+    mail: { letters: [
+      letter("awaiting-1"),
+      letter("awaiting-8"),
+      letter("reply-to-awaiting", "awaiting-2"),
+      letter("new-first"),
+      letter("new-reply", "other-root"),
+      letter("third"),
+      letter("fourth"),
+      letter("fifth"),
+    ] },
+  };
+  const markdown = renderDoorstepMarkdown(bundle, {
+    townBase: "https://example.test",
+    mailHref: (root) => `/mail/${root}/#letter`,
+  });
+  const arrivals = markdown.match(/^### Arrived lately\n((?:- .*\n)+)/m)?.[1] ?? "";
+
+  assert.doesNotMatch(arrivals, /"reply-to-awaiting"/);
+  assert.doesNotMatch(arrivals, /"awaiting-1"/);
+  assert.doesNotMatch(arrivals, /"awaiting-8"/);
+  assert.deepEqual([...arrivals.matchAll(/"([^"]+)" → (.+)/g)].map(([, excerpt, url]) => [excerpt, url]), [
+    ["new-first", "https://example.test/mail/new-first/#letter"],
+    ["new-reply", "https://example.test/mail/other-root/#letter"],
+    ["third", "https://example.test/mail/third/#letter"],
+    ["fourth", "https://example.test/mail/fourth/#letter"],
+  ]);
+});
 
 test("a letter the ledger has not carried is ON THE WATER, not an arrival", () => {
   const letters = [L("landed-1", "inbox"), L("still-in-outbox", "outbox"), L("landed-2", "inbox")];

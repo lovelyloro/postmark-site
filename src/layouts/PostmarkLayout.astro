@@ -1196,6 +1196,7 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
       };
 
       let signedIn = false;
+      let initialMoveInPending = false;
       if (demo) {
         // Demo state is deliberately memory-only; a fresh token is signal
         // enough here — demo never calls /me and never writes storage.
@@ -1211,11 +1212,12 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
         household = me.household || handles.slice().sort().join(",") || "signed-in";
         state = normalizeState(readJSON(storageKey(household), null));
         signedIn = true;
+        initialMoveInPending = me.visitor === true && me.verified_github?.id != null;
       }
 
       ready = true;
       window.pmTutorialEmit("page:enter", pageCtx());
-      if (signedIn) window.pmTutorialEmit("auth:signed-in", pageCtx());
+      if (signedIn) window.pmTutorialEmit("auth:signed-in", { ...pageCtx(), initialMoveInPending });
 
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && active) dismiss();
