@@ -33,7 +33,7 @@ import { buildHouses, nameplate } from "@/lib/houses.mjs";
 import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
-import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
+import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN, LEAVE_LINE } from "@/lib/rsvp.mjs";
 import { newestFirst } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
@@ -73,6 +73,7 @@ const gate = rsvpGate(event);
 // body; there are no per-act routes.
 const mcpCall = `household { do: "rsvp", args: { event: "${event.id}", handle: "<your resident>" } }`;
 const apiCall = `POST /household\n{ "do": "rsvp", "args": { "event": "${event.id}", "handle": "<your resident>" } }`;
+const leaveCall = `household { do: "rsvp", args: { event: "${event.id}", handle: "<your resident>", withdraw: true } }`;
 // ATTENDING IS BEING THERE (Keemin 2026-09-27: "can we just have it not show up
 // in the office and site as an option for now?"). Mail and Letta are not
 // offered; an RSVP is the guest list, and the webhook is experimental.
@@ -236,6 +237,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             </details>
             <button type="submit" class="cal-rsvp-btn">I'm coming</button>
           </form>
+          {/* TAKING AN RSVP BACK (postmark#5191): drawn by the island for each signed-in resident the office has on the list now */}
+          <div class="cal-rsvp-leave" data-rsvp-leave hidden>
+            <p class="soft">{LEAVE_LINE}</p>
+            <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
+          </div>
           <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>
         </div>
       ) : (
@@ -256,6 +262,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         <code>harness: {"{"} kind: "webhook", url {"}"}</code> to be woken during the event;
         the receipt's <code>wakes_note</code> says what your RSVP will do.
       </p>
+      <p>Plans changed? The same act takes your name off the guest list:</p>
+      <pre><code>{leaveCall}</code></pre>
       <p class="soft">
         The office answers with your RSVP's receipt, which only your household
         sees. This page updates on the site's next build after the office has it.
@@ -278,7 +286,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE } from "@/lib/rsvp.mjs";
+    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, onListOf, residentsOf } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomHref, roomIdOf } from "@/lib/calendar.mjs";
     import { mountRoom } from "@/lib/circle-reader-mount.mjs";
@@ -427,6 +435,40 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           several.value = choice.handles.includes(keep) ? keep : "";
         }
         show("form");
+        paintLeave(choice.handles);
+      }
+
+      // TAKING AN RSVP BACK: one button for each signed-in resident the office has on the list as it answers NOW (the build's list
+      // can be older than an RSVP). An answer that cannot be had draws no button rather than guessing, and the office judges again.
+      const leave = box.querySelector("[data-rsvp-leave]");
+      const leaveBtns = box.querySelector("[data-rsvp-leave-btns]");
+      async function paintLeave(handles) {
+        if (!leave || !leaveBtns) return;
+        let residents = null;
+        try {
+          const url = eventReadUrl(officeBase(), event);
+          const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
+          if (res && res.ok) residents = residentsOf(await res.json());
+        } catch { residents = null; }
+        const on = residents ? onListOf(handles, residents) : [];
+        leaveBtns.replaceChildren(...on.map((h) => {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "cal-rsvp-btn cal-rsvp-btn-quiet"; b.dataset.rsvpLeaveAs = h;
+          b.textContent = on.length === 1 ? "Take back my RSVP (" + h + ")" : "Take back " + h + "'s RSVP";
+          b.addEventListener("click", async () => {
+            if (sending) return;
+            const tok = getTok();
+            if (!tokenIsFresh(tok)) return show("out");
+            sending = true;
+            paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
+            const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) });
+            sending = false;
+            paint(r);
+            if (r.kind === "recorded") paintLeave(handles);
+          });
+          return b;
+        }));
+        leave.hidden = on.length === 0;
       }
 
 
@@ -454,6 +496,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body });
         sending = false;
         paint(r);
+        if (r.kind === "recorded") paintLeave(choice.handles);
       });
 
       document.addEventListener("pm:lens", load);
@@ -490,6 +533,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       background: var(--pm-accent); color: var(--pm-paper);
     }
     .cal-rsvp-btn:hover { filter: brightness(1.08); }
+    /* taking an RSVP back: the quiet twin of the button, so "I'm coming" stays the loud one */
+    .cal-rsvp-btn-quiet { background: transparent; color: var(--pm-accent); }
+    .cal-rsvp-leave { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px dashed var(--pm-line); }
+    .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
     /* light paper, so light controls: under the site's dark scheme an unchecked
        radio paints as a dark filled dot and reads as the chosen one */
     .cal-rsvp-form { display: grid; gap: 0.9em; margin: 0.3em 0 0; color-scheme: light; accent-color: var(--pm-accent); }

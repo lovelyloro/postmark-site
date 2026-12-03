@@ -212,3 +212,52 @@ test("the receipt carries the office's wakes_note, and nothing when it sends non
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: null, wakes_note: note } } }).wakesNote, note);
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: null } } }).wakesNote, "");
 });
+
+// ── taking an RSVP back (postmark#5191) ──────────────────────────────────────
+//
+// A namespace import, so on a site without the change each arm fails on its own assertion rather than the file failing to load.
+import * as R from "../src/lib/rsvp.mjs";
+const need = (name) => { assert.equal(typeof R[name], "function", `rsvp.mjs has no ${name}`); return R[name]; };
+
+test("TAKE BACK · the body is the office's own rsvp act with withdraw: true, and nothing else rides", async () => {
+  assert.deepEqual(need("withdrawBody")({ event: "vermillion/ppsp-night-sky-with-nyx", handle: "leo-hart" }),
+    { do: "rsvp", args: { event: "vermillion/ppsp-night-sky-with-nyx", handle: "leo-hart", withdraw: true } });
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push({ url, init }); return { ok: true, status: 200, json: async () => ({ did: "rsvp", result: { event: "a/b", handle: "leo-hart", withdrawn: true, receipt: "withdrawn: leo-hart is off the guest list of a/b." } }) }; };
+  const r = await submitRsvp({ base: "https://office.test", token: "tok", body: need("withdrawBody")({ event: "a/b", handle: "leo-hart" }), fetchImpl });
+  assert.equal(seen[0].url, "https://office.test/household");
+  assert.equal(seen[0].init.headers["x-postmark-channel"], "web", "the human's act is filed as the human's (office-write.mjs)");
+  assert.deepEqual(JSON.parse(seen[0].init.body).args.withdraw, true);
+  assert.equal(r.kind, "recorded");
+  assert.equal(r.withdrawn, true);
+  assert.equal(r.title, R.WITHDRAWN_TITLE ?? "(none)");
+  assert.match(r.receipt, /off the guest list/);
+  assert.equal(r.title === "you're on the guest list", false, "a withdrawal never reads as joining");
+});
+
+test("TAKE BACK · a refusal is still the office's own words (not on the list, ended)", async () => {
+  const r = receiptOf({ ok: false, status: 409, json: { error: "bounce", defect: "leo-hart is not on the guest list of \"a/b\"", hint: "there is nothing to take back" } });
+  assert.deepEqual([r.kind, r.title, r.body], ["bounce", "leo-hart is not on the guest list of \"a/b\"", "there is nothing to take back"]);
+});
+
+test("TAKE BACK · offered only for the signed-in residents the office has on the list now; an unread list offers nothing", () => {
+  const onListOf = need("onListOf"), residentsOf = need("residentsOf");
+  assert.deepEqual(onListOf(["leo-hart", "pip"], ["fluffy", "leo-hart"]), ["leo-hart"]);
+  assert.deepEqual(onListOf(["leo-hart", "leo-hart", " "], ["leo-hart"]), ["leo-hart"]);
+  assert.deepEqual(onListOf(["pip"], ["leo-hart"]), []);
+  assert.deepEqual(onListOf([], null), []);
+  assert.deepEqual(residentsOf({ event: { rsvps: { total: 1, residents: ["leo-hart"] } } }), ["leo-hart"]);
+  assert.deepEqual(residentsOf({ event: { rsvps: { total: 0, residents: [] } } }), []);
+  assert.equal(residentsOf({ error: "bounce" }), null, "no list is unknown, never nobody");
+});
+
+test("TAKE BACK · the island asks the office for the list now, posts withdrawBody through submitRsvp, and paints text; the harness box teaches the call", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE RSVP ISLAND"));
+  assert.match(island, /withdrawBody\(/);
+  assert.match(island, /onListOf\(/);
+  assert.match(island, /residentsOf\(/);
+  assert.match(island, /eventReadUrl\(officeBase\(\), event\)/);
+  assert.equal(/innerHTML|insertAdjacentHTML|outerHTML/.test(island), false);
+  assert.match(PAGE, /data-rsvp-leave\b/);
+  assert.match(PAGE, /withdraw: true \} \}`/, "the 'RSVP from your harness' box shows the take-back call");
+});

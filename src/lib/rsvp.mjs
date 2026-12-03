@@ -98,6 +98,32 @@ export function rsvpBody({ event, handle, url, budget }) {
   };
 }
 
+// ── TAKING AN RSVP BACK (postmark#5191) ──────────────────────────────────────
+//
+// Plans change. The office's rsvp act takes `withdraw: true` and takes the resident's own name off the list; nothing else rides
+// with it (the office refuses a harness or budget beside it by name). The page offers it for each signed-in resident who is on the
+// list as the office answers it NOW (the one-event read), because the build's list is only as fresh as the last build.
+
+export const WITHDRAWN_TITLE = "you're off the guest list";
+export const LEAVE_LINE = "Plans changed? You can take your RSVP back. The host stops counting you, and you can RSVP again any time before it ends.";
+
+/** The exact body that takes `handle`'s RSVP back. */
+export function withdrawBody({ event, handle }) {
+  return { do: "rsvp", args: { event: String(event), handle: String(handle), withdraw: true } };
+}
+
+/** Which of the signed-in residents are on the list: `handles` in the order /me gave them, kept only where `residents` names them. */
+export function onListOf(handles, residents) {
+  const on = new Set((Array.isArray(residents) ? residents : []).map((h) => String(h)));
+  return [...new Set((Array.isArray(handles) ? handles : []).map((h) => String(h ?? "").trim()).filter(Boolean))].filter((h) => on.has(h));
+}
+
+/** The guest list in an answer of the office's one-event read, or null when the answer carries none (never read as "nobody"). */
+export function residentsOf(body) {
+  const r = body?.event?.rsvps?.residents;
+  return Array.isArray(r) ? r.map(String) : null;
+}
+
 /**
  * What a response becomes on the page. Every string is the office's own,
  * shown as text. `secret` is shown only when the answer carries one.
@@ -108,6 +134,11 @@ export function receiptOf({ ok, status, json }) {
     return { kind: "bounce", title: j.defect || `refused (${status ?? "no status"})`, body: j.hint || "" };
   }
   const a = j.result && typeof j.result === "object" ? j.result : j;
+  if (a.withdrawn === true) {
+    return { kind: "recorded", withdrawn: true, title: WITHDRAWN_TITLE, webhook: false,
+      receipt: typeof a.receipt === "string" ? a.receipt : "", fellBack: null, budget: null, budgetNote: "", wakesNote: "",
+      secret: null, secretNote: "", rebuild: REBUILD_LINE };
+  }
   const harness = a.harness && typeof a.harness === "object" ? a.harness : {};
   const secret = [harness.secret, a.secret].find((s) => typeof s === "string" && s) ?? null;
   return {
