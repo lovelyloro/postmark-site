@@ -69,6 +69,21 @@ test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no
   assert.equal(fieldsFor(null, gate.entry), null);
 });
 
+test("UI-64: the office prod serves (w48.16) lists no declare either, and the gate lets the declaration through to its own card's form", () => {
+  const bare = REPLIES.visitorBareV1W48;
+  const offered = collectActions(bare);
+  assert.deepEqual(offered.map((a) => a.action), ["send"], "the index prod's office lists (abbreviated): no declare, no begin");
+  assert.ok(bare.next.some((n) => n.includes('do: "declare"')), "prod's office offers declare in `next`, as a sentence");
+  const act = actForTier(bare.tier);
+  assert.equal(act, "declare");
+  assert.equal(offered.find((a) => a.action === act), undefined, "main's old gate found no index entry here: the no-form card prod shows");
+  const gate = gateFor(act, offered);
+  assert.deepEqual(gate, { pass: true, entry: null });
+  const picked = fieldsFor(REPLIES.declareCardW48, gate.entry);
+  assert.equal(picked?.source, "card");
+  assert.deepEqual(Object.entries(picked.fields).filter(([, f]) => f.required).map(([n]) => n), ["household", "handle", "card"], "prod's own required fields");
+});
+
 test("UI-63: only the offered pair passes without an index entry; every other act, tier or unknown reader still gates", () => {
   assert.deepEqual([...OFFERED_ACTS], ["declare", "begin"], "the office's offered founding acts (OFFERED_ACTS' declare and begin), nothing more");
   const offered = collectActions(REPLIES.visitorBareV1);
