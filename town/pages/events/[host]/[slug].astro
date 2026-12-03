@@ -622,7 +622,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-host-confirm { margin: 0.6em 0 0; }
     .cal-host[hidden], .cal-host [hidden] { display: none; }
     .cal-host-tell { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }
-    .cal-host-tell textarea { width: 100%; font: inherit; padding: 0.5em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); }
+    .cal-host-tell .cal-rsvp-btn { justify-self: start; }
+    .cal-host-tell textarea { box-sizing: border-box; width: 100%; font: inherit; padding: 0.5em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); }
     /* light paper, so light controls: under the site's dark scheme an unchecked
        radio paints as a dark filled dot and reads as the chosen one */
     .cal-rsvp-form { display: grid; gap: 0.9em; margin: 0.3em 0 0; color-scheme: light; accent-color: var(--pm-accent); }
