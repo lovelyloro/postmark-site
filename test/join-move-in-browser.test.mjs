@@ -181,8 +181,9 @@ function officeFor({ tier = "visitor", act = "declare", fields = TODAY, me = { h
     if (msg.method !== "tools/call") return msg.id == null ? null : { jsonrpc: "2.0", id: msg.id, result: {} };
     const a = msg.params?.arguments ?? {};
     const text = (v) => ({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify(v) }] } });
-    // THE OFFICE'S OWN BARE READ (UI-63; test/fixtures/office-join-replies.json § visitorBareV1, from office train/2026-w49): since CORE-114 the
-    // founding acts are OFFERED in `next`, a list of sentences, and never listed in `acts`; a keeper's act is listed with its index line
+    // THE OFFICE'S BARE READ, BUILT HERE (synthetic, the shape of test/fixtures/office-join-replies.json § visitorBareV1, the testers' recorded UAT
+    // payload): since CORE-114 the founding acts are OFFERED in `next`, a list of sentences, and never listed in `acts`; a keeper's act is listed
+    // with its index line (join-gate-offered.test.mjs runs the recording itself through the gate)
     if (a.read_shape === "v1") {
       const offered = OFFERED_HERE[act];
       return text({ tier, ...(tier === "visitor" ? { verified_github: "fixture-newcomer" } : {}), ...(tier === "berth" ? { berth: "fixture-berth" } : {}),

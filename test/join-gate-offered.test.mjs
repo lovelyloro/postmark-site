@@ -7,15 +7,17 @@
 // boot gate), so every signed-in account with no household was told "Nothing here is yours to fill in" from week 48 on. join-move-in.mjs § gateFor lets
 // exactly the offered pair through, to the act's own card; every other act still needs its index entry.
 //
-// The office's answers are its own shapes at train/2026-w49 3f2a5c47 (test/fixtures/office-join-replies.json, which names each source line): a
-// visitor's real bare read carries no `declare` in `acts`. The index is walked by the page's own copy of the office's prototype (mcp-proto.js §
+// The visitor's bare read is the testers' RECORDED payload from UAT's office (test/fixtures/office-join-replies.json § visitorBareV1, published on
+// blueprints discussion #100): it carries no `declare` in `acts`. The declaration's card is still derived from the office's source at
+// train/2026-w49 3f2a5c47 (the fixture names each source line). The index is walked by the page's own copy of the office's prototype (mcp-proto.js §
 // collectActions), the walk the page does. This file and its fixture stand alone, so the fix can be lifted onto a hotfix from site main by itself.
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { actForTier, fieldsFor, gateFor, cardTrouble, OFFERED_ACTS } from "../src/lib/join-move-in.mjs";
+import { actForTier, doorPayload, fieldsFor, gateFor, cardTrouble, OFFERED_ACTS } from "../src/lib/join-move-in.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const REPLIES = JSON.parse(read("./fixtures/office-join-replies.json"));
@@ -29,10 +31,28 @@ function collectActions(bare) {
   return JSON.parse(JSON.stringify(window.MCPProto._internals.collectActions(bare)));
 }
 
-test("UI-63: a visitor's REAL bare read lists no declare, and the gate still lets the declaration through to its own card and form", () => {
-  const bare = REPLIES.visitorBareV1;
+// THE TESTERS' RECORDING (UI-63): visitorBareV1 is the payload The Maddox House published from UAT's connector (blueprints discussion #100,
+// comment 20091778), whole. Its canonical sha256 is pinned here, so a changed or dropped field fails; it is the TOOL'S PAYLOAD, not a recorded
+// wire envelope, so the JSON-RPC envelope below is this test's own (SYNTHETIC), built only to hand it to the page's response extraction.
+const RECORDED_VISITOR_SHA256 = "9f912e62570f003bf5c3220d01f8d32ddc19f763b086a6fad1d15c9166e1d685";
+
+test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no declare, and the gate still lets the declaration through to its own card and form", () => {
+  const recorded = REPLIES.visitorBareV1;
+  assert.equal(createHash("sha256").update(JSON.stringify(recorded)).digest("hex"), RECORDED_VISITOR_SHA256, "the committed recording is the published payload, whole and unchanged");
+  const about = REPLIES._about.join("\n");
+  assert.match(about, /visitorBareV1: RECORDED TOOL PAYLOAD/);
+  assert.match(about, /discussions\/100#discussioncomment-20091778/);
+  assert.match(about, /NOT a recorded JSON-RPC\/HTTP\/SSE envelope/, "a payload, never labelled as recorded wire");
+  assert.equal(recorded.credential.visitor, true);
+  assert.deepEqual(recorded.credential.handles, []);
+  // the page's own extraction: the SYNTHETIC envelope (this test's) in, the recorded payload out, unchanged
+  const bareEntry = { ok: true, status: 200, envelope: { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(recorded) }] } } };
+  const bare = doorPayload(bareEntry);
+  assert.deepEqual(bare, recorded);
   const offered = collectActions(bare);
-  assert.deepEqual(offered.map((a) => a.action), ["add-resident", "send"], "the index the office lists: declare is not in it (CORE-114)");
+  assert.deepEqual(offered.map((a) => a.action), recorded.acts.map((a) => a.act), "the page's index walk keeps every line the office listed (21)");
+  assert.equal(offered.length, 21);
+  for (const founding of ["declare", "begin"]) assert.ok(!offered.some((a) => a.action === founding), `${founding} is not in the office's index (CORE-114)`);
   assert.ok(bare.next.some((n) => n.includes('do: "declare"')), "the office offers declare in `next`, as a sentence");
   const act = actForTier(bare.tier);
   assert.equal(act, "declare");
