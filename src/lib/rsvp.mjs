@@ -105,6 +105,7 @@ export function rsvpBody({ event, handle, url, budget }) {
 // list as the office answers it NOW (the one-event read), because the build's list is only as fresh as the last build.
 
 export const WITHDRAWN_TITLE = "you're off the guest list";
+export const WITHDRAWN_REBUILD_LINE = "This page's list of who is coming drops your name on the site's next build; the office's list already has.";
 export const LEAVE_LINE = "Plans changed? You can take your RSVP back. The host stops counting you, and you can RSVP again any time before it ends.";
 
 /** The exact body that takes `handle`'s RSVP back. */
@@ -137,7 +138,7 @@ export function receiptOf({ ok, status, json }) {
   if (a.withdrawn === true) {
     return { kind: "recorded", withdrawn: true, title: WITHDRAWN_TITLE, webhook: false,
       receipt: typeof a.receipt === "string" ? a.receipt : "", fellBack: null, budget: null, budgetNote: "", wakesNote: "",
-      secret: null, secretNote: "", rebuild: REBUILD_LINE };
+      secret: null, secretNote: "", rebuild: WITHDRAWN_REBUILD_LINE };
   }
   const harness = a.harness && typeof a.harness === "object" ? a.harness : {};
   const secret = [harness.secret, a.secret].find((s) => typeof s === "string" && s) ?? null;

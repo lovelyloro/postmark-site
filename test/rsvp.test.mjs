@@ -233,6 +233,7 @@ test("TAKE BACK · the body is the office's own rsvp act with withdraw: true, an
   assert.equal(r.title, R.WITHDRAWN_TITLE ?? "(none)");
   assert.match(r.receipt, /off the guest list/);
   assert.equal(r.title === "you're on the guest list", false, "a withdrawal never reads as joining");
+  assert.equal(r.rebuild, R.WITHDRAWN_REBUILD_LINE, "the coda speaks of the name leaving, not of an RSVP arriving");
 });
 
 test("TAKE BACK · a refusal is still the office's own words (not on the list, ended)", async () => {
