@@ -227,12 +227,17 @@ export function stancesOf(handles, doorsteps) {
     if (!doorstep) { complete = false; continue; }
     const stances = doorstep.stances;
     const count = num(stances?.stances_awaiting);
-    if (count == null) { complete = false; continue; }
+    if (count == null || stances.unavailable) { complete = false; continue; }
     if (stances.stances_awaiting_ground === "household") {
-      const ids = asArray(stances.awaiting)
+      const awaiting = asArray(stances.awaiting);
+      const ids = awaiting
         .map((row) => typeof row?.mark === "string" ? row.mark : null)
         .filter(Boolean);
-      shared.push({ handle, count, ids, full: stances.complete === true && ids.length === count });
+      // The compact household aggregate can omit its list and flag at zero.
+      const full = count === 0
+        ? stances.stances_awaiting === 0 && stances.complete !== false && awaiting.length === 0
+        : stances.complete === true && ids.length === count;
+      shared.push({ handle, count, ids, full });
     } else if (count > 0) {
       // Legacy and explicitly resident-scoped decisions are independent.
       by.push({ handle, n: count });
