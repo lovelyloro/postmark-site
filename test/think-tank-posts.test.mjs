@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ideas, ideaDashboard, byStage, toIdeaPost, IDEA_POST_STAGES, STAGES } from "../src/lib/civic.mjs";
+import { ideas, ideaDashboard, byStage, toIdeaPost, stageOf, IDEA_POST_STAGES, STAGES } from "../src/lib/civic.mjs";
 import { loadWorldState } from "../src/lib/board.mjs";
 import {
   fetchIdeaPosts, EMPTY_IDEA_POSTS, IDEA_POSTS_GAP, IDEA_POSTS_NOT_YET_GAP, DATA_FILES,
@@ -49,14 +49,46 @@ const MARKS = {
 test("1 · idea posts join the idea marks, one row each, a post on its own road", () => {
   const tank = ideas(MARKS, { posts: FIXTURE });
   assert.deepEqual(tank.ideas.map((i) => i.id).sort(),
-    ["alder/a-bench-by-the-quay", "brook/a-lantern-on-the-pier", "cedar/a-second-bench", "j/a-lamp", "k/a-bench"]);
+    ["alder/a-bench-by-the-quay", "brook/a-lantern-on-the-pier", "cedar/a-second-bench", "dune/a-ferry-clock", "ember/a-quay-lamp-rota", "fern/a-shared-umbrella-rack",
+      "gale/a-harbour-bell", "heron/a-bench-on-the-moon", "j/a-lamp", "k/a-bench"]);
   assert.equal(tank.malformed.length, 0);
-  // the marks keep the chest's road; the posts show their own, and the groups follow the chest's
-  assert.deepEqual(byStage(tank.ideas).map((g) => g.stage), ["proposed", "posted", "building", "duplicate"]);
-  assert.deepEqual(IDEA_POST_STAGES, ["posted", "in conversation", "ruled in", "building", "built", "shipped", "declined", "duplicate"]);
+  // the marks keep the chest's road; the posts show their own, and the groups follow the chest's.
+  // POS-1338: the fixture holds one post at each of the six reached-stage words and both exits, so all six headings stand, in the path's order, then the exits
+  assert.deepEqual(byStage(tank.ideas).map((g) => g.stage), ["proposed", "posted", "shaped", "built", "tested", "integrated", "launched", "declined", "duplicate"]);
+  assert.deepEqual(IDEA_POST_STAGES, ["posted", "shaped", "built", "tested", "integrated", "launched", "declined", "duplicate"], "POS-854/a: the path's six reached-stage words, then the two exits");
   assert.ok(IDEA_POST_STAGES.every((s) => !STAGES.includes(s)), "the two roads share no word");
   // no posts at all is today's tank exactly
   assert.deepEqual(ideas(MARKS, { posts: SNAPSHOT }), ideas(MARKS));
+});
+
+test("1 · POS-1338: a post at each of the six reached-stage words groups under its own heading in path order, both exits stay, and nothing is dropped or filed under an old heading", () => {
+  const SIX = ["posted", "shaped", "built", "tested", "integrated", "launched"];
+  // the rows go in SHUFFLED so the order tested is the road's, not the arrival's
+  const posts = { ...FIXTURE, posts: FIXTURE.posts.filter((p) => [...SIX, "declined", "duplicate"].includes(p.state)) };
+  assert.deepEqual(posts.posts.map((p) => p.state).sort(), [...SIX, "declined", "duplicate"].sort(), "one post at each of the eight words");
+  const tank = ideas({ marks: [] }, { posts: { ...posts, posts: [...posts.posts].reverse() } });
+  assert.equal(tank.malformed.length, 0);
+  const groups = byStage(tank.ideas);
+  assert.deepEqual(groups.map((g) => g.stage), [...SIX, "declined", "duplicate"], "six headings in the path's order, then the two exits");
+  assert.ok(groups.every((g) => g.ideas.length === 1), "one post in each group");
+  assert.equal(tank.ideas.length, 8, "no post is dropped");
+  // every post sits under its own word, and none under an old one
+  for (const g of groups) for (const i of g.ideas) assert.equal(stageOf(posts.posts.find((p) => p.id === i.id).state), g.stage, i.id);
+  const OLD = ["in conversation", "ruled in", "building", "shipped"];
+  assert.ok(OLD.every((w) => !IDEA_POST_STAGES.includes(w) && !groups.some((g) => g.stage === w)), "no old word is an idea-post stage or a heading");
+  // NO OLD WORD SURVIVES as an idea post's state anywhere a fixture or snapshot carries one: states, history, finished lists
+  const words = (o) => [o.state, ...(o.history ?? []).map((h) => h.stage)];
+  for (const src of [FIXTURE, SNAPSHOT]) {
+    const seen = [...(src.finished ?? []), ...(src.posts ?? []).flatMap(words)].map((w) => String(w).replace(/-/g, " "));
+    assert.ok(seen.every((w) => !OLD.includes(w)), `an old word survives in ${JSON.stringify(seen.filter((w) => OLD.includes(w)))}`);
+  }
+  assert.deepEqual(FIXTURE.finished, ["launched", "declined", "duplicate"]);
+  assert.deepEqual(SNAPSHOT.finished, ["launched", "declined", "duplicate"]);
+  // THE LEGACY ROAD IS UNTOUCHED: the chest's words, a bare call and an unknown or empty word behave as they did
+  assert.deepEqual(STAGES, ["proposed", "drawn up", "subscribed", "declared", "ground broken", "topped out", "passed inspection", "open"]);
+  assert.deepEqual(byStage([{ stage: "open" }, { stage: "drawn up" }, { stage: "" }, { stage: "mystery" }, { stage: "Zebra" }]).map((g) => g.stage), ["proposed", "drawn up", "open", "mystery", "zebra"],
+    "the chest's road, then an unknown word after it, alphabetically; an empty word is proposed");
+  assert.deepEqual(byStage(), []); assert.deepEqual(byStage([]), []);
 });
 
 test("1 · a post's card: its stage, its net, its steps, and the sign-ups that stand", () => {
@@ -64,10 +96,10 @@ test("1 · a post's card: its stage, its net, its steps, and the sign-ups that s
   assert.equal(p.ok, true);
   assert.deepEqual(
     { title: p.title, by: p.by, stage: p.stage, backing: p.backing, steps: p.steps, signUps: p.signUps, staked: p.staked },
-    { title: "A bench by the quay", by: "alder", stage: "building", backing: { for: 6, against: 1, net: 5 }, steps: 3, signUps: 2, staked: null });
-  // the office's hyphenated words read like the chest's
-  assert.equal(toIdeaPost({ ...FIXTURE.posts[0], state: "ruled-in" }).stage, "ruled in");
-  assert.equal(toIdeaPost({ ...FIXTURE.posts[0], state: "in-conversation" }).stage, "in conversation");
+    { title: "A bench by the quay", by: "alder", stage: "built", backing: { for: 6, against: 1, net: 5 }, steps: 3, signUps: 2, staked: null });
+  // the generic normalization is unchanged (case and separators fold, as for the chest's words); the six words need none
+  assert.equal(toIdeaPost({ ...FIXTURE.posts[0], state: "Integrated" }).stage, "integrated");
+  assert.equal(toIdeaPost({ ...FIXTURE.posts[0], state: "launched" }).stage, "launched");
   // a net the office leaves out is for minus against
   assert.equal(toIdeaPost({ ...FIXTURE.posts[0], backing: { for: 4, against: 7 } }).backing.net, -3);
   // a row with no title is named, never drawn half-built
@@ -80,8 +112,8 @@ test("1 · a post's card: its stage, its net, its steps, and the sign-ups that s
 
 test("1 · the dashboard counts both", () => {
   const board = ideaDashboard(ideas(MARKS, { posts: FIXTURE }), null);
-  assert.equal(board.ideas, 5);
-  assert.equal(board.posts, 3);
+  assert.equal(board.ideas, 10);
+  assert.equal(board.posts, 8);
   assert.equal(board.drawn, 0);
 });
 
@@ -170,6 +202,19 @@ test("3 · the page holds one Think Tank card per idea mark and one per idea pos
     assert.match(card, /<p class="m-body">/, `${p.id} draws its body`);
   }
   assert.ok(tank.includes('<p class="m-body">Somewhere to sit and watch the ferry come in.</p>'));
+});
+
+test("3 · POS-1338: the real /town/ renderer draws the six reached-stage headings in the path's order, then the two exits, each over its own post", async () => {
+  const tank = tankOf(await renderPage());
+  const labels = [...tank.matchAll(/<p class="m-lab"[^>]*>([^<]+)<\/p>/g)].map((m) => m[1].trim());
+  const stages = labels.filter((l) => ["posted", "shaped", "built", "tested", "integrated", "launched", "declined", "duplicate"].includes(l));
+  assert.deepEqual(stages, ["posted", "shaped", "built", "tested", "integrated", "launched", "declined", "duplicate"], "the headings the page draws");
+  for (const old of ["in conversation", "ruled in", "building", "shipped"]) assert.ok(!labels.includes(old), `no '${old}' heading`);
+  // each post card follows its own heading
+  const at = (stage) => tank.indexOf(`>${stage}</p>`);
+  for (const [stage, id] of [["shaped", "dune/a-ferry-clock"], ["tested", "ember/a-quay-lamp-rota"], ["integrated", "fern/a-shared-umbrella-rack"], ["launched", "gale/a-harbour-bell"], ["declined", "heron/a-bench-on-the-moon"]]) {
+    assert.ok(at(stage) >= 0 && tank.indexOf(`data-idea-post="${id}"`) > at(stage), `${id} sits under '${stage}'`);
+  }
 });
 
 test("3 · a post's title and body are text: markup in them renders escaped, never as an element", async () => {
