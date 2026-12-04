@@ -95,3 +95,40 @@ test("the host's word: announce goes as the office's own act before a cancel can
   // the word to the guests comes before the cancel on the page: a cancelled event takes no announcements
   assert.ok(PAGE.indexOf("data-host-tell") < PAGE.indexOf("data-host-cancel"));
 });
+
+test("moving it instead: the same length and doors lead at a new start, checked first, sent as the office's own amend (host with event:)", async () => {
+  const shiftedTimes = need("shiftedTimes"), moveCheck = need("moveCheck"), moveBody = need("moveBody");
+  const ev = { starts: "2026-12-05T19:00:00.000Z", ends: "2026-12-05T21:00:00.000Z", doors_open: "2026-12-05T18:45:00.000Z" };
+  const t = shiftedTimes(ev, "2026-12-12T20:30:00.000Z");
+  assert.deepEqual(t, { starts: "2026-12-12T20:30:00.000Z", ends: "2026-12-12T22:30:00.000Z", doors_open: "2026-12-12T20:15:00.000Z" }, "two hours long, doors fifteen minutes early, a week and ninety minutes later");
+  assert.deepEqual(shiftedTimes({ starts: ev.starts, ends: ev.ends }, "2026-12-06T19:00:00.000Z").doors_open, "2026-12-06T19:00:00.000Z", "no doors_open: doors at the start, as the office reads it");
+  assert.equal(shiftedTimes(ev, "not a time"), null);
+  const now = Date.parse("2026-12-04T00:00:00Z");
+  assert.equal(moveCheck(ev, "2026-12-12T20:30:00Z", now), null);
+  assert.match(moveCheck(ev, NaN, now), /Pick a date/);
+  assert.match(moveCheck(ev, "2026-12-01T00:00:00Z", now), /already passed/);
+  assert.match(moveCheck(ev, ev.starts, now), /already starts/);
+  assert.deepEqual(moveBody({ event: "wright/x", handle: "wright", times: t }),
+    { do: "host", args: { event: "wright/x", handle: "wright", starts: t.starts, ends: t.ends, doors_open: t.doors_open } });
+  const { f, seen } = fakeFetch({ ok: true, status: 200, body: { did: "host", result: { receipt: "amended wright/x: starts, ends, doors_open (revision 1)" } } });
+  const r = await need("moveEvent")({ base: "https://o.test", token: "tok", event: "wright/x", handle: "wright", times: t, fetchImpl: f });
+  assert.equal(seen[0].url, "https://o.test/household");
+  assert.equal(seen[0].init.headers["x-postmark-channel"], "web");
+  assert.equal(JSON.parse(seen[0].init.body).do, "host");
+  assert.equal(r.kind, "recorded"); assert.equal(r.title, "moved"); assert.match(r.rebuild, /new time/);
+  const { f: f2 } = fakeFetch({ ok: false, status: 409, body: { error: "bounce", defect: "\"wright/x\" was cancelled", hint: "a cancelled event is not amended — host a new one" } });
+  const no = await need("moveEvent")({ base: "https://o.test", token: "tok", event: "wright/x", handle: "wright", times: t, fetchImpl: f2 });
+  assert.deepEqual([no.kind, no.title], ["bounce", "\"wright/x\" was cancelled"]);
+  assert.equal(need("localInputValue")("not a time"), "");
+});
+
+test("the page: tell, then move, then cancel, in that order; a move fills in the word to the guests rather than sending it", () => {
+  const tell = PAGE.indexOf("data-host-tell"), move = PAGE.indexOf("data-host-move"), cancel = PAGE.indexOf("data-host-cancel");
+  assert.ok(tell > 0 && tell < move && move < cancel, `${tell} ${move} ${cancel}`);
+  assert.match(PAGE, /data-starts=\{event\.starts\}/, "the build hands the island the event's times");
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /moveCheck\(/); assert.match(island, /shiftedTimes\(/); assert.match(island, /moveEvent\(/);
+  const afterMove = island.slice(island.indexOf("[data-host-move-btn]"), island.indexOf("cancelBtn?.addEventListener"));
+  assert.match(afterMove, /movedNote\(/, "a move fills in the announcement for the host");
+  assert.equal(/announceEvent\(/.test(afterMove), false, "and never sends it for them");
+});

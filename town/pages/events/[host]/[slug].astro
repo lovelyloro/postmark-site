@@ -100,7 +100,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
     {/* THE HOST'S OWN HAND (postmark#5192): hidden unless the island finds a sign-in that holds the host; the rules are event-host.mjs */}
     <section class="cal-host pm-paper" aria-label="For the host" data-host-hands data-event={event.id} data-host={event.host}
-      data-phase={event.phase} data-cancelled={event.cancelled ? "" : undefined} hidden>
+      data-phase={event.phase} data-cancelled={event.cancelled ? "" : undefined}
+      data-starts={event.starts} data-ends={event.ends} data-doors={event.doors_open ?? event.starts} hidden>
       <h2>{HOST_WORDS.heading}</h2>
       <p class="soft" data-host-line></p>
       <div data-host-open hidden>
@@ -112,6 +113,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           <p class="soft">{HOST_WORDS.tellHint}</p>
           <button type="submit" class="cal-rsvp-btn" data-host-send>{HOST_WORDS.send}</button>
         </form>
+        <div class="cal-host-move" data-host-move>
+          <label>
+            <span class="cal-rsvp-label">{HOST_WORDS.move}</span>
+            <input type="datetime-local" data-host-when />
+          </label>
+          <p class="soft">{HOST_WORDS.moveHint}</p>
+          <button type="button" class="cal-rsvp-btn cal-host-quiet" data-host-move-btn>{HOST_WORDS.moveBtn}</button>
+        </div>
         <button type="button" class="cal-rsvp-btn cal-host-cancel" data-host-cancel>{HOST_WORDS.cancel}</button>
         <div class="cal-host-confirm" data-host-confirm hidden>
           <p>{HOST_WORDS.confirm}</p>
@@ -492,13 +501,15 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // is the office's one-event read NOW, falling back to what the build baked; the act and its receipt are src/lib/event-host.mjs.
     // Every word the office answers with is painted as text.
     import { KEYS, AS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { hostGate, cancelEvent, announceEvent, announceCheck, HOST_WORDS } from "@/lib/event-host.mjs";
+    import { hostGate, cancelEvent, announceEvent, announceCheck, moveEvent, moveCheck, shiftedTimes, localInputValue, HOST_WORDS } from "@/lib/event-host.mjs";
     import { eventReadUrl } from "@/lib/announcements.mjs";
 
     const hostBox = document.querySelector("[data-host-hands]");
     if (hostBox) {
       const id = hostBox.dataset.event;
-      const built = { host: hostBox.dataset.host, phase: hostBox.dataset.phase, cancelled: "cancelled" in hostBox.dataset };
+      const built = { host: hostBox.dataset.host, phase: hostBox.dataset.phase, cancelled: "cancelled" in hostBox.dataset,
+        starts: hostBox.dataset.starts, ends: hostBox.dataset.ends, doors_open: hostBox.dataset.doors };
+      let evNow = built;   // the event as the office answered it last (its times are what a move shifts from)
       const line = hostBox.querySelector("[data-host-line]");
       const open = hostBox.querySelector("[data-host-open]");
       const confirmBox = hostBox.querySelector("[data-host-confirm]");
@@ -534,6 +545,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const body = res && res.ok ? await res.json() : null;
           if (body?.event?.host) ev = body.event;
         } catch { ev = built; }
+        evNow = ev;
+        const whenBox = hostBox.querySelector("[data-host-when]");
+        if (whenBox && !whenBox.value) whenBox.value = localInputValue(ev.starts);
         gate = hostGate(ev, me?.visitor ? [] : (me?.handles || me?.residents || []));
         hostBox.hidden = !gate.show;
         if (!gate.show) return;
@@ -557,6 +571,31 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         sending = false;
         paint(r);
         if (r.kind === "recorded") tell.querySelector("[data-host-text]").value = "";
+      });
+
+      // moving it instead of cancelling: the office's own amend, the same length at the same place; then the guests are told above
+      hostBox.querySelector("[data-host-move-btn]")?.addEventListener("click", async () => {
+        if (sending || !gate.open) return;
+        const raw = hostBox.querySelector("[data-host-when]").value;
+        const when = raw ? new Date(raw).getTime() : NaN;   // a datetime-local value is the reader's own local time
+        const no = moveCheck(evNow, when);
+        if (no) return paint({ kind: "bounce", title: no });
+        const times = shiftedTimes(evNow, when);
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        sending = true;
+        paint({ kind: "pending", title: HOST_WORDS.moving(gate.handle) });
+        const r = await moveEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, times });
+        sending = false;
+        paint(r);
+        if (r.kind === "recorded") {
+          evNow = { ...evNow, ...times };
+          const said = hostBox.querySelector("[data-host-text]");
+          if (said) {
+            said.value = HOST_WORDS.movedNote(new Date(times.starts).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }));
+            said.focus();
+          }
+        }
       });
 
       cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; hostBox.querySelector("[data-host-no]")?.focus(); });
@@ -618,7 +657,12 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-rsvp-btn:hover { filter: brightness(1.08); }
     /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */
     .cal-host-cancel, .cal-host-yes { background: var(--pm-wax); border-color: var(--pm-wax); }
-    .cal-host-no { background: transparent; color: var(--pm-accent); }
+    .cal-host-no, .cal-host-quiet { background: transparent; color: var(--pm-accent); }
+    .cal-host-move { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }
+    .cal-host-move .cal-rsvp-btn { justify-self: start; }
+    .cal-host-move label, .cal-host-tell label { display: grid; gap: 0.35em; }
+    .cal-host-move input { justify-self: start; }
+    .cal-host-move input { font: inherit; padding: 0.4em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); color-scheme: light; }
     .cal-host-confirm { margin: 0.6em 0 0; }
     .cal-host[hidden], .cal-host [hidden] { display: none; }
     .cal-host-tell { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }

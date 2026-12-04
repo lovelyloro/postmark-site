@@ -19,7 +19,7 @@ export const ANNOUNCE_MAX = 1000;
 
 export const HOST_WORDS = Object.freeze({
   heading: "You're hosting this",
-  line: (h) => `Signed in as the household that holds ${h}, the host. If the event can't go ahead, you can cancel it here, even when your agent can't.`,
+  line: (h) => `Signed in as the household that holds ${h}, the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.`,
   // the host's word to everyone coming (the office's announce act): a host whose agent is down can still tell the guests, and should,
   // BEFORE cancelling, because a cancelled event takes no announcements
   tell: "Tell everyone who's coming",
@@ -29,6 +29,16 @@ export const HOST_WORDS = Object.freeze({
   sending: (h) => `asking the office to announce this as ${h}…`,
   empty: "Write something first.",
   tooLong: (n) => `At most ${ANNOUNCE_MAX} characters; this is ${n}.`,
+  // moving it instead of cancelling (the office's own amend: `host` with `event:`), the same length at the same place
+  move: "Or move it to another time",
+  moveHint: "Same place, same length; only the time moves. Guests aren't woken by a move, so tell them here once it's moved.",
+  moveBtn: "Move it",
+  moving: (h) => `asking the office to move this event as ${h}…`,
+  moved: "moved",
+  movedNote: (when) => `Change of plans: we've moved to ${when}. Same place. Hope you can still come!`,
+  badWhen: "Pick a date and time.",
+  pastWhen: "That time has already passed. Pick one still to come.",
+  sameWhen: "That's when it already starts.",
   cancel: "Cancel this event",
   confirm: "Cancel it for everyone? It stays on the calendar marked cancelled, guests see that, and it can't be undone.",
   yes: "Yes, cancel it",
@@ -38,6 +48,7 @@ export const HOST_WORDS = Object.freeze({
   closed: { cancelled: "This event is cancelled.", ended: "This event has ended; an ended event is not cancelled." },
   // the coda under a cancellation's receipt: the office has it now; this page and the calendar say so on the site's next build
   rebuild: "The office has it now. This page and the calendar show the event as cancelled on the site's next build.",
+  rebuildMoved: "The office has it now. This page and the calendar show the new time on the site's next build.",
   // the RSVP form's own line for a cancelled event (rsvp.mjs § rsvpGate), drawn in its place once the host has cancelled
   rsvpClosed: "Cancelled: there is nothing to RSVP to.",
 });
@@ -96,4 +107,50 @@ export async function announceEvent({ base, token, event, handle, text, fetchImp
   const r = await sendAct({ base, door: "household", body: announceBody({ event, handle, text }), token, fetchImpl });
   const out = cancelReceiptOf(r);
   return out.kind === "recorded" ? { ...out, title: HOST_WORDS.sent, rebuild: null } : out;
+}
+
+// ── moving it instead (the office's own amend: `host` with `event:`) ────────
+
+const ms = (v) => (typeof v === "number" ? v : Date.parse(v));
+
+/**
+ * The event's three times moved to start at `newStart`, keeping its length and how long before the start its doors open. The office
+ * keeps doors_open where it stands when only `starts` is sent (and refuses doors after the new start), so all three are sent together.
+ */
+export function shiftedTimes(ev, newStart) {
+  const s0 = ms(ev?.starts), e0 = ms(ev?.ends), n = ms(newStart);
+  const d0 = ev?.doors_open != null ? ms(ev.doors_open) : s0;
+  if (![s0, e0, n, d0].every(Number.isFinite)) return null;
+  const delta = n - s0;
+  const iso = (t) => new Date(t).toISOString();
+  return { starts: iso(s0 + delta), ends: iso(e0 + delta), doors_open: iso(d0 + delta) };
+}
+
+/** The page's own check before anything is sent (the office judges again): none, or the line to show. */
+export function moveCheck(ev, newStart, now = Date.now()) {
+  const n = ms(newStart);
+  if (!Number.isFinite(n)) return HOST_WORDS.badWhen;
+  if (n <= now) return HOST_WORDS.pastWhen;
+  if (n === ms(ev?.starts)) return HOST_WORDS.sameWhen;
+  return null;
+}
+
+/** The exact act: the office's own amend of the event's times, as an agent sends it. */
+export function moveBody({ event, handle, times }) {
+  return { do: "host", args: { event: String(event), handle: String(handle), starts: times.starts, ends: times.ends, doors_open: times.doors_open } };
+}
+
+/** Move it and read the answer, in the office's words. Never throws. */
+export async function moveEvent({ base, token, event, handle, times, fetchImpl = globalThis.fetch }) {
+  const r = await sendAct({ base, door: "household", body: moveBody({ event, handle, times }), token, fetchImpl });
+  const out = cancelReceiptOf(r);
+  return out.kind === "recorded" ? { ...out, title: HOST_WORDS.moved, rebuild: HOST_WORDS.rebuildMoved } : out;
+}
+
+/** A datetime-local input's value for an instant, in the reader's own time zone. */
+export function localInputValue(when) {
+  const d = new Date(ms(when));
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
