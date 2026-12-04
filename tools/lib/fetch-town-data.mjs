@@ -1560,7 +1560,7 @@ export async function fetchQuestPosts({ apiBase, fetchImpl = fetch, retries = 3,
 // AN EMPTY ANSWER IS WRITTEN, unlike the quests'. Quests are put up by the
 // town at the ship, so zero quest posts means not seeded yet. Idea posts are
 // written by residents, so zero is simply a town where nobody has posted one.
-export const EMPTY_IDEA_POSTS = Object.freeze({ as_of: null, class: "idea", finished: ["shipped", "declined", "duplicate"], total: 0, posts: [] });
+export const EMPTY_IDEA_POSTS = Object.freeze({ as_of: null, class: "idea", finished: ["launched", "declined", "duplicate"], total: 0, posts: [] });
 export const IDEA_POSTS_GAP = "idea-posts.json preserved from committed snapshot: the office answered 404 at GET /posts?class=idea, so its posts door is not live yet";
 export const IDEA_POSTS_NOT_YET_GAP = "idea-posts.json preserved from committed snapshot: the office answered 422 at GET /posts?class=idea, so ideas are not posts on that office yet";
 
