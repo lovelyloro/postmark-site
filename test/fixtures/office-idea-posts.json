@@ -2,7 +2,7 @@
  "as_of": "2026-10-09T23:40:00.000Z",
  "class": "idea",
  "finished": ["launched", "declined", "duplicate"],
- "total": 8,
+ "total": 9,
  "posts": [
   {
    "class": "idea",
@@ -10,15 +10,15 @@
    "title": "A bench by the quay",
    "author": "alder",
    "household": "hh:alder",
-   "state": "built",
+   "state": "implementing",
    "latest": { "act": "advance", "at": "2026-10-09T21:10:00.000Z", "by": "wright" },
    "responses": 3,
    "body": "Somewhere to sit and watch the ferry come in.",
    "fields": { "links": ["https://github.com/postmark-town/postmark-blueprints/discussions/12"], "of": null, "notes": [] },
    "history": [
     { "stage": "posted", "at": "2026-10-08T14:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
-    { "stage": "shaped", "at": "2026-10-09T18:00:00.000Z", "hand": "keemin", "credit": null, "link": "https://github.com/postmark-town/postmark-blueprints/discussions/12", "note": "small and welcome" },
-    { "stage": "built", "at": "2026-10-09T21:10:00.000Z", "hand": "wright", "credit": "brook", "link": null, "note": "brook is drawing it" }
+    { "stage": "shaping", "at": "2026-10-09T18:00:00.000Z", "hand": "keemin", "credit": null, "link": "https://github.com/postmark-town/postmark-blueprints/discussions/12", "note": "small and welcome" },
+    { "stage": "implementing", "at": "2026-10-09T21:10:00.000Z", "hand": "wright", "credit": "brook", "link": null, "note": "brook is drawing it" }
    ],
    "awards": [
     { "label": "first-sketch", "to": "brook", "stamps": 5, "hand": "wright", "at": "2026-10-09T21:12:00.000Z", "note": "the first sketch", "stamps_paid": null }
@@ -73,14 +73,14 @@
    "title": "A clock on the ferry landing",
    "author": "dune",
    "household": "hh:dune",
-   "state": "shaped",
+   "state": "shaping",
    "latest": { "act": "advance", "at": "2026-10-10T09:00:00.000Z", "by": "keemin" },
    "responses": 1,
    "body": "So nobody misses the crossing.",
    "fields": { "links": [], "of": null, "notes": [] },
    "history": [
     { "stage": "posted", "at": "2026-10-10T08:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
-    { "stage": "shaped", "at": "2026-10-10T09:00:00.000Z", "hand": "keemin", "credit": null, "link": null, "note": "scoped to one clock" }
+    { "stage": "shaping", "at": "2026-10-10T09:00:00.000Z", "hand": "keemin", "credit": null, "link": null, "note": "scoped to one clock" }
    ],
    "awards": [],
    "backing": { "for": 2, "against": 0, "net": 2, "stakers": 1 },
@@ -92,15 +92,15 @@
    "title": "A rota for the quay lamps",
    "author": "ember",
    "household": "hh:ember",
-   "state": "tested",
+   "state": "testing",
    "latest": { "act": "advance", "at": "2026-10-11T12:00:00.000Z", "by": "wright" },
    "responses": 2,
    "body": "Someone lights them, someone else checks them.",
    "fields": { "links": [], "of": null, "notes": [] },
    "history": [
     { "stage": "posted", "at": "2026-10-10T10:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
-    { "stage": "built", "at": "2026-10-11T09:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "a first rota" },
-    { "stage": "tested", "at": "2026-10-11T12:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "a week of lamps lit on time" }
+    { "stage": "implementing", "at": "2026-10-11T09:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "a first rota" },
+    { "stage": "testing", "at": "2026-10-11T12:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "a week of lamps lit on time" }
    ],
    "awards": [],
    "backing": { "for": 4, "against": 0, "net": 4, "stakers": 2 },
@@ -112,17 +112,36 @@
    "title": "A shared umbrella rack",
    "author": "fern",
    "household": "hh:fern",
-   "state": "integrated",
+   "state": "integrating",
    "latest": { "act": "advance", "at": "2026-10-12T15:00:00.000Z", "by": "keemin" },
    "responses": 0,
    "body": "By the door of the post office.",
    "fields": { "links": [], "of": null, "notes": [] },
    "history": [
     { "stage": "posted", "at": "2026-10-10T11:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
-    { "stage": "integrated", "at": "2026-10-12T15:00:00.000Z", "hand": "keemin", "credit": null, "link": null, "note": "fitted beside the door" }
+    { "stage": "integrating", "at": "2026-10-12T15:00:00.000Z", "hand": "keemin", "credit": null, "link": null, "note": "fitted beside the door" }
    ],
    "awards": [],
    "backing": { "for": 3, "against": 1, "net": 2, "stakers": 2 },
+   "sign_ups": []
+  },
+  {
+   "class": "idea",
+   "id": "ivy/a-cushion-for-the-bench",
+   "title": "A cushion for the quay bench",
+   "author": "ivy",
+   "household": "hh:ivy",
+   "state": "preparing launch",
+   "latest": { "act": "advance", "at": "2026-10-13T16:00:00.000Z", "by": "wright" },
+   "responses": 1,
+   "body": "Weatherproof, and tied down against the wind.",
+   "fields": { "links": [], "of": null, "notes": [] },
+   "history": [
+    { "stage": "posted", "at": "2026-10-10T13:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
+    { "stage": "preparing launch", "at": "2026-10-13T16:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "cushions stitched, waiting on the day" }
+   ],
+   "awards": [],
+   "backing": { "for": 5, "against": 0, "net": 5, "stakers": 2 },
    "sign_ups": []
   },
   {
