@@ -64,8 +64,10 @@ test("1 · idea posts join the idea marks, one row each, a post on its own road"
 test("1 · POS-1338: a post at each of the seven stage words groups under its own heading in ruled order, both exits stay, and nothing is dropped or filed under an old heading", () => {
   const SIX = ["posted", "shaping", "implementing", "testing", "integrating", "preparing launch", "launched"];
   // the rows go in SHUFFLED so the order tested is the road's, not the arrival's
-  const posts = { ...FIXTURE, posts: FIXTURE.posts.filter((p) => [...SIX, "declined", "duplicate"].includes(p.state)) };
-  assert.deepEqual(posts.posts.map((p) => p.state).sort(), [...SIX, "declined", "duplicate"].sort(), "one post at each of the nine words");
+  const posts = { ...FIXTURE, posts: FIXTURE.posts.filter((p) => [...SIX, "declined", "duplicate"].includes(stageOf(p.state))) };
+  // the office's wire value is `preparing-launch` (Office #1314 at 2116cc3d, IDEA_STAGES); the page folds it to the two-word heading
+  assert.ok(FIXTURE.posts.some((p) => p.state === "preparing-launch"), "the raw fixture carries the office's wire spelling");
+  assert.deepEqual(posts.posts.map((p) => stageOf(p.state)).sort(), [...SIX, "declined", "duplicate"].sort(), "one post at each of the nine words");
   const tank = ideas({ marks: [] }, { posts: { ...posts, posts: [...posts.posts].reverse() } });
   assert.equal(tank.malformed.length, 0);
   const groups = byStage(tank.ideas);

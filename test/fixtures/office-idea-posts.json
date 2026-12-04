@@ -131,14 +131,14 @@
    "title": "A cushion for the quay bench",
    "author": "ivy",
    "household": "hh:ivy",
-   "state": "preparing launch",
+   "state": "preparing-launch",
    "latest": { "act": "advance", "at": "2026-10-13T16:00:00.000Z", "by": "wright" },
    "responses": 1,
    "body": "Weatherproof, and tied down against the wind.",
    "fields": { "links": [], "of": null, "notes": [] },
    "history": [
     { "stage": "posted", "at": "2026-10-10T13:00:00.000Z", "hand": null, "credit": null, "link": null, "note": null },
-    { "stage": "preparing launch", "at": "2026-10-13T16:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "cushions stitched, waiting on the day" }
+    { "stage": "preparing-launch", "at": "2026-10-13T16:00:00.000Z", "hand": "wright", "credit": null, "link": null, "note": "cushions stitched, waiting on the day" }
    ],
    "awards": [],
    "backing": { "for": 5, "against": 0, "net": 5, "stakers": 2 },
