@@ -198,6 +198,7 @@ async function boot() {
 after(async () => { browser?.close(); if (server) { server.s.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.s.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
 
 const CARD = (rid) => `document.querySelector('[data-thread="${rid}"]')`;
+const ORDER = `[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`;
 const PIN = (rid) => `${CARD(rid)}.querySelector("[data-pin]")`;
 const READY = `(() => [...document.querySelectorAll("[data-live] .c-thread")].length === 3 && !!document.querySelector('[data-thread="t-mill"] .c-voice'))()`;
 // what the reader sees: the room and the line under a point of the screen, where the pinned room sits, and its own scroll
@@ -304,9 +305,9 @@ test("MANTIS · the pin is the reader's: one at a time, kept across a reload whi
     const home = await p.evalJs(AT("t-mill"));
     await p.evalJs(`${PIN("t-inn")}.click(); true`);
     await p.until(`!!document.querySelector('[data-held] [data-thread="t-inn"]')`, "the Lantern Inn pinned");
+    // the page also polls on its own (every 7 s) while a test runs: each check below WAITS for its state rather than reading the instant after a press
+    await p.until(`!!document.querySelector('[data-live] [data-thread="t-mill"]') && ${PIN("t-mill")}.getAttribute("aria-pressed") === "false"`, "the Mill Steps home, its button saying Pin");
     assert.equal(await p.evalJs(`document.querySelectorAll("[data-held] .c-thread").length`), 1, "one pinned conversation");
-    assert.equal(await p.evalJs(`${PIN("t-mill")}.getAttribute("aria-pressed")`), "false", "the Mill Steps went home, its button says Pin again");
-    assert.equal(await p.evalJs(`!!document.querySelector('[data-live] [data-thread="t-mill"]')`), true);
     const back = await p.evalJs(AT("t-mill"));
     assert.equal(back.mark, "the same node", "the Mill Steps went home as the same card, not a rebuilt one");
     assert.equal(back.scroll, home.scroll, "with the reader's place in it");
@@ -316,9 +317,9 @@ test("MANTIS · the pin is the reader's: one at a time, kept across a reload whi
     assert.equal(p.calls.filter((c) => c.method !== "GET").length, 0, "pinning asked the office for nothing and told it nothing");
     // Unpin: back in its place in the office's order, the box hidden
     await p.styled(); await settle();
-    await p.evalJs(`${PIN("t-inn")}.click(); true`);
+    await p.evalJs(`${PIN("t-inn")}.focus(); ${PIN("t-inn")}.click(); true`);
     await p.until(`document.querySelector("[data-held-section]").hidden`, "the box hidden");
-    assert.deepEqual(await p.evalJs(`[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`), ["t-quay", "t-mill", "t-inn"], "the office's order again, newest voice first");
+    await p.until(`${ORDER}.join() === "t-quay,t-mill,t-inn"`, "the office's order again, newest voice first").catch(async (e) => { assert.deepEqual(await p.evalJs(ORDER), ["t-quay", "t-mill", "t-inn"], "the office's order again, newest voice first"); throw e; });
     assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), null);
     assert.equal(await p.evalJs(`document.activeElement === ${PIN("t-inn")}`), true, "the keyboard stays on the button that was pressed");
   } finally { await p.close(); }
@@ -334,7 +335,6 @@ test("MANTIS · the page's markup: the pinned box sits under the speaking box an
 
 // ── PAUSE (WCAG 2.2 SC 2.2.2 Pause, Stop, Hide: "a mechanism for the user to pause, stop, or hide it") ─────────────────────────────────────────────
 
-const ORDER = `[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`;
 const LINES = `document.querySelectorAll(".c-said").length`;
 
 for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 844]]) {
