@@ -363,6 +363,10 @@ for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 
       assert.equal(await p.evalJs(LINES), lines, "paused: no new line was drawn anywhere");
       const still = await p.evalJs(AT("t-mill"));
       assert.equal(still.top, at.top, "paused: the room the reader is in has not moved on the screen");
+      // wherever the reader has scrolled, the paused line is on screen, with Resume in reach
+      const bar = await p.evalJs(`(() => { const r = document.querySelector("[data-updates]").getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), resume: document.querySelector("[data-pause]").getBoundingClientRect().height > 0 }; })()`);
+      assert.ok(bar.top >= 0 && bar.bottom <= height && bar.bottom > 0, `the paused line is on screen while the reader reads further down (${bar.top}..${bar.bottom})`);
+      assert.equal(bar.resume, true);
       assert.equal(still.scroll, at.scroll, "nor their place inside it");
       assert.deepEqual(await p.evalJs(EYE(y)), eye, "paused: the same line under the reader's eye");
       assert.equal(await p.evalJs(`document.querySelectorAll("[data-closed] .c-pager").length <= 1`), true, "the finished list's pager is drawn once, not once per poll");

@@ -1239,6 +1239,7 @@ for (const h of declaredHouses()) {
         }
         if (updatesWords.textContent !== words) updatesWords.textContent = words;
         pauseBtn.textContent = paused ? "Resume" : "Pause updates";
+        updatesBar.classList.toggle("is-paused", paused);
         pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
       }
       function setPaused(on) {
@@ -2245,6 +2246,11 @@ for (const h of declaredHouses()) {
     .convo .c-pin:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
     .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 0 1rem; color: #b9ad93; font-size: 0.9rem; }
+    /* paused, the line stays at the top of the screen wherever the reader has scrolled: they always know the page is paused, and Resume is one press away */
+    .convo .c-updates.is-paused {
+      position: sticky; top: 0; z-index: 5; margin: 0 -0.6rem 1rem; padding: 0.45em 0.6rem; color: #f0e6d0;
+      background: #0d1426; border-bottom: 1px solid rgba(232, 196, 139, 0.35); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+    }
     .convo .c-pause {
       font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93; background: none; cursor: pointer;
       border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em; min-height: 2rem;
