@@ -23,6 +23,7 @@
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 import PageFreshness from "@/components/PageFreshness.astro";
 import CalendarCard from "@/components/CalendarCard.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
 import SparkCard from "@/components/SparkCard.astro";
 import { CATALOGUE_WORDS } from "@/lib/sparks.mjs";
 import calendar from "@/data/postmark/calendar.json";
@@ -115,7 +116,12 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       data-phase={event.phase} data-cancelled={event.cancelled ? "" : undefined}
       data-starts={event.starts} data-ends={event.ends} data-doors={event.doors_open ?? event.starts} hidden>
       <h2>{HOST_WORDS.heading}</h2>
-      <p class="soft" data-host-line></p>
+      {/* the host is named the site's one way (CORE-178: picture, then the name in their colour, underlined), drawn at build time: the host is the
+          page's own, so the island only chooses which line shows (Facet's first read on site #561) */}
+      <p class="soft" data-host-line>
+        <span data-host-line-open hidden>{HOST_WORDS.lineBefore}<ResidentMention handle={event.host} />{HOST_WORDS.lineAfter}</span>
+        <span data-host-line-closed hidden></span>
+      </p>
       <div data-host-open hidden>
         <form class="cal-host-tell" data-host-tell novalidate>
           <label>
@@ -534,7 +540,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const built = { host: hostBox.dataset.host, phase: hostBox.dataset.phase, cancelled: "cancelled" in hostBox.dataset,
         starts: hostBox.dataset.starts, ends: hostBox.dataset.ends, doors_open: hostBox.dataset.doors };
       let evNow = built;   // the event as the office answered it last (its times are what a move shifts from)
-      const line = hostBox.querySelector("[data-host-line]");
+      const lineOpen = hostBox.querySelector("[data-host-line-open]");
+      const lineClosed = hostBox.querySelector("[data-host-line-closed]");
+      // the open line carries the host's mention, drawn by the build; a closed one is the gate's own words, as text
+      const showLine = (words) => { lineOpen.hidden = words !== null; lineClosed.hidden = words === null; lineClosed.textContent = words ?? ""; };
       const open = hostBox.querySelector("[data-host-open]");
       const confirmBox = hostBox.querySelector("[data-host-confirm]");
       const cancelBtn = hostBox.querySelector("[data-host-cancel]");
@@ -575,7 +584,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         gate = hostGate(ev, me?.visitor ? [] : (me?.handles || me?.residents || []));
         hostBox.hidden = !gate.show;
         if (!gate.show) return;
-        line.textContent = gate.open ? HOST_WORDS.line(gate.handle) : gate.line;
+        showLine(gate.open ? null : gate.line);
         open.hidden = !gate.open;
       }
 
@@ -634,7 +643,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         sending = false;
         paint(r);
         if (r.kind === "recorded") {
-          open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled;
+          open.hidden = true; showLine(HOST_WORDS.closed.cancelled);
           // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place
           const rsvpBox = document.querySelector("[data-rsvp]");
           if (rsvpBox) {

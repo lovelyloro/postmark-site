@@ -132,3 +132,24 @@ test("the page: tell, then move, then cancel, in that order; a move fills in the
   assert.match(afterMove, /movedNote\(/, "a move fills in the announcement for the host");
   assert.equal(/announceEvent\(/.test(afterMove), false, "and never sends it for them");
 });
+
+// ── FACET'S FIRST READ ON SITE #561 (2026-12-06, at c0683b47) ───────────────────────────────────────────────────────────────────────────────
+// "the carried HOST_WORDS.line(h) names the host as a bare handle. Use the shared picture-and-coloured-underlined-name form there." Both arms
+// fail at c0683b47: the words were one string with the handle inside, set as textContent.
+test("FACET · the host's line is two halves around the host, the words unchanged", () => {
+  const W = need("HOST_WORDS");
+  assert.equal(typeof W.line, "undefined", "no string that carries the host's bare handle");
+  assert.equal(W.lineBefore + "june" + W.lineAfter,
+    "Signed in as the household that holds june, the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.");
+});
+
+test("FACET · the page draws the host as the site's one mention, and the island only chooses which line shows", () => {
+  const sec = PAGE.slice(PAGE.indexOf("data-host-hands"), PAGE.indexOf("data-host-open"));
+  assert.match(sec, /<span data-host-line-open hidden>\{HOST_WORDS\.lineBefore\}<ResidentMention handle=\{event\.host\} \/>\{HOST_WORDS\.lineAfter\}<\/span>/);
+  assert.match(PAGE, /^import ResidentMention from "@\/components\/ResidentMention\.astro";$/m);
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.equal(/HOST_WORDS\.line\(/.test(island), false, "the handle is never written into the line as text");
+  assert.match(island, /showLine\(gate\.open \? null : gate\.line\)/);
+  assert.match(island, /showLine\(HOST_WORDS\.closed\.cancelled\)/, "after a cancel the line becomes the closed words, the mention hidden");
+  assert.match(island, /lineClosed\.textContent = words \?\? ""/);
+});

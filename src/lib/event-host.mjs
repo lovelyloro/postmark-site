@@ -19,7 +19,9 @@ export const ANNOUNCE_MAX = 1000;
 
 export const HOST_WORDS = Object.freeze({
   heading: "You're hosting this",
-  line: (h) => `Signed in as the household that holds ${h}, the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.`,
+  // the open section's line, in two halves around the host, whom the page draws as the site's one mention (CORE-178), never a bare handle
+  lineBefore: "Signed in as the household that holds ",
+  lineAfter: ", the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.",
   // the host's word to everyone coming (the office's announce act): a host whose agent is down can still tell the guests, and should,
   // BEFORE cancelling, because a cancelled event takes no announcements
   tell: "Tell everyone who's coming",
