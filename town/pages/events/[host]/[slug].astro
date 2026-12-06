@@ -34,7 +34,7 @@ import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
-import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN, LEAVE_LINE } from "@/lib/rsvp.mjs";
+import { rsvpGate, leaveGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN, LEAVE_LINE } from "@/lib/rsvp.mjs";
 import { newestFirst } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
@@ -78,6 +78,11 @@ const roll = new Set(residents.map((r) => r.handle));
 // phase and cancelled are the office's, as the build read them; the office
 // judges again when the form posts.
 const gate = rsvpGate(event);
+// TAKING AN RSVP BACK (postmark#5191) is open wider than the form: a CANCELLED event may still be left before it ends (office #1311), so its
+// page keeps the take-back buttons under its closed line. Their residents wear the site's one mention (CORE-178), from the build's faces: the
+// conversation section carries them for every event that is not cancelled, so only a cancelled page carries them here, on the RSVP box.
+const leave = leaveGate(event);
+const leaveFaces = leave.open && !carriesSpeakerFaces(sections) ? publicFaces(residents.map((r) => r.handle)) : null;
 // Both quotes name `handle`, the resident who is coming: the office refuses by
 // name ("which of your residents?") when a key holds several residents and none
 // is named (the contract's § The RSVP, office e085051). The plain API's one
@@ -206,7 +211,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
     {/* THE PAST LAYOUT (CORE-121, Darko's look): once the event has ended the future-tense RSVP block and its closed form are not drawn; the card
         keeps the recorded RSVP count as history */}
-    {!sections.after && (<section class="cal-rsvp pm-paper" id="rsvp" aria-label="RSVP to this event" data-rsvp data-event={event.id}>
+    {!sections.after && (<section class="cal-rsvp pm-paper" id="rsvp" aria-label="RSVP to this event" data-rsvp data-event={event.id}
+      data-faces={leaveFaces ? JSON.stringify(leaveFaces) : undefined} data-aliases={leaveFaces ? JSON.stringify(mentionAliases) : undefined}>
       <h2>RSVP</h2>
       {gate.open ? (
         <div>
@@ -252,16 +258,19 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             </details>
             <button type="submit" class="cal-rsvp-btn">I'm coming</button>
           </form>
-          {/* TAKING AN RSVP BACK (postmark#5191): drawn by the island for each signed-in resident the office has on the list now */}
-          <div class="cal-rsvp-leave" data-rsvp-leave hidden>
-            <p class="soft">{LEAVE_LINE}</p>
-            <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
-          </div>
-          <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>
         </div>
       ) : (
         <p data-rsvp-closed>{gate.line}</p>
       )}
+      {/* TAKING AN RSVP BACK (postmark#5191): drawn by the island for each signed-in resident the office has on the list now; open while the
+          event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
+      {leave.open && (
+        <div class="cal-rsvp-leave" data-rsvp-leave hidden>
+          <p class="soft">{LEAVE_LINE}</p>
+          <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
+        </div>
+      )}
+      {(gate.open || leave.open) && <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>}
     </section>)}
 
     {!sections.after && (<section class="cal-how pm-paper" data-rsvp-how>
@@ -301,7 +310,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, onListOf, residentsOf } from "@/lib/rsvp.mjs";
+    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomHref, roomIdOf } from "@/lib/calendar.mjs";
     import { mountRoom } from "@/lib/circle-reader-mount.mjs";
@@ -387,20 +396,25 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
     const box = document.querySelector("[data-rsvp]");
     const form = box?.querySelector("[data-rsvp-form]");
-    if (box && form) {
+    // a cancelled event still to come draws no form, only its closed line and the take-back buttons (rsvp.mjs § leaveGate)
+    const leaveBox = box?.querySelector("[data-rsvp-leave]");
+    if (box && (form || leaveBox)) {
       const event = box.dataset.event;
       const out = box.querySelector("[data-rsvp-out]");
       const none = box.querySelector("[data-rsvp-none]");
       const receipt = box.querySelector("[data-rsvp-receipt]");
-      const one = form.querySelector("[data-rsvp-handle-one]");
-      const several = form.querySelector("[data-rsvp-handle-several]");
+      const one = form?.querySelector("[data-rsvp-handle-one]");
+      const several = form?.querySelector("[data-rsvp-handle-several]");
       const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
       let choice = handleChoice([]);
 
+      // Signed out, or signed in as a household with no resident: the form AND its take-back buttons go (Facet's first read on site #558:
+      // the buttons used to stay behind the sign-out). Only a sign-in with residents draws them, from its own read.
       const show = (which) => {
-        out.hidden = which !== "out";
-        none.hidden = which !== "none";
-        form.hidden = which !== "form";
+        if (out) out.hidden = which !== "out";
+        if (none) none.hidden = which !== "none";
+        if (form) form.hidden = which !== "form";
+        if (which !== "form") leaver?.clear();
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
 
@@ -438,17 +452,24 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         receipt.append(line("cal-rsvp-out-coda", r.rebuild));
       }
 
+      // Each sign-in's load is a turn: an answer from /me that arrives after a later load (a sign-out, a lens change) is the old sign-in's
+      // and is dropped, so it can't bring back a form or buttons that are no longer theirs.
+      let loadTurn = 0;
       async function load() {
+        const mine = ++loadTurn;
         const tok = getTok();
         if (!tokenIsFresh(tok)) return show("out");
         let me = null;
         try {
           const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+          if (mine !== loadTurn) return;
           if (!res.ok) return show("out");
           me = await res.json();
-        } catch { return show("out"); }
+        } catch { if (mine === loadTurn) show("out"); return; }
+        if (mine !== loadTurn) return;
         choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
         if (choice.mode === "none") return show("none");
+        if (!form) { show("form"); return leaver?.paint(choice.handles); }
         one.hidden = choice.mode !== "one";
         several.hidden = choice.mode !== "several";
         if (choice.mode === "one") one.value = choice.value;
@@ -459,41 +480,38 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           several.value = choice.handles.includes(keep) ? keep : "";
         }
         show("form");
-        paintLeave(choice.handles);
+        leaver?.paint(choice.handles);
       }
 
       // TAKING AN RSVP BACK: one button for each signed-in resident the office has on the list as it answers NOW (the build's list
-      // can be older than an RSVP). An answer that cannot be had draws no button rather than guessing, and the office judges again.
-      const leave = box.querySelector("[data-rsvp-leave]");
-      const leaveBtns = box.querySelector("[data-rsvp-leave-btns]");
-      async function paintLeave(handles) {
-        if (!leave || !leaveBtns) return;
-        let residents = null;
-        try {
+      // can be older than an RSVP). An answer that cannot be had draws no button rather than guessing, and the office judges again. The
+      // painter (rsvp.mjs § leavePainter) drops a list that lands after a sign-out or a later paint. Each resident on a button is the site's
+      // one mention (CORE-178), as a span (a button holds no link), from the build's faces the page carries: the conversation section's, or
+      // on a cancelled page the RSVP box's own. A resident the faces don't name keeps the plain handle.
+      const facesFrom = box.dataset.faces ? box : document.querySelector("[data-ev-circles]");
+      const readJson = (attr) => { try { return JSON.parse(facesFrom?.getAttribute(attr) || "null"); } catch { return null; } };
+      const leaveFaces = readJson("data-faces"), leaveAliases = readJson("data-aliases");
+      const residentOf = identityProvider(document, () => leaveFaces, { toFace: (f) => f, aliases: leaveAliases });
+      const leaver = leaveBox ? leavePainter({
+        doc: document, box: leaveBox, list: box.querySelector("[data-rsvp-leave-btns]"),
+        nameOf: (h) => residentOf(h, { link: false }),
+        readList: async () => {
           const url = eventReadUrl(officeBase(), event);
           const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
-          if (res && res.ok) residents = residentsOf(await res.json());
-        } catch { residents = null; }
-        const on = residents ? onListOf(handles, residents) : [];
-        leaveBtns.replaceChildren(...on.map((h) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "cal-rsvp-btn cal-rsvp-btn-quiet"; b.dataset.rsvpLeaveAs = h;
-          b.textContent = on.length === 1 ? "Take back my RSVP (" + h + ")" : "Take back " + h + "'s RSVP";
-          b.addEventListener("click", async () => {
-            if (sending) return;
-            const tok = getTok();
-            if (!tokenIsFresh(tok)) return show("out");
-            sending = true;
-            paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
-            const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) });
-            sending = false;
-            paint(r);
-            if (r.kind === "recorded") paintLeave(handles);
-          });
-          return b;
-        }));
-        leave.hidden = on.length === 0;
-      }
+          return res && res.ok ? residentsOf(await res.json()) : null;
+        },
+        onPress: async (h) => {
+          if (sending) return;
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return show("out");
+          sending = true;
+          paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
+          const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) });
+          sending = false;
+          paint(r);
+          if (r.kind === "recorded") leaver.paint(choice.handles);
+        },
+      }) : null;
 
 
       box.querySelector("[data-rsvp-signin]")?.addEventListener("click", () => {
@@ -503,7 +521,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       });
 
       let sending = false;
-      form.addEventListener("submit", async (ev) => {
+      form?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         if (sending) return;
         const tok = getTok();
@@ -520,7 +538,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body });
         sending = false;
         paint(r);
-        if (r.kind === "recorded") paintLeave(choice.handles);
+        if (r.kind === "recorded") leaver?.paint(choice.handles);
       });
 
       document.addEventListener("pm:lens", load);

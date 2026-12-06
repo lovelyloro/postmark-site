@@ -126,6 +126,61 @@ export function residentsOf(body) {
 }
 
 /**
+ * May a resident take their RSVP back here? While the event is still to come or running, CANCELLED OR NOT: the office (#1311) lets a
+ * cancelled event be left before it ends, because its guest list is still shown; an ended one may not, its list is the record by then.
+ * So this is wider than rsvpGate, which closes on a cancellation (Facet's first read on site #558: "a cancelled event never offers it").
+ */
+export function leaveGate(event) {
+  return { open: !!event && OPEN_PHASES.includes(event?.phase) };
+}
+
+/**
+ * A take-back button's words, in parts: the resident stands alone as `{ handle }`, so the page draws them as the site's one resident mention
+ * (CORE-178: picture, then the name in their colour, underlined; never a bare handle), and the rest is text.
+ */
+export function leaveLabelParts(handle, several) {
+  return several ? ["Take back ", { handle }, "'s RSVP"] : ["Take back my RSVP (", { handle }, ")"];
+}
+
+/**
+ * The take-back buttons, kept in step with the sign-in (Facet's first read on site #558).
+ *
+ * `paint(handles)` asks `readList()` for the office's list as it is now and draws one button per signed-in resident on it; `clear()` takes
+ * every button away and hides the box, for a sign-out or a sign-in that holds no resident. A list that answers AFTER a later paint or a clear
+ * belongs to a sign-in that is gone: it is dropped, never drawn (a slow read from the last sign-in can't bring its buttons back). `nameOf(handle)`
+ * draws the resident (the page's mention, as a span: a button holds no link); null keeps the plain handle, the honest floor. `onPress(handle)`
+ * is the press. Answers whether the paint landed.
+ *
+ * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void }} o
+ */
+export function leavePainter({ doc, box, list, readList, nameOf = () => null, onPress }) {
+  let turn = 0;
+  const clear = () => { turn++; list.replaceChildren(); box.hidden = true; };
+  async function paint(handles) {
+    const mine = ++turn;
+    let residents = null;
+    try { residents = await readList(); } catch { residents = null; }
+    if (mine !== turn) return false;
+    const on = residents ? onListOf(handles, residents) : [];
+    list.replaceChildren(...on.map((h) => {
+      const b = doc.createElement("button");
+      b.type = "button"; b.className = "cal-rsvp-btn cal-rsvp-btn-quiet"; b.dataset.rsvpLeaveAs = h;
+      for (const part of leaveLabelParts(h, on.length > 1)) {
+        if (typeof part === "string") { b.append(part); continue; }
+        let who = null;
+        try { who = nameOf(part.handle); } catch { who = null; }
+        b.append(who || part.handle);
+      }
+      b.addEventListener("click", () => onPress(h));
+      return b;
+    }));
+    box.hidden = on.length === 0;
+    return true;
+  }
+  return { clear, paint };
+}
+
+/**
  * What a response becomes on the page. Every string is the office's own,
  * shown as text. `secret` is shown only when the answer carries one.
  */
