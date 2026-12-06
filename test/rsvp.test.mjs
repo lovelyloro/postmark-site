@@ -437,3 +437,12 @@ test("FACET 2nd · a cancelled event's take-back line promises no RSVP the offic
   assert.equal(leaveGate({ phase: "ended", cancelled: true }).line, "");
   assert.match(PAGE, /<p class="soft">\{leave\.line\}<\/p>/);
 });
+
+test("the take-back buttons are styled: the island draws them, so the scoped sheet reaches them through :global()", () => {
+  // Found making the whole-page pictures (Facet's second read): Astro scopes the page's <style> by attribute, `.cal-rsvp-btn[data-astro-cid-…]`,
+  // and a button the island creates carries no such attribute, so it showed as a bare browser button. Fails at dd438aa5.
+  const css = PAGE.slice(PAGE.lastIndexOf("<style>"));
+  assert.match(css, /\.cal-rsvp-btn, \.cal-rsvp-leave-btns :global\(\.cal-rsvp-btn\) \{/);
+  assert.match(css, /\.cal-rsvp-leave-btns :global\(\.cal-rsvp-btn-quiet\) \{/);
+  assert.equal(/^\s*\.cal-rsvp-btn-quiet \{/m.test(css), false, "no scoped-only rule left for a class only the island draws");
+});

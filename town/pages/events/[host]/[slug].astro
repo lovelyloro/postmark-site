@@ -576,14 +576,16 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-rsvp-exp { border: 1px dashed var(--pm-line); border-radius: 8px; padding: 0.5em 0.8em; }
     .cal-rsvp-exp summary { cursor: pointer; font-size: 0.9rem; }
     .cal-rsvp-exp[open] { display: grid; gap: 0.6em; }
-    .cal-rsvp-btn {
+    /* the take-back buttons are drawn by the island, so they carry no scope attribute: :global() is how this sheet reaches them,
+       as it does the receipt's and the announcements' painted rows */
+    .cal-rsvp-btn, .cal-rsvp-leave-btns :global(.cal-rsvp-btn) {
       font-family: var(--pm-mono); font-size: 0.82rem; padding: 0.55em 1.2em; margin: 0.3em 0;
       border-radius: 999px; cursor: pointer; border: 1px solid var(--pm-accent);
       background: var(--pm-accent); color: var(--pm-paper);
     }
-    .cal-rsvp-btn:hover { filter: brightness(1.08); }
+    .cal-rsvp-btn:hover, .cal-rsvp-leave-btns :global(.cal-rsvp-btn:hover) { filter: brightness(1.08); }
     /* taking an RSVP back: the quiet twin of the button, so "I'm coming" stays the loud one */
-    .cal-rsvp-btn-quiet { background: transparent; color: var(--pm-accent); }
+    .cal-rsvp-leave-btns :global(.cal-rsvp-btn-quiet) { background: transparent; color: var(--pm-accent); }
     .cal-rsvp-leave { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px dashed var(--pm-line); }
     .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
     /* light paper, so light controls: under the site's dark scheme an unchecked
