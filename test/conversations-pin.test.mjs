@@ -1,4 +1,5 @@
-// conversations-pin.test.mjs — the Musical-Chairs Mantis: a reader pins ONE conversation on the Conversations page, and the town's talk never moves it.
+// conversations-pin.test.mjs — the Musical-Chairs Mantis: a reader can PAUSE the Conversations page's updates, and can PIN one conversation so the town's talk
+// never moves it.
 //
 //   node --test test/conversations-pin.test.mjs
 //
@@ -329,4 +330,75 @@ test("MANTIS · the page's markup: the pinned box sits under the speaking box an
   assert.ok(say < held && held < live, "under the speaking box (a reader can speak and still see the room they follow), above Happening now");
   assert.match(MAIN, /<section class="c-held" data-held-section hidden>/, "hidden until something is pinned: it leaves no space");
   assert.match(STYLE, /html\.c-selecting \.convo > \*:not\(\.c-head\):not\(\[data-selected\]\)/, "the one-conversation view still hides every other section of the page, the pinned box included");
+});
+
+// ── PAUSE (WCAG 2.2 SC 2.2.2 Pause, Stop, Hide: "a mechanism for the user to pause, stop, or hide it") ─────────────────────────────────────────────
+
+const ORDER = `[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`;
+const LINES = `document.querySelectorAll(".c-said").length`;
+
+for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 844]]) {
+  test(`MANTIS · PAUSE on ${label}: nothing on the page moves or grows while paused (no reorder, no new line, no room arriving), the waiting talk is counted, and Resume brings it all in`, async () => {
+    const { p, st } = await pinnedPage(width, height);
+    try {
+      await p.until(`!document.querySelector("[data-updates]").hidden`, "the updates line");
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").tagName`), "BUTTON", "the control is a real button (keyboard, screen reader), not a hover");
+      assert.equal(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), "Updating as the town talks.");
+      await p.evalJs(READ_UP("t-mill")); await settle();
+      const y = Math.round(height * 0.45);
+      // the reader scrolls the page so the Mill Steps fill the screen, as they would to read it
+      await p.evalJs(`window.scrollTo(0, scrollY + ${CARD("t-mill")}.getBoundingClientRect().top - 10); true`); await settle();
+      const order = await p.evalJs(ORDER), lines = await p.evalJs(LINES), at = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
+      assert.equal(eye.room, "t-mill");
+      await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").getAttribute("aria-pressed")`), "true");
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").textContent`), "Resume");
+      // the town talks: the reader's own room, another room, and a room that did not exist
+      st.say("t-mill", "t-mill: while paused 1."); await p.poll(); await settle();
+      st.say("t-quay", "t-quay: while paused 2."); await p.poll(); await settle();
+      st.rooms["t-new"] = { id: "t-new", place: "the Orchard Gate", voices: [{ id: st.nextId(), handle: "kestrel-k", standing: "the-town/resident", said: "the Orchard Gate: a new room.", at_ms: Date.parse("2026-12-06T23:00:00.000Z") }] };
+      await p.poll();
+      await p.until(`/New talk in 3 conversations\./.test(document.querySelector("[data-updates-words]").textContent)`, "the waiting talk counted");
+      assert.deepEqual(await p.evalJs(ORDER), order, "paused: no room moved, none arrived");
+      assert.equal(await p.evalJs(LINES), lines, "paused: no new line was drawn anywhere");
+      const still = await p.evalJs(AT("t-mill"));
+      assert.equal(still.top, at.top, "paused: the room the reader is in has not moved on the screen");
+      assert.equal(still.scroll, at.scroll, "nor their place inside it");
+      assert.deepEqual(await p.evalJs(EYE(y)), eye, "paused: the same line under the reader's eye");
+      assert.equal(await p.evalJs(`document.querySelectorAll("[data-closed] .c-pager").length <= 1`), true, "the finished list's pager is drawn once, not once per poll");
+      // Resume, the way a keyboard user presses it (focus, then press): everything waiting comes in at once, in the office's order
+      await p.evalJs(`document.querySelector("[data-pause]").focus(); document.querySelector("[data-pause]").click(); true`);
+      await p.until(`${ORDER}.length === 4`, "the new room");
+      assert.deepEqual(await p.evalJs(ORDER), ["t-new", "t-quay", "t-mill", "t-inn"], "resumed: the office's order, newest voice first");
+      assert.equal(await p.evalJs(LINES), lines + 3, "resumed: the three waiting lines are drawn");
+      assert.equal(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), "Updating as the town talks.");
+      assert.equal(await p.evalJs(`document.activeElement === document.querySelector("[data-pause]")`), true, "the keyboard stays on the control");
+    } finally { await p.close(); }
+  });
+}
+
+test("MANTIS · PAUSE: speaking resumes (the reader sees their own words land), and Pause holds a pinned room still too", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
+    const lines = await p.evalJs(LINES);
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    st.say("t-mill", "t-mill: into the pinned room while paused."); await p.poll(); await settle();
+    assert.equal(await p.evalJs(LINES), lines, "paused means everything: the pinned room waits too");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /New talk in 1 conversation\./);
+    // the reader speaks (the page's own event for a say that landed): the page resumes
+    await p.evalJs(`document.dispatchEvent(new CustomEvent("pm:spoke")); true`);
+    await p.until(`[...document.querySelectorAll(".c-said")].some((x) => x.textContent === "t-mill: into the pinned room while paused.")`, "the waiting line, on speaking");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pause]").getAttribute("aria-pressed")`), "false", "resumed");
+    assert.equal(await p.evalJs(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`), true, "and still pinned");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · PAUSE in the markup: one control, above the pinned box and the lists, hidden until the page has read the town", () => {
+  const bar = MAIN.indexOf("data-updates"), held = MAIN.indexOf("data-held-section"), live = MAIN.indexOf('<section class="c-live"');
+  assert.ok(bar > -1 && bar < held && held < live, "the updates line governs everything below it");
+  assert.equal(MAIN.split("data-pause").length - 1, 1, "one Pause control");
+  assert.match(MAIN, /<p class="c-updates" data-updates hidden>/);
+  assert.match(MAIN, /<span data-updates-words role="status">/, "the waiting count is announced politely, never as an alert");
 });

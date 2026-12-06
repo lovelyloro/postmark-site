@@ -178,6 +178,14 @@ for (const h of declaredHouses()) {
          "Happening now", and the poll never moves it: the list below reorders by newest voice (the office's order), so without a pin the room a
          reader is following leaves its place every time anyone in it speaks, and they are left reading another room. Kept in this browser only.
          Hidden, it leaves no space; the one-conversation view (a #circle- link) hides it with the lists. -->
+    <!-- PAUSE (the Musical-Chairs Mantis; WCAG 2.2 SC 2.2.2 Pause, Stop, Hide, Level A): the lists below update on their own beside the speaking box,
+         so a reader can stop them. Paused, nothing on the page moves or grows (no reorder, no new lines, no room arriving or leaving) and this line
+         says how much talk is waiting; Resume brings it in at once. Speaking resumes, so the reader sees their own words land. -->
+    <p class="c-updates" data-updates hidden>
+      <span data-updates-words role="status">Updating as the town talks.</span>
+      <button type="button" class="c-pause" data-pause aria-pressed="false">Pause updates</button>
+    </p>
+
     <section class="c-held" data-held-section hidden>
       <div class="c-rule"><span>Pinned</span></div>
       <p class="c-fine c-held-note" data-held-note role="status" hidden></p>
@@ -1134,6 +1142,13 @@ for (const h of declaredHouses()) {
         var lists = !!heldBox && (box === liveBox || box === closedBox) && threads !== null;
         if (!lists) return paintBox(box, threads, emptyWords, followsNew);
         if (box === liveBox) lastLive = Array.isArray(threads) ? threads : [];
+        if (updatesBar && updatesBar.hidden) updatesBar.hidden = false;
+        if (paused) {
+          // nothing moves: the answer is kept (lastLive, closedList) for Resume. Only the pager goes, which redraw draws again after this paint.
+          if (box === closedBox) Array.prototype.slice.call(box.querySelectorAll(":scope > .c-pager")).forEach(function (n) { box.removeChild(n); });
+          syncUpdates();
+          return;
+        }
         paintBox(box, withoutHeld(threads), emptyWords, followsNew);
         paintHeld(box === closedBox);      // the finished list is painted last on an answer: then a pinned room in neither list has really left them
       }
@@ -1200,6 +1215,40 @@ for (const h of declaredHouses()) {
       var heldId = (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
       var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
       var lastLive = null;     // the last live list the office answered (null: none yet)
+      var paused = false;      // PAUSE: the reader has stopped the page's updates
+      var updatesBar = document.querySelector("[data-updates]");
+      var updatesWords = document.querySelector("[data-updates-words]");
+      var pauseBtn = document.querySelector("[data-pause]");
+      // how many conversations have talk the page is holding back: a live one not drawn, or drawn with fewer lines or an older last voice than served
+      function waitingCount() {
+        var drawn = {};
+        document.querySelectorAll("[data-live] .c-thread, [data-held] .c-thread").forEach(function (c) { drawn[c.getAttribute("data-thread")] = c.__t || null; });
+        var n = 0;
+        (lastLive || []).forEach(function (t) {
+          var d = drawn[threadKey(t)];
+          if (!d || d.latest !== t.latest || d.voice_count !== t.voice_count) n++;
+        });
+        return n;
+      }
+      function syncUpdates() {
+        if (!updatesBar) return;
+        var words = "Updating as the town talks.";
+        if (paused) {
+          var n = waitingCount();
+          words = n ? "Paused. New talk in " + n + (n === 1 ? " conversation." : " conversations.") : "Paused. Nothing new yet.";
+        }
+        if (updatesWords.textContent !== words) updatesWords.textContent = words;
+        pauseBtn.textContent = paused ? "Resume" : "Pause updates";
+        pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
+      }
+      function setPaused(on) {
+        paused = !!on;
+        if (!paused) { paintLive(); redraw(); }
+        syncUpdates();
+      }
+      if (pauseBtn) pauseBtn.addEventListener("click", function () { setPaused(!paused); });
+      // speaking resumes: a reader who has just spoken wants to see their words land
+      document.addEventListener("pm:spoke", function () { if (paused) setPaused(false); });
       function saveHeld(id) {
         heldId = id || null; heldGone = false;
         try { if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY); } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
@@ -1275,7 +1324,7 @@ for (const h of declaredHouses()) {
           // Unpin: the card goes back to its list and takes its place there on this paint
           saveHeld(null);
           moveCard(card, t && t.live ? liveBox : closedBox);
-          paintLive(); redraw(); paintHeld(false);
+          if (!paused) { paintLive(); redraw(); paintHeld(false); } else { heldSection.hidden = true; syncPinButtons(); }
         } else {
           // Pin: one at a time. A card already pinned goes home first; this one moves (the same node: its scroll, open circles and focus) into the box
           var was = heldBox.querySelector(".c-thread");
@@ -1284,7 +1333,7 @@ for (const h of declaredHouses()) {
           saveHeld(key);
           heldSection.hidden = false;      // first: a hidden box cannot hold the reader's place
           moveCard(card, heldBox);
-          paintLive(); redraw(); paintHeld(false);
+          if (!paused) { paintLive(); redraw(); paintHeld(false); } else syncPinButtons();      // paused: the pin is the reader's own move, nothing else changes
           try { card.scrollIntoView({ block: "start" }); } catch (e) { /* the page stands */ }
         }
         var b = card.querySelector("[data-pin]");
@@ -2194,7 +2243,14 @@ for (const h of declaredHouses()) {
     .convo .c-pin:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-pin[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-pin:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
-    .convo .c-held[hidden], .convo .c-held-note[hidden] { display: none; }
+    .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
+    .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 0 1rem; color: #b9ad93; font-size: 0.9rem; }
+    .convo .c-pause {
+      font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93; background: none; cursor: pointer;
+      border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em; min-height: 2rem;
+    }
+    .convo .c-pause:hover, .convo .c-pause[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-pause:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-held { margin-bottom: 1.5rem; }
     .convo .c-held-note { margin: 0 0 0.8em; }
     /* a pinned room that settles keeps the reading height it had, so the words under the reader do not jump when it finishes */
