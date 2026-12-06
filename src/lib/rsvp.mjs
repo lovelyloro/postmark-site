@@ -107,6 +107,8 @@ export function rsvpBody({ event, handle, url, budget }) {
 export const WITHDRAWN_TITLE = "you're off the guest list";
 export const WITHDRAWN_REBUILD_LINE = "This page's list of who is coming drops your name on the site's next build; the office's list already has.";
 export const LEAVE_LINE = "Plans changed? You can take your RSVP back. The host stops counting you, and you can RSVP again any time before it ends.";
+/** A cancelled event's line: it may still be left, but the office refuses a new RSVP to it (office #1311's receipt says the same; Facet's second read). */
+export const LEAVE_LINE_CANCELLED = "This event was cancelled. You can still take your RSVP back until it would have ended; it can't take a new one.";
 
 /** The exact body that takes `handle`'s RSVP back. */
 export function withdrawBody({ event, handle }) {
@@ -131,7 +133,23 @@ export function residentsOf(body) {
  * So this is wider than rsvpGate, which closes on a cancellation (Facet's first read on site #558: "a cancelled event never offers it").
  */
 export function leaveGate(event) {
-  return { open: !!event && OPEN_PHASES.includes(event?.phase) };
+  const open = !!event && OPEN_PHASES.includes(event?.phase);
+  return { open, line: !open ? "" : event.cancelled ? LEAVE_LINE_CANCELLED : LEAVE_LINE };
+}
+
+/**
+ * A write (an RSVP, or taking one back) settles only for the sign-in that sent it. `send()` is the office call; `isCurrent()` answers
+ * whether the page is still on that sign-in when the answer lands. If it isn't (signed out, or switched households, while the write was
+ * in flight), the answer is dropped: no receipt painted and no take-back buttons repainted from the old household's residents (Facet's
+ * second read on site #558: a success arriving after a sign-out redrew a button). Otherwise the receipt is painted and, on a recorded
+ * write, the buttons repainted. Answers the result, or null when it was dropped.
+ */
+export async function settleWrite({ send, isCurrent, paint, repaint }) {
+  const r = await send();
+  if (!isCurrent()) return null;
+  paint(r);
+  if (r?.kind === "recorded") repaint();
+  return r;
 }
 
 /**

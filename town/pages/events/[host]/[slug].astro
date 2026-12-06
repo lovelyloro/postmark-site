@@ -34,7 +34,7 @@ import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
-import { rsvpGate, leaveGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN, LEAVE_LINE } from "@/lib/rsvp.mjs";
+import { rsvpGate, leaveGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
 import { newestFirst } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
@@ -266,7 +266,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
       {leave.open && (
         <div class="cal-rsvp-leave" data-rsvp-leave hidden>
-          <p class="soft">{LEAVE_LINE}</p>
+          <p class="soft">{leave.line}</p>
           <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
         </div>
       )}
@@ -310,7 +310,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter } from "@/lib/rsvp.mjs";
+    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomHref, roomIdOf } from "@/lib/calendar.mjs";
     import { mountRoom } from "@/lib/circle-reader-mount.mjs";
@@ -414,7 +414,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         if (out) out.hidden = which !== "out";
         if (none) none.hidden = which !== "none";
         if (form) form.hidden = which !== "form";
-        if (which !== "form") leaver?.clear();
+        if (which !== "form") { leaver?.clear(); if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } }
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
 
@@ -457,6 +457,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       let loadTurn = 0;
       async function load() {
         const mine = ++loadTurn;
+        sending = false; // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write
         const tok = getTok();
         if (!tokenIsFresh(tok)) return show("out");
         let me = null;
@@ -505,11 +506,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const tok = getTok();
           if (!tokenIsFresh(tok)) return show("out");
           sending = true;
+          const at = loadTurn;
           paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
-          const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) });
-          sending = false;
-          paint(r);
-          if (r.kind === "recorded") leaver.paint(choice.handles);
+          await settleWrite({
+            send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) }),
+            isCurrent: () => at === loadTurn,
+            paint, repaint: () => leaver.paint(choice.handles),
+          });
+          if (at === loadTurn) sending = false;
         },
       }) : null;
 
@@ -534,11 +538,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           url: fd.get("url"), budget: fd.get("budget"),
         });
         sending = true;
+        const at = loadTurn;
         paint({ kind: "pending", title: "sending your RSVP…", body: "asking the office to record " + handle + " for this event." });
-        const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body });
-        sending = false;
-        paint(r);
-        if (r.kind === "recorded") leaver?.paint(choice.handles);
+        await settleWrite({
+          send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body }),
+          isCurrent: () => at === loadTurn,
+          paint, repaint: () => leaver?.paint(choice.handles),
+        });
+        if (at === loadTurn) sending = false;
       });
 
       document.addEventListener("pm:lens", load);

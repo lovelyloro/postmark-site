@@ -322,7 +322,7 @@ test("FACET 1 · of two paints, only the later one draws: an earlier sign-in's s
 test("FACET 1 · the page: every way out of the form (signed out, no resident) clears the buttons, and a late /me is dropped", () => {
   const island = PAGE.slice(PAGE.indexOf("THE RSVP ISLAND"));
   const show = island.slice(island.indexOf("const show = (which) =>"), island.indexOf("const line = (cls, text)"));
-  assert.match(show, /if \(which !== "form"\) leaver\?\.clear\(\);/, "show('out') and show('none') take the buttons too");
+  assert.match(show, /if \(which !== "form"\) \{ leaver\?\.clear\(\);/, "show('out') and show('none') take the buttons too");
   const load = island.slice(island.indexOf("async function load()"), island.indexOf("show(\"form\");\n        leaver?.paint"));
   assert.match(load, /const mine = \+\+loadTurn;/);
   assert.ok((load.match(/mine !== loadTurn/g) || []).length >= 2, "a /me answer after a later load is dropped, before and after it is read");
@@ -379,4 +379,61 @@ test("FACET 3 · the page hands the painter the site's one mention as a span, fr
   assert.match(island, /box\.dataset\.faces \? box : document\.querySelector\("\[data-ev-circles\]"\)/);
   assert.equal(/textContent = on\.length/.test(island), false, "the old bare-handle label is gone");
   assert.match(PAGE, /const leaveFaces = leave\.open && !carriesSpeakerFaces\(sections\) \? publicFaces\(/);
+});
+
+// ── FACET'S SECOND READ ON SITE #558 (2026-12-06, at dd438aa5) ──────────────────────────────────────────────────────────────────────────────
+// (1) A write's success that lands after a sign-out repainted the take-back buttons from the old household's residents. Facet's replay:
+// withdraw one of two residents, sign out, then the success arrives, and the other resident's button comes back. (2) The take-back line
+// promised "RSVP again" on a cancelled event, which the office refuses. Each arm fails at dd438aa5 (no settleWrite, no leave.line).
+
+test("FACET 2nd · Facet's replay: withdraw one of two, sign out, the success lands: no button comes back and no receipt is painted", async () => {
+  const leavePainter = need("leavePainter"), settleWrite = need("settleWrite");
+  const box = new El("div"), list = new El("div");
+  let onList = ["leo-hart", "pip"];
+  const painter = leavePainter({ doc: DOC, box, list, readList: async () => onList, onPress() {} });
+  let turn = 1;                                       // the page's sign-in turn (load()'s loadTurn)
+  const handles = ["leo-hart", "pip"];
+  await painter.paint(handles);
+  assert.equal(list.children.length, 2);
+  const office = later(); const painted = [];
+  const at = turn;
+  const pending = settleWrite({ send: () => office.p, isCurrent: () => at === turn, paint: (r) => painted.push(r), repaint: () => painter.paint(handles) });
+  turn++; painter.clear();                            // signed out while the office was answering
+  onList = ["pip"];                                   // leo-hart is off the list now
+  office.done({ kind: "recorded" });
+  assert.equal(await pending, null, "the old sign-in's answer is dropped");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([list.children.length, box.hidden, painted.length], [0, true, 0], "no button for pip, no receipt");
+});
+
+test("FACET 2nd · a write still on its own sign-in settles as before: the receipt, and the buttons repainted only when it was recorded", async () => {
+  const settleWrite = need("settleWrite");
+  const seen = [];
+  const run = (r) => settleWrite({ send: async () => r, isCurrent: () => true, paint: (x) => seen.push(["paint", x.kind]), repaint: () => seen.push(["repaint"]) });
+  assert.deepEqual(await run({ kind: "recorded" }), { kind: "recorded" });
+  await run({ kind: "bounce" });
+  assert.deepEqual(seen, [["paint", "recorded"], ["repaint"], ["paint", "bounce"]]);
+});
+
+test("FACET 2nd · the page: both writes (the RSVP form and a take-back button) settle through settleWrite against the sign-in that sent them", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE RSVP ISLAND"));
+  const calls = island.match(/await settleWrite\(\{[\s\S]*?\}\);/g) || [];
+  assert.equal(calls.length, 2, "the form's submit and the take-back press");
+  for (const c of calls) assert.match(c, /isCurrent: \(\) => at === loadTurn/);
+  assert.equal(/const r = await submitRsvp/.test(island), false, "no write paints its answer unguarded");
+  assert.ok((island.match(/const at = loadTurn;/g) || []).length === 2);
+  assert.match(island, /if \(which !== "form"\) \{ leaver\?\.clear\(\); if \(receipt\) \{ receipt\.hidden = true; receipt\.replaceChildren\(\); \} \}/, "a sign-out takes a pending receipt too");
+  assert.match(island, /const mine = \+\+loadTurn;\n\s+sending = false;/, "a new sign-in isn't locked out by the old one's write");
+});
+
+test("FACET 2nd · a cancelled event's take-back line promises no RSVP the office would refuse", () => {
+  const leaveGate = need("leaveGate");
+  const open = leaveGate({ phase: OPEN_PHASES[0] });
+  assert.match(open.line, /RSVP again any time before it ends/);
+  const gone = leaveGate({ phase: OPEN_PHASES[0], cancelled: true });
+  assert.equal(/RSVP again/.test(gone.line), false);
+  assert.match(gone.line, /cancelled/);
+  assert.match(gone.line, /can't take a new one/);
+  assert.equal(leaveGate({ phase: "ended", cancelled: true }).line, "");
+  assert.match(PAGE, /<p class="soft">\{leave\.line\}<\/p>/);
 });
