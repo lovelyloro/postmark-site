@@ -174,6 +174,16 @@ for (const h of declaredHouses()) {
          moves in under it, in the page's flow, and goes home when the link is left -->
     <div class="c-selected-box" data-selected hidden></div>
 
+    <!-- THE PINNED CONVERSATION (the Musical-Chairs Mantis): a reader may pin ONE conversation. It sits here, under the speaking box and above
+         "Happening now", and the poll never moves it: the list below reorders by newest voice (the office's order), so without a pin the room a
+         reader is following leaves its place every time anyone in it speaks, and they are left reading another room. Kept in this browser only.
+         Hidden, it leaves no space; the one-conversation view (a #circle- link) hides it with the lists. -->
+    <section class="c-held" data-held-section hidden>
+      <div class="c-rule"><span>Pinned</span></div>
+      <p class="c-fine c-held-note" data-held-note role="status" hidden></p>
+      <div data-held></div>
+    </section>
+
     <section class="c-live" aria-live="polite">
       <div class="c-rule"><span>Happening now</span></div>
       <div data-live><p class="c-loading">Listening…</p></div>
@@ -445,6 +455,7 @@ for (const h of declaredHouses()) {
         }
         head.appendChild(h2);
         if (t.live) head.appendChild(el("span", "c-chip live", "live"));
+        head.appendChild(pinButton(card));
         card.appendChild(head);
 
         var meta = el("p", "c-meta");
@@ -1117,7 +1128,17 @@ for (const h of declaredHouses()) {
       // nothing at all.
       function threadKey(t) { return String(t.id || (t.place || "") + ":" + (t.started || "")); }
 
+      // THE LISTS' ONE DOOR (the Musical-Chairs Mantis): every paint of "Happening now" and "Gone quiet" comes through here, so the pinned conversation is
+      // taken out of the list it rides in and drawn in its own box (THE PIN, below) after each one. `null` ("the office did not answer") passes untouched.
       function paint(box, threads, emptyWords, followsNew) {
+        var lists = !!heldBox && (box === liveBox || box === closedBox) && threads !== null;
+        if (!lists) return paintBox(box, threads, emptyWords, followsNew);
+        if (box === liveBox) lastLive = Array.isArray(threads) ? threads : [];
+        paintBox(box, withoutHeld(threads), emptyWords, followsNew);
+        paintHeld(box === closedBox);      // the finished list is painted last on an answer: then a pinned room in neither list has really left them
+      }
+
+      function paintBox(box, threads, emptyWords, followsNew) {
         // `null` is "the office did not answer", which is not "nobody is talking": the cards (and any reader a visitor is in) STAY, with the
         // office's silence said above them; only an empty ANSWER (`[]`) empties the box
         if (threads === null && box.querySelector(".c-thread")) {
@@ -1159,6 +1180,115 @@ for (const h of declaredHouses()) {
           if (at !== card) box.insertBefore(card, at);      // only a card out of place moves
         });
         restoreScroll(box, was, followsNew);
+      }
+
+      // ── THE PIN (the Musical-Chairs Mantis) ─────────────────────────────────────────────────────────────────────────────────────────────
+      // The office serves the live conversations newest voice first, and the page keeps that order, moving only the cards out of place. At a busy
+      // gathering that is every few seconds, and the card that moves is the reader's own: their room speaks, it is lifted out and put back at the top,
+      // the browser's scroll anchor goes with it, and the reader is left looking at whichever room slid into the gap (reproduced live, 2026-12-06:
+      // reading "aboard the Post Office", one voice there, then "Welcome Lounge, Pando Plains" under the eye and the room 1,724 px above). WCAG 2.2.2
+      // (Pause, Stop, Hide, Level A): content that updates on its own beside other content needs a way for the user to stop it. The pin is that way:
+      // ONE conversation, chosen by the reader, drawn in its own box above the lists, which the poll reconciles in place and never reorders. The card
+      // is the same node (its open circles, its scroll and its focus move with it); the lists below keep the office's order without it.
+      // AT SETTLEMENT a live room becomes a finished one (same id): the pin follows it and says so. If it leaves the newest page of finished
+      // conversations too, the pin keeps the last of it this page read, says it has moved into the town's record, and forgets it in this browser,
+      // so a reader never comes back to an empty pin. Kept in this browser only (localStorage); nothing is sent to the office.
+      var HELD_KEY = "pm.conversations.pinned";
+      var heldBox = document.querySelector("[data-held]");
+      var heldSection = document.querySelector("[data-held-section]");
+      var heldNote = document.querySelector("[data-held-note]");
+      var heldId = (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
+      var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
+      var lastLive = null;     // the last live list the office answered (null: none yet)
+      function saveHeld(id) {
+        heldId = id || null; heldGone = false;
+        try { if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY); } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
+      }
+      function withoutHeld(list) {
+        if (!heldId || !Array.isArray(list)) return list;
+        return list.filter(function (t) { return threadKey(t) !== heldId; });
+      }
+      function heldIn(list) {
+        if (!heldId || !Array.isArray(list)) return null;
+        for (var i = 0; i < list.length; i++) if (threadKey(list[i]) === heldId) return list[i];
+        return null;
+      }
+      function pinButton(card) {
+        var b = el("button", "c-pin", "Pin");
+        b.type = "button";
+        b.setAttribute("data-pin", "");
+        b.setAttribute("aria-pressed", "false");
+        b.title = "keep this conversation at the top while the town talks";
+        b.addEventListener("click", function () { pressPin(card); });
+        return b;
+      }
+      function syncPinButtons() {
+        document.querySelectorAll(".c-thread [data-pin]").forEach(function (b) {
+          var held = !!heldBox && heldBox.contains(b);
+          b.setAttribute("aria-pressed", held ? "true" : "false");
+          if (b.textContent !== (held ? "Unpin" : "Pin")) b.textContent = held ? "Unpin" : "Pin";
+          b.title = held ? "let this conversation go back to its place in the list" : "keep this conversation at the top while the town talks";
+        });
+      }
+      function paintLive() {
+        if (lastLive === null) return;
+        paint(liveBox, lastLive, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
+      }
+      // `answered`: the office has just answered, so a pinned room in neither list really has left them (not merely not read yet)
+      function paintHeld(answered) {
+        if (!heldBox) return;
+        var card = heldBox.querySelector(".c-thread");
+        var t = heldIn(lastLive) || heldIn(closedList);
+        if (!heldId) {
+          heldBox.textContent = ""; heldSection.hidden = true; heldNote.hidden = true; heldNote.textContent = ""; syncPinButtons(); return;
+        }
+        heldSection.hidden = false;
+        var words = "";
+        if (t) {
+          heldGone = false;
+          paintBox(heldBox, [t], "", !!t.live);
+          if (!t.live) words = "This conversation has settled and is now part of the town's record. You can read it to the end here; Unpin lets it go.";
+        } else if (card && (answered || heldGone) && trail.length === 0 && lastLive !== null) {
+          // gone from both lists: keep the last of it, say where it went, and forget the pin in this browser (the card stays until Unpin)
+          heldGone = true;
+          try { window.localStorage.removeItem(HELD_KEY); } catch (e) { /* nothing kept */ }
+          words = "This conversation has settled and moved into the town's record, past the newest finished conversations. What it said is still here until you Unpin it.";
+        } else if (!card) {
+          // pinned on an earlier visit and not in what this page has read yet: nothing to show until it is
+          heldSection.hidden = true;
+        }
+        if (heldNote.textContent !== words) heldNote.textContent = words;
+        heldNote.hidden = !words;
+        syncPinButtons();
+      }
+      // A card is MOVED between boxes, never rebuilt, so its open circles and focus come with it; but a browser resets the scroll of anything it moves,
+      // so the reader's place inside the room is carried across by hand (pressing Pin must not throw them back to the newest line)
+      function moveCard(card, box) {
+        var list = card.querySelector(".c-voices"), top = list ? list.scrollTop : 0;
+        box.appendChild(card);
+        if (list) list.scrollTop = top;
+      }
+      function pressPin(card) {
+        var key = card.getAttribute("data-thread");
+        var t = card.__t;
+        if (heldBox.contains(card)) {
+          // Unpin: the card goes back to its list and takes its place there on this paint
+          saveHeld(null);
+          moveCard(card, t && t.live ? liveBox : closedBox);
+          paintLive(); redraw(); paintHeld(false);
+        } else {
+          // Pin: one at a time. A card already pinned goes home first; this one moves (the same node: its scroll, open circles and focus) into the box
+          var was = heldBox.querySelector(".c-thread");
+          if (was) moveCard(was, was.__t && was.__t.live ? liveBox : closedBox);
+          heldBox.textContent = "";
+          saveHeld(key);
+          heldSection.hidden = false;      // first: a hidden box cannot hold the reader's place
+          moveCard(card, heldBox);
+          paintLive(); redraw(); paintHeld(false);
+          try { card.scrollIntoView({ block: "start" }); } catch (e) { /* the page stands */ }
+        }
+        var b = card.querySelector("[data-pin]");
+        if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* the page stands */ } }
       }
 
       // ── THE WORLD'S CIRCLE READER IN A CARD: only the long room's fallback (the module script below supplies window.__pmCircleReaders) ──
@@ -2056,6 +2186,19 @@ for (const h of declaredHouses()) {
       border-bottom: 1px dotted rgba(232, 196, 139, 0.35);
     }
     .convo .c-perma:hover { color: var(--pm-gold-bright); border-bottom-color: var(--pm-gold-bright); }
+    /* THE PIN (the Musical-Chairs Mantis): a quiet button at the end of the card's head, and the pinned conversation's own box */
+    .convo .c-pin {
+      margin-left: auto; font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93;
+      background: none; border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em; cursor: pointer; min-height: 2rem;
+    }
+    .convo .c-pin:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-pin[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-pin:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-held[hidden], .convo .c-held-note[hidden] { display: none; }
+    .convo .c-held { margin-bottom: 1.5rem; }
+    .convo .c-held-note { margin: 0 0 0.8em; }
+    /* a pinned room that settles keeps the reading height it had, so the words under the reader do not jump when it finishes */
+    .convo [data-held] .c-thread:not(.is-live) .c-voices { max-height: min(62vh, 34rem); }
     .convo .c-chip {
       font: 0.62rem/1 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase;
       padding: 0.28em 0.6em; border-radius: 999px;
