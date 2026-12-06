@@ -96,6 +96,8 @@ export const SOURCES = Object.freeze([
   "src/lib/hearth/listbox.mjs",
   // POS-1066 B: "Back this design" in the strip (stage.mjs imports it), with /votes/'s stake form and ballot read, and the Hearth ballot's topic
   "src/lib/hearth/backing.mjs", "src/lib/ballot-stake.mjs", "src/lib/ballot-box.mjs", "src/lib/hearth/ballot-links.mjs",
+  // CORE-164: the main rail's page lists (PostmarkLayout.astro imports rail-pages.mjs, which reads the Town's board pieces, and its script mounts rail-pages-ui.mjs)
+  "src/lib/rail-pages.mjs", "src/lib/rail-pages-ui.mjs", "src/lib/town-views.mjs",
   "src/layouts/BaseLayout.astro", "src/layouts/PostmarkLayout.astro",
   "src/lib/appearance.mjs", "src/lib/auth.mjs", "src/lib/civic-art.mjs", "src/lib/correspondents.mjs", "src/lib/docs.mjs", "src/lib/door-line.mjs",
   "src/lib/freshness.mjs", "src/lib/halloween-frame.mjs", "src/lib/halloween-motifs.mjs", "src/lib/halloween-navy.mjs",
@@ -109,7 +111,22 @@ export const SOURCES = Object.freeze([
   "src/lib/sentinel-alert.mjs", "src/lib/tutorial-registry.mjs", "src/lib/tutorial.mjs", "src/lib/world-cockpit.mjs",
   "src/lib/world-feed.mjs", "src/styles/global.css", "src/styles/postmark.css",
   "tools/lib/ids.mjs",
+  // CORE-188: the resident page's own pieces, drawn once for this page and the join's blank instance of it, with their one stylesheet and field table
+  "src/components/resident/ResidentFace.astro", "src/components/resident/ResidentField.astro", "src/components/resident/ProfileEditorFields.astro",
+  "src/components/resident/AddressCardFace.astro", "src/styles/resident-page.css", "src/lib/resident-fields.mjs",
+  // CORE-188 (2026-11-26): a draft's pieces are typed into where they stand, one DraftSlot each (the resident page draws no draft)
+  "src/components/resident/DraftSlot.astro",
+  // UI-59: the Hearth's doorstep parts (stage.mjs and paint.mjs import their model and painter); the site's one resident mention and the build's roll
+  // that names the people near a resident are CORE-178's entries, listed once (below)
+  "src/lib/hearth/doorstep.mjs", "src/lib/hearth/paint-doorstep.mjs", "src/lib/calendar.mjs",
+  // UI-59 FIX 2: the event and notice page sets Hearth.astro bakes, so a doorstep link leads only to a page the build made
+  "src/lib/bulletin-notice.mjs", "src/lib/bulletin-cards.mjs",
   "town/components/Household.astro", "town/pages/households/[slug].astro", "town/pages/residents/[handle].astro",
+  // CORE-178: the site's one resident mention (HearthSlot, Household.astro and the painters draw it), its build lookup and its link rule
+  "src/components/ResidentMention.astro", "src/components/ResidentMentionModel.astro", "src/lib/resident-mention.mjs",
+  "src/lib/resident-mention-roll.mjs", "src/lib/resident-mentions.mjs", "src/lib/resident-link.mjs", "src/styles/resident-mention.css",
+  // CORE-178, the ruling of 17:38Z: the layout's bridge for inline scripts (and the identity rule it borrows), and the Hearth stage's actual-surface ink
+  "src/lib/resident-mention-bridge.mjs", "src/lib/resident-identity.mjs", "src/lib/resident-mention-surface.mjs",
 ]);
 
 // ── the checks, by name ─────────────────────────────────────────────────────
@@ -199,10 +216,15 @@ const DATA = {
   "households.json": { schema_version: 1, households: { "brass-hollow": { human: SENTINEL, since: "2026-08-01", residents: HOUSE.residents } } },
   "residents.json": MEMBERS,
   "media.json": {},
+  // CORE-178 and UI-59: the mention's build lookup and the Hearth's mention roll (resident-mentions.mjs) read the rename record; an invented, empty one
+  "renames.json": {},
   // POS-984: the Hearth draws the household page from a registered design and the bulletin; one invented default entry, an empty bulletin
   "hearths.json": [{ id: "default", title: "Invented default", author: "pos394", line: "An invented entry for the POS-394 render proof.", html: "<hearth-house></hearth-house><hearth-residents></hearth-residents>", css: "" }],
   "hearth-setup.json": { source: "HEARTH-SETUP.md", bytes: 0, sha256: null, text: null },   // POS-1021: the setup prompt box draws nothing without the town's doc
   "bulletin.json": [],
+  // UI-59 FIX 2: the calendar and the lasting event list, for the Hearth's event page set; invented, empty, in the office's shapes
+  "calendar.json": { as_of: null, now: [], coming: [], ended: [], total: 0 },
+  "events.json": { as_of: null, past: { events: [], next: null, note: null, read: "absent" }, evidence: {} },
   "renditions.json": [],
   "letters.json": [],
   // Household.astro lists a resident's projects (POS-855); an invented, empty record

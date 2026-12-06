@@ -143,6 +143,56 @@
   background: linear-gradient(180deg, var(--pm-gold-bright), var(--pm-gold));
   font-weight: 700;
 }
+/* A SEAT'S PAGES (CORE-164; Darko, 2026-11-23 08:37 EST: "hover over any of the main rail headers to see their pages as a vertical list").
+   A seat that has pages stands in `.pm-rail-seat`: its link, a button for the keyboard (the script reveals it) and the list. The rail shows
+   no caret (Darko, 2026-11-24 08:24 EST: "remove carets from rail, they look bad"): the button has no glyph, takes no room in the rail, and
+   is out of sight until keyboard focus lands on it, when it shows the word "pages" beside the seat; a pointer passes through it (it is the
+   keyboard's, and it lies over the next seat). On a touch screen the seat's first tap
+   opens the list (rail-pages-ui.mjs). The list
+   hangs from the seat's bottom edge with no gap, so the pointer can travel into it without the list closing; it shows while a mouse is on
+   the seat or the list (never a finger: a tap's sticky hover would hold it open on a phone), or while the button or keyboard focus holds it.
+   Shut, it is display:none, so its links are out of the tab order. It never moves the rail: it floats over the page beneath, and the script
+   shifts it sideways (--pm-rail-shift) only as far as keeps it inside the window. The rail's own link styles are for the seats: the list's links
+   take their own, quieter shape, and the page the reader is on is marked in the list, not filled like the lit seat. */
+.pm .pm-rail-seat { position: relative; display: inline-flex; align-items: center; }
+.pm .pm-rail-more {
+  position: absolute; left: 100%; top: 50%; z-index: 71;
+  width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  font-family: var(--pm-mono); font-size: 0.66rem; letter-spacing: 0.08em; line-height: 1;
+  color: var(--pm-gold-bright); background: var(--pm-harbor); border: 0; border-radius: 999px;
+  /* the keyboard's alone: shown, it lies over the next seat's name, and a mouse resting there must stay on that seat, not on this button
+     (else Tabbing past The Town while the mouse rests on The World swaps The World's list for The Town's, and Tab skips The World's pages) */
+  pointer-events: none;
+}
+.pm .pm-rail-more[hidden] { display: none; }
+.pm .pm-rail-more:focus {
+  width: auto; height: auto; margin: 0; padding: 0.35em 0.6em; overflow: visible; clip-path: none; transform: translateY(-50%);
+  outline: 2px solid var(--pm-gold); outline-offset: 1px;
+}
+.pm .pm-rail-pages {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 70;
+  width: max-content; min-width: 11rem; max-width: calc(100vw - 16px); box-sizing: border-box;   /* as wide as its longest page, wrapping only past the window */
+  margin: 0; padding: 0.4em; list-style: none; text-align: left;
+  background: var(--pm-harbor); border: 1px solid rgba(232, 196, 139, 0.32); border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  transform: translateX(var(--pm-rail-shift, 0px));
+}
+/* shown: with the script, data-open alone (rail-pages-ui.mjs writes it with the button's aria-expanded, from the button, keyboard focus in
+   the list, or a real mouse on the seat); without it (no data-rail-js), pointing where the device can hover, and kept while focus is in it */
+.pm .pm-rail-seat[data-open] > .pm-rail-pages { display: block; }
+@media (hover: hover) and (pointer: fine) {
+  .pm .pm-townnav-links:not([data-rail-js]) .pm-rail-seat:hover > .pm-rail-pages,
+  .pm .pm-townnav-links:not([data-rail-js]) .pm-rail-pages:focus-within { display: block; }
+}
+.pm .pm-townnav-links .pm-rail-pages a {
+  display: flex; align-items: baseline; gap: 0.5em;
+  padding: 0.5em 0.7em; border-radius: 6px; white-space: normal;
+  color: rgba(246, 220, 174, 0.88); background: none; font-weight: 400;
+}
+.pm .pm-townnav-links .pm-rail-pages a:hover, .pm .pm-townnav-links .pm-rail-pages a:focus-visible { color: var(--pm-gold-bright); background: rgba(232, 196, 139, 0.1); }
+.pm .pm-townnav-links .pm-rail-pages a:focus-visible { outline: 2px solid var(--pm-gold); outline-offset: -2px; }
+.pm .pm-townnav-links .pm-rail-pages a[aria-current="page"] { color: var(--pm-gold-bright); background: rgba(232, 196, 139, 0.14); font-weight: 700; }
+
 /* the rail's END: Join, then the reader's own corner (PostmarkLayout.astro) */
 .pm .pm-townhead-end { display: inline-flex; align-items: center; gap: 0.6em; margin-left: auto; flex: none; }
 @media (max-width: 860px) {
@@ -207,8 +257,10 @@
 .pm .pm-paper strong, .pm .pm-paper b { color: var(--pm-wax); }
 .pm .pm-paper p, .pm .pm-paper li { color: var(--pm-ink); }
 .pm .pm-paper .soft { color: var(--pm-ink-soft); }
-.pm .pm-paper a { color: var(--pm-accent); }
-.pm .pm-paper a:hover { color: var(--pm-wax); }
+/* a resident mention keeps its own ink on the paper (resident-mention.css, --rm-ink-p; CORE-178, Darko a): these out-ranked .rm.rm.
+   :where() keeps each rule's weight exactly what it was, so every other link on the paper resolves as before */
+.pm .pm-paper a:where(:not(.rm)) { color: var(--pm-accent); }
+.pm .pm-paper a:where(:not(.rm)):hover { color: var(--pm-wax); }
 
 /* ── scroll-to-top — site chrome (lives in the layout); the resident pages'
    ✧ egg keeps right/bottom 18/16, this stacks directly above it ── */
@@ -337,8 +389,9 @@
   color: var(--pm-ink-soft);
 }
 .pm .pm-letter .pm-letterhead .route { color: var(--pm-ink); }
-.pm .pm-letter .pm-letterhead .route a { color: var(--pm-accent); text-decoration: none; font-weight: 700; }
-.pm .pm-letter .pm-letterhead .route a:hover { color: var(--pm-wax); text-decoration: underline; }
+/* a resident on the route is the site's one mention (CORE-178, resident-mention.css): these two are for any other link there */
+.pm .pm-letter .pm-letterhead .route a:not(.rm) { color: var(--pm-accent); text-decoration: none; font-weight: 700; }
+.pm .pm-letter .pm-letterhead .route a:not(.rm):hover { color: var(--pm-wax); text-decoration: underline; }
 .pm .pm-letter .pm-letterhead .when { margin-left: auto; }
 .pm .pm-letter .pm-letterbody { padding: 1.1em 1.5em 1.3em; font-size: 0.97rem; line-height: 1.65; }
 .pm .pm-letter .pm-letterbody > :first-child { margin-top: 0; }

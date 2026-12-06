@@ -13,6 +13,8 @@ import {
 } from "./fold.mjs";
 import { hungLine } from "./hung-line.mjs";
 import { editLinkShown } from "../profile-edit.mjs";
+import { inkOn, mentionModel, mentionNode } from "../resident-mention.mjs";
+import { resolveHandle } from "../resident-identity.mjs";
 
 const TOWN_REPO = "https://github.com/postmark-town/postmark/blob/main/";
 const FEED_MAX = 14;       // fresh lines shown before "N more"
@@ -28,27 +30,21 @@ const el = (tag, cls, text) => {
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const clip = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s);
 
-/** A resident's name as every line wears it: their face, their colour. */
+/** A resident's name as every line wears it: the site's one mention (CORE-178), their face and their colour, to their seat. `hd-who` stays
+ *  on it as the page's hook (the Hearth's designs style it inside the stage). */
 function who(faces, handle, seatHref) {
-  const f = faces[handle];
-  const a = el("a", "hd-who");
-  a.href = seatHref(handle);
-  if (f?.accent) a.style.setProperty("--hd-c", f.accent);
-  else a.classList.add("is-neutral");
-  const dot = el("span", "hd-who-face");
-  dot.setAttribute("aria-hidden", "true");
-  if (f?.avatar) { const img = el("img"); img.src = f.avatar; img.alt = ""; img.loading = "lazy"; dot.appendChild(img); }
-  else dot.textContent = f?.monogram ?? "·";
-  a.appendChild(dot);
-  a.appendChild(document.createTextNode(f?.name ?? handle));
-  return a;
+  return mentionNode(document, mentionModel({ handle, face: faces[handle] ?? null, href: seatHref(handle) }), { cls: "hd-who" });
 }
 
-// someone outside the house, by handle, to their own page
-function other(handle) {
-  const a = el("a", "hd-other", handle);
-  a.href = "/residents/" + encodeURIComponent(handle) + "/";
-  return a;
+// someone outside the house, by handle, to their own page: the site's one mention (CORE-178), the honest neutral one, since this page holds no face
+// for a resident of another house (their initial, no invented colour; no new read). A house's human stays plain text (mentionModel's rule).
+// An old handle is its resident's current one (the page's build renames, `aliases`: resident-identity.mjs § resolveHandle, no second rename rule).
+function other(handle, aliases = null) {
+  const cur = resolveHandle(handle, aliases);
+  const href = "/residents/" + encodeURIComponent(cur) + "/";
+  const m = mentionModel({ handle: cur, face: null, href });
+  if (m.kind === "resident") return mentionNode(document, m, { cls: "hd-other" });
+  return el("span", "hd-other", handle);
 }
 
 function feedLine(it, ctx) {
@@ -56,16 +52,17 @@ function feedLine(it, ctx) {
   li.dataset.kind = it.kind;
   li.dataset.who = it.who;
   const f = ctx.faces[it.who];
-  if (f?.accent) li.style.setProperty("--hd-c", f.accent);
+  // the line's accent is the resident's colour at readable darkness (CORE-178, Darko a), re-inked on a design's own glass by the Hearth stage
+  if (f?.accent && inkOn(f.accent, "night")) { li.style.setProperty("--hd-c", inkOn(f.accent, "night")); li.setAttribute("data-rm-accent", f.accent); }
   li.appendChild(el("span", "hd-t", whenOf(it.at, ctx.now)));
   const glyph = { letter: "✉", said: "❝", mark: it.verdict === "refused" ? "✕" : "◆", stamps: "✦" }[it.kind];
   li.appendChild(el("span", "hd-g g-" + (it.kind === "mark" ? it.verdict : it.kind), glyph));
   const line = el("span", "hd-l");
   const me = who(ctx.faces, it.who, ctx.seatHref);
   if (it.kind === "letter" && it.dir === "out") {
-    line.append(me, " wrote to ", other(it.other ?? "someone"));
+    line.append(me, " wrote to ", other(it.other ?? "someone", ctx.aliases));
   } else if (it.kind === "letter") {
-    line.append(other(it.other ?? "someone"), " wrote to ", me);
+    line.append(other(it.other ?? "someone", ctx.aliases), " wrote to ", me);
   } else if (it.kind === "said") {
     line.append(me, " said" + (it.place ? ", in " + it.place : ""));
   } else if (it.kind === "mark") {
@@ -97,7 +94,8 @@ export function paintHouse(root, reads, ctx) {
   paintClocks(root, clocksOf(handles, reads.doorsteps), now, ctx.reading ?? NOT_READING);
   paintFeed(root, items, ctx);
   const needs = needsOf(handles, reads.doorsteps);
-  if (owner) paintNeeds(root, needs, ctx);
+  // a Hearth with the office's own doorstep facts for this scope (ctx.you, UI-59) says Needs you from those instead (hearth/paint.mjs § paintNeedsYou)
+  if (owner && !ctx.you) paintNeeds(root, needs, ctx);
   paintNextBoat(root, owner ? needs.pending : [], ctx);
   paintCards(root, items, reads, ctx);
   paintEditLinks(root, ctx);
@@ -221,6 +219,23 @@ function paintNeeds(root, needs, ctx) {
   const ul = root.querySelector("[data-hd-needs]");
   if (!ul) return;
   ul.textContent = "";
+  needsDetail(ul, needs, ctx);
+  // the box stays up when it is empty, so the house sees it was checked; while residents are still being read it says so, never that nothing needs the house
+  if (!ul.children.length) {
+    const li = el("li");
+    if (ctx.reading?.residents.length) li.appendChild(el("p", "hd-empty", "Still reading the house’s record…"));
+    else li.appendChild(el("p", "hd-calm", "Nothing needs you right now."));
+    ul.appendChild(li);
+  }
+  root.querySelector("[data-hd-needs-box]")?.removeAttribute("hidden");
+}
+
+/**
+ * Needs you's rows from the aggregate's own fresh, entitled segments (needsOf): whose marks wait on a stance, each letter that never arrived (its
+ * resident, date, the office's reason and, when it has one, its "read it" link) and the marks at risk. `totals: false` is the Hearth's, under the
+ * office's own count (UI-59, hearth/paint.mjs § paintNeedsYou): the same detail, without a second total of its own (no stance count, no "uncertain").
+ */
+export function needsDetail(ul, needs, ctx, { totals = true } = {}) {
   const item = (k) => {
     const li = el("li");
     li.appendChild(el("span", "k", k));
@@ -228,7 +243,7 @@ function paintNeeds(root, needs, ctx) {
   };
   const stancePartial = needs.stances.complete === false || needs.stances.uncertain === true;
   if (needs.stances.total > 0) {
-    const li = item("awaiting the house’s word · " + (stancePartial ? "at least " : "") + needs.stances.total);
+    const li = item("awaiting the house’s word" + (totals ? " · " + (stancePartial ? "at least " : "") + needs.stances.total : ""));
     const p = el("p", null, "Marks set down over ground your house holds, waiting for a stance: ");
     needs.stances.by.forEach((x, i) => {
       if (i) p.append(", ");
@@ -242,7 +257,7 @@ function paintNeeds(root, needs, ctx) {
     li.appendChild(p);
     ul.appendChild(li);
   }
-  if (stancePartial) {
+  if (stancePartial && totals) {
     const li = item("stance count");
     li.appendChild(el("p", "hd-empty", ctx.reading?.residents.length ? "Still reading the house’s record…" : needs.stances.total > 0 ? "The exact stance count is uncertain." : "The stance count is unavailable or uncertain."));
     ul.appendChild(li);
@@ -261,14 +276,6 @@ function paintNeeds(root, needs, ctx) {
     risk.appendChild(el("p", null, `${plural(needs.atRisk, "mark")} of the house’s ${needs.atRisk === 1 ? "is" : "are"} at risk: published without stamps behind ${needs.atRisk === 1 ? "it" : "them"}.`));
     ul.appendChild(risk);
   }
-  // the box stays up when it is empty, so the house sees it was checked; while residents are still being read it says so, never that nothing needs the house
-  if (!ul.children.length) {
-    const li = el("li");
-    if (ctx.reading?.residents.length) li.appendChild(el("p", "hd-empty", "Still reading the house’s record…"));
-    else li.appendChild(el("p", "hd-calm", "Nothing needs you right now."));
-    ul.appendChild(li);
-  }
-  root.querySelector("[data-hd-needs-box]")?.removeAttribute("hidden");
 }
 
 // Letters written and not yet sailed ask nothing of the house: they ride the
@@ -390,11 +397,15 @@ function paintComing(root, events, ctx) {
     h3.appendChild(link);
     body.appendChild(h3);
     const time = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    body.appendChild(el("p", null, [
+    const lead = [
       e.doorsOpen != null ? "doors at " + time(e.doorsOpen) : e.starts != null ? time(e.starts) : null,
       e.place,
-      "hosted by " + (ctx.faces[e.host]?.name ?? e.host),
-    ].filter(Boolean).join(" · ")));
+    ].filter(Boolean);
+    const facts = el("p", null, (lead.length ? lead.join(" · ") + " · " : "") + "hosted by ");
+    // a host of this house is named as every line names a resident (CORE-178); a host from outside it is the neutral mention, since this page
+    // holds no face for them (other(), the same)
+    facts.appendChild(ctx.faces[e.host] ? who(ctx.faces, e.host, ctx.seatHref) : other(e.host, ctx.aliases));
+    body.appendChild(facts);
     row.appendChild(body);
     const going = el("div", "hd-going");
     e.going.forEach((h) => going.appendChild(who(ctx.faces, h, ctx.seatHref)));

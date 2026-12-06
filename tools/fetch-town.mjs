@@ -42,6 +42,9 @@ const PUBLIC_API = (process.env.POSTMARK_PUBLIC_API || DEFAULT_API).replace(/\/+
 // that moved (fetch-town-data.mjs § THE LETTERS SINCE LAST PASS). Unset, every
 // run reads the whole corpus, as it always has.
 const LETTER_CACHE = process.env.POSTMARK_LETTER_CACHE || null;
+// Where the event archive is kept between builds (CORE-174): a file OUTSIDE the tree, because the box's refresh force-checks-out and cleans the tree before this runs, so the
+// tracked events.json is the empty committed file on every pass (tools/lib/events-archive-state.mjs). Unset, the committed snapshot is all there is, as it always was.
+const EVENTS_ARCHIVE = process.env.POSTMARK_EVENTS_ARCHIVE || null;
 // Where the past calendar is kept between builds (CORE-180, tools/lib/past-events-cache.mjs): the site's own last PUBLISHED events.json. Every pass writes it to
 // public/atelier/postmark/data, so it survives a clean Actions checkout and the box refresh's reset and clean, which the tracked src/data/postmark/events.json does not.
 // It is one static GET, not the office's keyless API; with it a build reads the newest list page(s) of the lasting list only until it meets an event it already holds (every
@@ -154,7 +157,7 @@ try {
   if (TOWN && !existsSync(join(TOWN, "MEEPS"))) {
     console.warn(`WARN: supplied --town has no MEEPS directory; meeps.json will use the committed snapshot: ${TOWN}`);
   }
-  const result = await buildOfficeData({ apiBase: API, dataDir: DATA_DIR, townRoot: TOWN, letterCachePath: LETTER_CACHE, eventsSeedUrl: EVENTS_SEED_URL, lettersSeedUrl: LETTERS_SEED_URL });
+  const result = await buildOfficeData({ apiBase: API, dataDir: DATA_DIR, townRoot: TOWN, letterCachePath: LETTER_CACHE, eventsArchivePath: EVENTS_ARCHIVE, eventsSeedUrl: EVENTS_SEED_URL, lettersSeedUrl: LETTERS_SEED_URL });
   for (const [name, value] of Object.entries(result.files)) writeDataFile(name, value);
   // ── WHETHER THE INVITATION ROLL IS LIVE (POS-576) ─────────────────────────
   // A build input, not a public file: the join carries an invite only for a

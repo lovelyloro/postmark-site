@@ -5,7 +5,12 @@ import { readFileSync, readdirSync, existsSync, writeFileSync, renameSync, mkdir
 import { join, dirname } from "node:path";
 import { buildThreads, normalizeProfile, parseFrontmatter, readResidentProfiles } from "./town.mjs";
 import { publicRegistry } from "./public-registry.mjs";
-import { EVENT_WITHDRAWN_STATUSES, joinHeld, mergeEvidence, mergePast, overlapsHeld, readEventsSeed } from "./past-events-cache.mjs";
+// THE TWO HELD STATES (train/2026-w49 takes main). CORE-174's durable archive (event-archive.mjs: events AND evidence kept, nothing dropped for absence from a capped batch) and
+// CORE-180's published-file seed (past-events-cache.mjs: a request-saver for the lasting list's ROWS, with the definitive-withdrawal rule). The evidence merge is the archive's
+// (mergeEvidence below); the seed module's own evidence merge is not used here, so its name is not imported.
+import { joinSnapshots, mergeArchive, mergeEvidence, pickEvidenceWork, stampHeld, wantsEvidence } from "../../src/lib/event-archive.mjs";
+import { readEventsArchive, writeEventsArchive } from "./events-archive-state.mjs";
+import { EVENT_WITHDRAWN_STATUSES, mergePast, overlapsHeld, readEventsSeed } from "./past-events-cache.mjs";
 import { readLettersSeed } from "./letters-seed.mjs";
 
 export const RESIDENT_CARD_LANES = 6;
@@ -829,8 +834,10 @@ export async function buildOfficeData({
   // Where the last pass's letters are kept (fetchLettersSince); null reads the
   // whole corpus every time, as every run without a home for it always has.
   letterCachePath = null,
-  // Where the last PUBLISHED events.json is read from, `<town base>/data/events.json` (tools/lib/past-events-cache.mjs): the held state the past calendar is built
-  // incrementally over (CORE-180). Null reads the whole lasting list and every one-event read, as every run without a seed always has.
+  // Where the event archive is kept between builds, outside the tree the refresh resets (events-archive-state.mjs); null keeps only the committed snapshot, as always.
+  eventsArchivePath = null,
+  // Where the last PUBLISHED events.json is read from, `<town base>/data/events.json` (tools/lib/past-events-cache.mjs): the held ROWS the past calendar is read incrementally
+  // over (CORE-180), beside the archive above, not instead of it. Null reads the whole lasting list, as every run without a seed always has.
   eventsSeedUrl = null,
   // Where the last PUBLISHED letters.json is read from, `<town base>/data/letters.json` (tools/lib/letters-seed.mjs): the held state the letter corpus is read incrementally
   // over when there is no letter cache (CORE-180). Null (or a letter cache) reads as before.
@@ -1138,11 +1145,12 @@ export async function buildOfficeData({
   // is not live (400/404/405/422: it does not know `past`) says "unavailable" in the file and a gap here, and the committed snapshot's events
   // stand. Any other failure of the LIST (a 5xx, a timeout, a body that is not the list) fails the build, exactly as the calendar's own read does; one event's own read that fails is "unavailable" for that event.
   // THE SEED (CORE-180): the last published events.json, one static GET that is not the office's keyless API. Absent (a first build) or unreadable (said here), the whole
-  // list and every one-event read are made, exactly as before; a seed never stands in for a failed read, and a failed list read still fails the build below.
+  // list is read, exactly as before; a seed never stands in for a read, and a failed list read still fails the build below. It is the lasting list's held ROWS only: the durable
+  // archive (CORE-174, below) is the held state of events AND evidence, and a seed's evidence is never read as an answer.
   const seedRead = await readEventsSeed({ url: eventsSeedUrl, fetchImpl });
   if (seedRead.state === "unreadable") endpointGaps.push(`events.json: the last published file (${eventsSeedUrl}) could not be read (${seedRead.reason}), so the whole lasting list and every one-event read are made this build`);
   if (seedRead.state === "none") endpointGaps.push(`events.json: no published file at ${eventsSeedUrl} yet (a first build), so the whole lasting list and every one-event read are made this build`);
-  const eventsRead = await fetchEvents({ apiBase, fetchImpl, retries, gate, calendar, snapshot: readSnapshot("events.json", EMPTY_EVENTS), seed: seedRead.state === "ok" ? seedRead.events : null });
+  const eventsRead = await fetchEventsArchived({ apiBase, fetchImpl, retries, gate, calendar, trackedSnapshot: readSnapshot("events.json", EMPTY_EVENTS), eventsArchivePath, seed: seedRead.state === "ok" ? seedRead.events : null });
   endpointGaps.push(...eventsRead.gaps);
 
   // THE SPARK REGISTER (CORE-121): the public standing-mark register's Sparks; any failure is "unavailable" in the file and a gap, never an empty catalogue.
@@ -1286,8 +1294,11 @@ export async function fetchCalendar({ apiBase, fetchImpl = fetch, retries = 3, g
 // events.json = { as_of, past: { events, next, note, read: "office"|"unavailable"|"absent" }, evidence: { <id>: { read: "ok"|"unavailable", event? } } }
 export const EMPTY_EVENTS = Object.freeze({ as_of: null, past: { events: [], next: null, note: null, read: "absent" }, evidence: {} });
 export const EVENTS_GAP = "events.json: the office's lasting list of past events is not served yet (GET /town/apex?read=calendar&args={past:true} was refused), so /events/ lists only what the calendar still carries and says so";
-export const PAST_PAGES_MAX = 25;      // 40 a page: up to 1,000 past events a build
-export const EVIDENCE_MAX = 400;       // one-event reads per build, newest ends first
+// THE BUILD'S WORK BUDGETS, NOT THE ARCHIVE (CORE-174). These say how much one build ASKS the office; they are not how many event pages the site keeps. An event the
+// site has built a page for keeps it (and its forward) after a capped batch stops reaching it, and the one-event evidence already held stands until a read answers
+// (src/lib/event-archive.mjs: mergeArchive, pickEvidenceWork, mergeEvidence).
+export const PAST_PAGES_MAX = 25;      // 40 a page: up to 1,000 past events asked for a build
+export const EVIDENCE_MAX = 400;       // one-event reads asked per build: pages never read first, then the oldest-read (rotation)
 const REFUSED = new Set([400, 404, 405, 422]);
 
 // INCREMENTAL (CORE-180). With `known` (a Map of the events the build already holds, from tools/lib/past-events-cache.mjs) the list is followed newest-first only until a page
@@ -1325,15 +1336,15 @@ export async function fetchPastEvents({ apiBase, fetchImpl = fetch, retries = 3,
 }
 
 /**
- * The one-event read for each event that has had its doors open and is not cancelled; a failure is `unavailable`, never an empty answer. `refused` (CORE-180), when given, is a Set
- * that receives the id of every event whose read the office DEFINITIVELY refused (404, 410: it no longer serves that event), told apart from a 429, a 5xx, a timeout or
- * a spent budget, which are failures and not withdrawals. The returned map is the same either way.
+ * The one-event read for each event that has had its doors open and is not cancelled, at most `max` this run; a failure is `unavailable`, never an empty answer.
+ * `previous` is the evidence the committed file holds: it only orders the work (never-read pages first, then oldest-read), it is not read as an answer.
+ * `refused` (CORE-180), when given, is a Set that receives the id of every event whose read the office DEFINITIVELY refused (404, 410: it no longer serves that event), told apart
+ * from a 429, a 5xx, a timeout or a spent budget, which are failures and not withdrawals.
+ * The result is THIS RUN'S reads for the events asked, the same either way; src/lib/event-archive.mjs mergeEvidence lays them over what is held.
  */
-export async function fetchEventEvidence({ apiBase, fetchImpl = fetch, retries = 3, gate = null, events = [], max = EVIDENCE_MAX, refused = null } = {}) {
-  const wanted = events
-    .filter((e) => e && typeof e.id === "string" && /^[^/]+\/[^/]+$/.test(e.id) && e.phase !== "announced" && !e.cancelled)
-    .sort((a, b) => String(b.ends).localeCompare(String(a.ends)))
-    .slice(0, max);
+export async function fetchEventEvidence({ apiBase, fetchImpl = fetch, retries = 3, gate = null, events = [], max = EVIDENCE_MAX, previous = {}, refused = null } = {}) {
+  const byId = new Map(events.filter(wantsEvidence).map((e) => [e.id, e]));
+  const wanted = pickEvidenceWork({ events: [...byId.values()], previous, max }).map((id) => byId.get(id));
   const evidence = {};
   const BATCH = 4;
   for (let i = 0; i < wanted.length; i += BATCH) {
@@ -1352,60 +1363,107 @@ export async function fetchEventEvidence({ apiBase, fetchImpl = fetch, retries =
 }
 
 /**
- * Both reads, as events.json. `snapshot` is the committed file: its events stand while the lasting list is not served.
+ * Both reads, as events.json (train/2026-w49 takes main: CORE-174's archive and CORE-180's seed, in one data path).
  *
- * `seed` (CORE-180) is the last PUBLISHED events.json (tools/lib/past-events-cache.mjs readEventsSeed), the build's held state across clean checkouts and the box's resets.
- * With it the LIST is incremental: it is followed only until a page whose oldest event it already holds, the held events behind that page are kept, and the held list's cursor
- * stands. The one-event reads are NOT cached: every wanted event is asked every pass, as before, so changeable evidence is as fresh as it ever was; a held read is only the
- * fallback for a read that failed transiently, and an event the build holds, the list did not serve this pass and the office definitively refused (404/410) leaves the cache
- * with its evidence, while the office answers other reads. Without a seed (null) this is the full read it always was. A failure of the list still throws (the release lane then
- * refuses to publish).
+ * TWO HELD STATES, TWO DISCIPLINES.
+ *   `snapshot` (CORE-174) is the DURABLE state: the archive file joined over the committed file (fetchEventsArchived), events AND evidence. An event it holds keeps its page whether or
+ *     not the capped batch reaches it; the evidence it holds stands until a read answers, a failed or unasked read never replaces it (and keeps its own `read_at`), and an answer
+ *     that knows less does not erase it. While the list is not served its events stand.
+ *   `seed` (CORE-180) is the last PUBLISHED events.json (past-events-cache.mjs readEventsSeed): the lasting list's held ROWS only, a request-saver for a clean checkout. With it the
+ *     list is followed only until a page whose oldest event is already held (so the page that 429'd in run 45484503414 is not asked), and the held rows behind that page follow it.
+ *     A seed's EVIDENCE is never read: a read that fails with no archive entry is `unavailable`, as on main (review F1).
+ * WITHDRAWAL (Wright, 2026-11-25): an event the build holds (archive or seed), the list and calendar did not serve this pass, whose one-event read the office DEFINITIVELY refused
+ * (404/410) while it answers other reads, leaves, row and evidence. A transient failure never does. A failure of the list still throws (the release lane then refuses to publish).
+ * With neither held state this is the full read it always was.
  */
 export async function fetchEvents({ apiBase, fetchImpl = fetch, retries = 3, gate = null, calendar = EMPTY_CALENDAR, snapshot = EMPTY_EVENTS, seed = null, maxPages = PAST_PAGES_MAX, evidenceMax = EVIDENCE_MAX } = {}) {
-  const held = seed ? joinHeld(seed, snapshot) : null;
-  const known = held ? new Map(held.past.events.map((e) => [e.id, e])) : null;
+  const archived = Array.isArray(snapshot?.past?.events) ? snapshot.past.events : [];
+  const seedRows = seed && Array.isArray(seed?.past?.events) ? mergeArchive({ batch: seed.past.events }) : [];
+  const heldRows = mergeArchive({ batch: archived, retained: seedRows });
+  const known = seed ? new Map(heldRows.map((e) => [e.id, e])) : null;
   const past = await fetchPastEvents({ apiBase, fetchImpl, retries, gate, maxPages, known });
   const unavailable = past.read === "unavailable";
-  const kept = unavailable ? (held ? held.past.events : Array.isArray(snapshot?.past?.events) ? snapshot.past.events : []) : [];
-  const pastEvents = unavailable ? kept : held ? mergePast({ fresh: past.events, held: held.past.events, complete: past.complete }) : past.events;
+  // THE ARCHIVE IS NOT THE BATCH (CORE-174): an event the archive holds keeps its page whether or not this batch reaches it (the batch's own view of an event is the newer word).
+  const batch = unavailable ? [] : past.events;
+  let pastEvents = mergeArchive({ batch, retained: archived });
+  // THE SEED'S ROWS (CORE-180): those behind the page the build stopped at (older than the oldest row read), all of them while the list is not served; a list read to its end stands alone for them
+  if (seed) {
+    const fresh = new Set(batch.map((e) => e?.id));
+    const behind = unavailable ? seedRows : mergePast({ fresh: batch, held: seedRows, complete: past.complete }).filter((e) => !fresh.has(e?.id));
+    const before = pastEvents.length;
+    pastEvents = mergeArchive({ batch: pastEvents, retained: behind });
+    // rows from two held states interleave by end instant: the list's own order is newest end first
+    if (pastEvents.length > before) pastEvents = pastEvents.map((e, i) => [e, i]).sort(([a, i], [b, j]) => String(b?.ends ?? "").localeCompare(String(a?.ends ?? "")) || i - j).map(([e]) => e);
+  }
   const calendarEvents = GROUP_KEYS.flatMap((k) => (Array.isArray(calendar?.[k]) ? calendar[k] : []));
   const seen = new Set();
   const all = [...calendarEvents, ...pastEvents].filter((e) => e && !seen.has(e.id) && seen.add(e.id));
+  // the evidence held stands until a read answers; this run asks at most `evidenceMax` (pages never read first, then the oldest-read) and lays the answers over it
+  const previous = snapshot?.evidence && typeof snapshot.evidence === "object" ? snapshot.evidence : {};
   const asOf = past.asOf ?? calendar?.as_of ?? null;
-  const next = unavailable ? null : past.stopped ? (held.past.next ?? null) : past.next;
-  if (!held) {
-    const evidence = await fetchEventEvidence({ apiBase, fetchImpl, retries, gate, events: all, max: evidenceMax });
-    const failed = Object.values(evidence).filter((v) => v.read !== "ok").length;
-    return {
-      events: { as_of: asOf, past: { events: pastEvents, next, note: past.note, read: past.read }, evidence },
-      gaps: [
-        ...(unavailable ? [EVENTS_GAP] : []),
-        ...(failed ? [`events.json: ${failed} of ${Object.keys(evidence).length} one-event reads were not served, so those events' pages say their evidence couldn't be read`] : []),
-      ],
-    };
-  }
   const refused = new Set();
-  const asked = await fetchEventEvidence({ apiBase, fetchImpl, retries, gate, events: all, max: evidenceMax, refused });
-  // WITHDRAWAL: held, not served by the list or the calendar this pass, definitively refused, and the office is answering other reads (a door that refuses everything is not a
-  // withdrawal of everything). A transient failure is never here.
+  const fresh = await fetchEventEvidence({ apiBase, fetchImpl, retries, gate, events: all, max: evidenceMax, previous, refused });
+  // WITHDRAWAL (above): held, not served this pass, definitively refused, and the office is answering other reads (a door that refuses everything withdraws nothing)
   const served = new Set([...calendarEvents, ...(unavailable ? [] : past.events)].map((e) => e?.id));
-  const answering = Object.values(asked).some((v) => v.read === "ok");
-  const heldOnly = [...refused].filter((id) => !served.has(id) && known.has(id));
+  const answering = Object.values(fresh).some((v) => v.read === "ok");
+  const heldIds = new Set(heldRows.map((e) => e.id));
+  const heldOnly = [...refused].filter((id) => !served.has(id) && heldIds.has(id));
   const withdrawn = new Set(!unavailable && answering ? heldOnly : []);
-  const published = pastEvents.filter((e) => !withdrawn.has(e?.id));
-  const merged = mergeEvidence({ events: all.filter((e) => !withdrawn.has(e?.id)), fresh: asked });
+  const rows = pastEvents.filter((e) => !withdrawn.has(e?.id));
+  const merged = mergeEvidence({ previous, fresh, asOf });
+  // withdrawal removes the event from BOTH views, so the saved archive does not bring it back next pass
+  for (const id of withdrawn) { delete merged.evidence[id]; delete merged.published[id]; }
+  const asked = Object.keys(fresh).length;
+  const notServed = merged.failed, degraded = merged.degraded;
+  const next = unavailable ? null : past.stopped ? (seed?.past?.next ?? null) : past.next;
+  const past_ = { events: rows, next, note: past.note, read: past.read };
   return {
-    events: { as_of: asOf, past: { events: published, next, note: past.note, read: past.read }, evidence: merged.evidence },
+    // what THIS pass publishes (events.json): fresh reads, `unavailable` where this pass's read did not answer well; never a stored read passed off as current (CORE-174 F1)
+    events: { as_of: asOf, past: past_, evidence: merged.published },
+    // what the archive STORES between passes (written to the archive file by fetchEventsArchived): the same rows, the durable evidence with each read's own `read_at`
+    archive: { as_of: asOf, past: past_, evidence: merged.evidence },
     gaps: [
-      `events.json built from the last published file (${held.past.events.length} past events held): the list was read in ${past.pages} page(s)${past.stopped ? ", stopping at the first page whose oldest event it already held" : ""}; ${Object.keys(asked).length} one-event read(s), every wanted event as ever`,
+      ...(seed ? [`events.json built from the last published file (${seedRows.length} past events held): the list was read in ${past.pages} page(s)${past.stopped ? ", stopping at the first page whose oldest event it already held" : ""}; ${asked} one-event read(s), every wanted event as ever`] : []),
       ...(unavailable ? [EVENTS_GAP] : []),
       ...(withdrawn.size ? [`events.json: ${withdrawn.size} held past event(s) the office no longer serves (the list did not return them and their one-event read was refused as not found or gone) left the cache with their evidence: ${[...withdrawn].slice(0, 12).join(", ")}${withdrawn.size > 12 ? ", …" : ""}`] : []),
       ...(heldOnly.length && !withdrawn.size ? [`events.json: ${heldOnly.length} held past event(s) had their one-event read refused as not found or gone, but no read was answered this build or the list was not served, so none was taken down`] : []),
-      ...(merged.failed ? [`events.json: ${merged.failed} of ${Object.keys(asked).length} one-event reads were not served, so those events' pages say their evidence couldn't be read`] : []),
+      ...(notServed ? [`events.json: ${notServed} of ${asked} one-event reads were not served, so those events' pages say their evidence couldn't be read this pass`] : []),
+      ...(degraded ? [`events.json: ${degraded} of ${asked} one-event reads answered with less than the archive's stored read holds, so those events' pages say their evidence couldn't be read this pass`] : []),
+      ...(merged.kept ? [`events.json: the archive still stores the earlier read of ${merged.kept} of them, with its own read time, for the next good read; it is not published as current`] : []),
     ],
   };
 }
 const GROUP_KEYS = ["now", "coming", "ended"];
+
+/**
+ * THE PRODUCTION CALLER OF fetchEvents (CORE-174 FIX). The held state lives where the caller names it (`eventsArchivePath`, from POSTMARK_EVENTS_ARCHIVE in tools/fetch-town.mjs;
+ * events-archive-state.mjs says why it cannot be the tracked events.json): the prior archive is READ from it, joined over the committed snapshot, handed to fetchEvents as the held
+ * state, and the merged result is WRITTEN BACK atomically after the run. Unset, this is exactly fetchEvents over the committed snapshot, as before. A genuinely ABSENT archive is a
+ * first run. An archive that exists but cannot be read, and a failed save, THROW: into the existing short-fetch path (fetch-town.mjs's catch + shortFetchPlan), so on the release
+ * channel the pass exits non-zero and the publisher keeps the last good release, rather than publishing a batch-only events.json or pages the next reset could forget. The
+ * unreadable file is left untouched. Held reads keep the time of the snapshot they came from (stampHeld); an unknown time stays unknown.
+ */
+export async function fetchEventsArchived({ eventsArchivePath = null, trackedSnapshot = EMPTY_EVENTS, ...rest } = {}) {
+  const archive = readEventsArchive(eventsArchivePath);
+  // A FAILURE OF THE ARCHIVE IS A FAILED PASS, NOT A WARNING (CORE-174 FIX, the delta review): these throw into the existing short-fetch path (tools/fetch-town.mjs's catch and
+  // shortFetchPlan), which on the release channel exits non-zero so the publisher keeps the last good release. A genuinely ABSENT archive ("none") is a first run and is not an error.
+  if (archive.state === "unreadable") {
+    throw new Error(`events archive ${eventsArchivePath} exists but could not be read (${archive.reason}): refusing to publish a batch-only events.json over history it could not read; fix or replace the file (it was left untouched)`);
+  }
+  // held reads keep the time of the snapshot they came from; a snapshot with no time stamps nothing (never this pass's time). Only when the archive is in use.
+  // Only a BARE seed (or the committed snapshot) is inferred from: a versioned archive is already-held state, its `as_of` is the time of the pass that saved it, not of a read it
+  // holds without a stamp, so re-stamping it would turn an unknown time into a later document's.
+  const held = (events) => (eventsArchivePath ? stampHeld(events) : events);
+  const snapshot = archive.state === "ok" ? joinSnapshots(archive.versioned ? archive.events : held(archive.events), held(trackedSnapshot)) : held(trackedSnapshot);
+  const result = await fetchEvents({ ...rest, snapshot });
+  if (archive.state !== "unset") {
+    const wrote = writeEventsArchive(eventsArchivePath, result.archive ?? result.events);
+    if (!wrote.ok) {
+      throw new Error(`events archive ${eventsArchivePath} could not be written (${wrote.reason}): refusing to publish event pages the next reset could forget`);
+    }
+  }
+  return result;
+}
 
 // ── THE SPARK REGISTER (CORE-121) ───────────────────────────────────────────
 // The Sparks catalogue (/sparks/) is the office's existing ANONYMOUS public register: `GET /world2/marks?all=true&full=true` -> `{ what, count, marks: [...] }`,
@@ -1502,7 +1560,7 @@ export async function fetchQuestPosts({ apiBase, fetchImpl = fetch, retries = 3,
 // AN EMPTY ANSWER IS WRITTEN, unlike the quests'. Quests are put up by the
 // town at the ship, so zero quest posts means not seeded yet. Idea posts are
 // written by residents, so zero is simply a town where nobody has posted one.
-export const EMPTY_IDEA_POSTS = Object.freeze({ as_of: null, class: "idea", finished: ["shipped", "declined", "duplicate"], total: 0, posts: [] });
+export const EMPTY_IDEA_POSTS = Object.freeze({ as_of: null, class: "idea", finished: ["launched", "declined", "duplicate"], total: 0, posts: [] });
 export const IDEA_POSTS_GAP = "idea-posts.json preserved from committed snapshot: the office answered 404 at GET /posts?class=idea, so its posts door is not live yet";
 export const IDEA_POSTS_NOT_YET_GAP = "idea-posts.json preserved from committed snapshot: the office answered 422 at GET /posts?class=idea, so ideas are not posts on that office yet";
 

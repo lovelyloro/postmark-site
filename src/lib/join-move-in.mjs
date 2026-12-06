@@ -239,6 +239,28 @@ export function fieldsFor(cardPayload, indexEntry) {
   return null;
 }
 
+/**
+ * A NEW HOUSE'S FORM WITH NO SIGN-IN (CORE-188; Darko, 2026-11-26: a new house starts without signing in). The household door answers no card
+ * without a key, but the office's public front door, `GET /join`, serves the declaration's schema as `join.schema`: the office's one
+ * DECLARE_SCHEMA, "one schema object and a test asserts both surfaces serve it" (office src/declare.mjs), the same object declare's card is made
+ * from. The card is that schema's properties with `required: true` on each name in its `required` list (office world-apex.mjs § actionFields,
+ * with the human hints kept, as a card read keeps them). So the fields come from the office's own words, never a copy kept in the site.
+ * @param {object|null} arrival  the answer to GET /join
+ * @returns {{fields: object, source: "arrival"} | null}
+ */
+export function fieldsOfArrival(arrival) {
+  const schema = arrival && typeof arrival === "object" && arrival.join && typeof arrival.join === "object" ? arrival.join.schema : null;
+  const props = schema && typeof schema === "object" ? schema.properties : null;
+  if (!props || typeof props !== "object" || Array.isArray(props) || !Object.keys(props).length) return null;
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  const fields = {};
+  for (const [name, spec] of Object.entries(props)) {
+    if (!spec || typeof spec !== "object") continue;
+    fields[name] = { ...spec, ...(required.has(name) ? { required: true } : {}) };
+  }
+  return { fields, source: "arrival" };
+}
+
 /** The door's own sentence about an act — never the page's. */
 export function actSentence(cardPayload, indexEntry) {
   const card = cardPayload && typeof cardPayload === "object" ? cardPayload.card : null;
@@ -467,6 +489,25 @@ export async function submitAct({ callTool, act, form, fields = null }) {
 const PROSE_KEYS = new Set(["note", "tell_your_human", "registry", "reading_law"]);
 const isScalar = (v) => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
 
+// THE ACT RECEIPT'S WRAPPER (UI-7). The office answers every household act as `{ did, dispatched_to, card?, result: { … } }` (office src/household-apex.mjs, the
+// `done` + `result` return of the act dispatcher, sent unchanged by src/mcp.mjs): the act's own reply rides in `result`, one level down. The reply's messages and
+// links are the join's own words to a joiner, and sorted only at the top level they sat in the collapsed whole answer (CORE-150's finding on /join/move-in/).
+// So ONE level is read, and only for what a reader is meant to see:
+//   MESSAGES  a string under a known prose key (the flat list above, plus `runtime_not_recorded`, the office's notice when an offered runtime was not kept at a
+//             pull-request join or a boarding) or any `*_note` key, shown as the office wrote it;
+//   LINKS     a string that is an http(s) URL (`pr_url`).
+// Nothing else comes out: an object or array (`card`, `verified_github`, `household`, `logged`) never becomes a fact or prose, a number or flag is not promoted, and
+// `credential` / `credential_note` are NOT read here: the once-shown credential keeps its one dedicated path (the top level above), and a wrapped one is left in the
+// whole answer exactly as before. The page names no act and no value; the sentence is the office's.
+const RECEIPT_MESSAGE_KEYS = new Set([...PROSE_KEYS, "runtime_not_recorded"]);
+const NOT_READ_FROM_RECEIPT = new Set(["credential", "credential_note"]);
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The wrapped act receipt's own reply, or null when the payload is not that wrapper (a `did` word and an object `result`). */
+function receiptResult(payload) {
+  return typeof payload.did === "string" && payload.did && isPlainObject(payload.result) ? payload.result : null;
+}
+
 /**
  * The door's reply, sorted into the pieces a page shows — by SHAPE, not by act.
  * Nothing here knows what `add-resident` returns; it knows that prose is prose,
@@ -507,6 +548,16 @@ export function replyShape(entry) {
     if (typeof v === "string" && (PROSE_KEYS.has(k) || k.endsWith("_note"))) { out.prose.push(v); continue; }
     if (isScalar(v)) { out.facts.push([k, String(v)]); continue; }
     // objects and arrays stay in `whole`, which the page offers unopened
+  }
+
+  // the wrapped act receipt (UI-7): its reply's messages and links, one level down, by the narrow rule above; the raw answer stays whole beside them
+  const reply = receiptResult(payload);
+  if (reply) {
+    for (const [k, v] of Object.entries(reply)) {
+      if (NOT_READ_FROM_RECEIPT.has(k) || typeof v !== "string" || !v.trim()) continue;
+      if (/^https?:\/\//.test(v)) { out.links.push({ label: k, href: v }); continue; }
+      if (RECEIPT_MESSAGE_KEYS.has(k) || k.endsWith("_note")) out.prose.push(v);
+    }
   }
   return out;
 }

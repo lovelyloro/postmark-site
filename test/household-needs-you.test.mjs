@@ -32,7 +32,8 @@ function node(tag, attrs = {}) {
     _text: "",
     appendChild(child) { el.children.push(child); return child; },
     append(...xs) { for (const x of xs) el.children.push(typeof x === "string" ? text(x) : x); },
-    setAttribute(k, v) { el.attrs[k] = String(v); if (k === "hidden") el.hidden = true; },
+    // as a DOM does: `class` and `href` are reflected to their properties (the mention, CORE-178, sets them as attributes)
+    setAttribute(k, v) { el.attrs[k] = String(v); if (k === "hidden") el.hidden = true; if (k === "class") el.className = String(v); if (k === "href") el.href = String(v); },
     removeAttribute(k) { delete el.attrs[k]; if (k === "hidden") el.hidden = false; },
     remove() {},
     get textContent() { return el._text + el.children.map((c) => c.textContent).join(""); },
@@ -221,4 +222,63 @@ test("the notice inside Needs you reads on the card's paper, in both consumers (
   // scoped to the card: the page-wide empty lines keep their own inks (the dark page's notes are unchanged)
   assert.match(hearth, /^\.hearth-stage \.hd-empty \{ list-style: none; font-style: italic; color: var\(--hx-ink\); opacity: 0\.8;/m);
   assert.match(dash, /\.hd :global\(\.hd-empty\) \{ list-style: none; font-style: italic; color: rgba\(205, 194, 171, 0\.7\);/);
+});
+
+
+// ── the Hearth's Needs you, under the office's totals (UI-59 FIX 2) ─────────
+//
+// Facet's ruling: where the doorstep's facts are this scope's, Needs you says the office's ONE total (the same words as the doorstep's You and the
+// mail summary) and keeps, beneath it, the detail the house acts on, from the same read's fresh, entitled segments: whose marks wait on a stance,
+// each letter that never arrived (its resident, date, reason and its "read it" link) and the marks at risk. No second total of its own.
+
+test("UI-59: the Hearth's Needs you keeps the bounce, stance and risk detail beneath the office's one total, with no second total", async () => {
+  const { paintNeedsYou } = await import("../src/lib/hearth/paint.mjs");
+  const { root, box, ul } = page();
+  const doorsteps = {
+    "jumper-kino": { stances: { stances_awaiting: 2 }, awaiting: { unplaced_bounces: [] } },
+    wright: { stances: { stances_awaiting: 0 }, awaiting: { unplaced_bounces: [{ date: "2026-11-30", path: "mail/2026-11-30/wright-to-nobody.md", reason: "fixture: no such address", age_days: 1 }] }, stakes: { at_risk: 1 } },
+  };
+  const you = { needs: { count: 4, lines: [{ what: "2 marks laid on your house's ground wait on your word" }, { what: "1 mark of yours would be swept at the next settlement." }] }, members: ["jumper-kino", "wright"] };
+  paintNeedsYou(root, { doorsteps }, { ...ctx, owner: true, handles: ["jumper-kino", "wright"], you });
+  const said = shown(ul);
+  assert.equal(box.hidden, false);
+  assert.match(said, /^4 things wait on a word from the house2 marks laid on your house's ground wait on your word1 mark of yours would be swept/, "the office's total and its lines first, whole");
+  assert.match(said, /Wright’s letter of 2026-11-30 is still unplaced, 1 days on. The office’s words: fixture: no such address./, "the bounce's resident, date and reason");
+  const walk = (n, out = []) => { if (n.tag === "a") out.push(n); n.children.forEach((c) => walk(c, out)); return out; };
+  const readIt = walk(ul).find((a) => a.textContent === "read it →");
+  assert.equal(readIt?.href, "https://github.com/postmark-town/postmark/blob/main/mail/2026-11-30/wright-to-nobody.md", "the bounce's own 'read it' link, kept");
+  assert.match(said, /Marks set down over ground your house holds, waiting for a stance: Jumper Kino 2./, "whose marks wait on a stance");
+  assert.match(said, /1 mark of the house’s is at risk/, "the risk detail");
+  assert.doesNotMatch(said, /at least|· 2|stance count|uncertain/, "no second total under the office's");
+  // a bounce with no path keeps its words and gets no link (the existing condition)
+  doorsteps.wright.awaiting.unplaced_bounces[0].path = "";
+  paintNeedsYou(root, { doorsteps }, { ...ctx, owner: true, handles: ["jumper-kino", "wright"], you });
+  assert.equal(walk(ul).some((a) => a.textContent === "read it →"), false);
+  // anyone else: emptied and hidden
+  paintNeedsYou(root, { doorsteps }, { ...ctx, owner: false, handles: ["jumper-kino", "wright"], you: null });
+  assert.deepEqual([ul.textContent, box.hidden], ["", true]);
+});
+
+// FIX 3: the detail covers the residents the total covers. The house read carries every ASHORE member's public stance count (the office's house bundle),
+// while needs-you counts the HELD ashore residents only: a partial sign-in's detail must not attribute an unheld resident's marks, letters or the house-wide
+// risk beneath a held-scope total. (Public counts, so not a private-data leak: a wrong total's detail.)
+test("UI-59 FIX 3: a partial sign-in's Needs-you detail folds only the held residents its total covers", async () => {
+  const { paintNeedsYou } = await import("../src/lib/hearth/paint.mjs");
+  const { root, box, ul } = page();
+  const doorsteps = {
+    "jumper-kino": { stances: { stances_awaiting: 0 }, awaiting: { unplaced_bounces: [] }, stakes: { scope: ["jumper-kino", "wright"], at_risk: 2 } },
+    wright: { stances: { stances_awaiting: 6 }, awaiting: { unplaced_bounces: [{ date: "2026-11-29", path: "mail/2026-11-29/wright.md", reason: "invented", age_days: 2 }] } },
+  };
+  const held = { needs: { count: 0, lines: [] }, members: ["jumper-kino"] };
+  paintNeedsYou(root, { doorsteps }, { ...ctx, owner: true, handles: ["jumper-kino", "wright"], you: held });
+  const said = shown(ul);
+  assert.equal(box.hidden, false);
+  assert.match(said, /^Nothing needs you right now./, "the held-scope total");
+  assert.doesNotMatch(said, /Wright|6|never arrived|read it|at risk|settlement/, "nothing of the unheld resident's, and no house-wide risk, beneath it");
+  // the same segments for a sign-in that holds both: the detail, and the risk whose scope it covers
+  paintNeedsYou(root, { doorsteps }, { ...ctx, owner: true, handles: ["jumper-kino", "wright"], you: { needs: { count: 9, lines: [] }, members: ["jumper-kino", "wright"] } });
+  const both = shown(ul);
+  assert.match(both, /Wright 6./);
+  assert.match(both, /Wright’s letter of 2026-11-29 is still unplaced/);
+  assert.match(both, /2 marks of the house’s are at risk/);
 });

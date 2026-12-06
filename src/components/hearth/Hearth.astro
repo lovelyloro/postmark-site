@@ -38,6 +38,8 @@ import HearthPicker from "./HearthPicker.astro";
 import HearthSetup from "./HearthSetup.astro";
 import HouseRail from "@/components/HouseRail.astro";
 import "./hearth-host.css";
+// the site's one look of a named resident (CORE-178): the doorstep's parts (UI-55) paint their residents live with resident-mention.mjs § mentionNode
+import "@/styles/resident-mention.css";
 import media from "@/data/postmark/media.json";
 import bulletinAll from "@/data/postmark/bulletin.json";
 import { residentFace } from "@/lib/household-dashboard/faces.mjs";
@@ -49,7 +51,18 @@ import { SLOT_NAMES } from "@/lib/hearth/slots.mjs";
 import { isScripted } from "@/lib/hearth/listbox.mjs";
 import { HOLO_LINE, HOLO_NAME_LINE } from "@/lib/funding.mjs";
 import { ACCENTS, tint } from "@/lib/civic-art.mjs";
+// THE BUILD'S PUBLIC ROLL, for the people the doorstep names near a resident (UI-59): every resident the build made a page for, with the face the site
+// draws them in and that page, and the build's renames. A handle not here is drawn as plain words (hearth/doorstep.mjs § nearPerson). ~10 KB.
+import residentsAll from "@/data/postmark/residents.json";
+import { mentionOf, mentionAliases } from "@/lib/resident-mentions.mjs";
+// THE BUILD'S OWN EVENT AND NOTICE PAGES (UI-59), exactly the sets their routes generate (events/[host]/[slug].astro: allEventViews + eventParams;
+// bulletin/[slug].astro: noticePages), so the doorstep links a live event or headline only to a page this build made, and says a newer one in words
+import calendarAll from "@/data/postmark/calendar.json";
+import eventsAll from "@/data/postmark/events.json";
+import { allEventViews, eventParams } from "@/lib/calendar.mjs";
+import { noticePages } from "@/lib/bulletin-notice.mjs";
 import { iconPaths, GRID as ICON_GRID, FILL_OPACITY } from "@/lib/pixel-icons.mjs";
+// (CORE-178's `mentionAliases`, the build's renames for the stage's outside names, is the same import the doorstep's roll takes above)
 
 interface Props {
   house: any;
@@ -67,6 +80,12 @@ const slug = house.path ?? house.slug ?? "";
 // is here once the office carries it, and the server draws it: no flash of the default. The browser read (stage.mjs) corrects a stale one.
 const entry = whichDesign(entries, { saved: house.hearth ?? null });
 const faces = members.map((r) => residentFace(r, media, homePictureOf(r.handle)));
+const people = Object.fromEntries((residentsAll as any[]).map((r) => mentionOf(r?.handle)).filter((m: any) => m?.kind === "resident" && m.href)
+  .map((m: any) => [m.handle, [m.title, m.accent, m.avatar, m.href]]));
+const pages = {
+  events: allEventViews(calendarAll, eventsAll).filter((e: any) => eventParams(e.id)).map((e: any) => e.id),
+  notices: noticePages(bulletinAll as any[]).map((p: any) => p.slug),
+};
 const facesByHandle = Object.fromEntries(faces.map((f) => [f.handle, {
   name: f.name, accent: f.accent, avatar: f.avatar, monogram: f.monogram, windowHung: f.windowHung,
 }]));
@@ -96,7 +115,7 @@ const backingTint = `--hb-vote:${ACCENTS.votes.A};--hb-vote-edge:${vote.edgeOpen
 const stampIcon = iconPaths("stamp");
 ---
 <section class="hearth" data-hearth data-hearth-slug={slug} data-hearth-baked={house.hearth ?? ""} data-hearth-key={house.slug ?? ""} aria-label={`${plate}, the Hearth`}>
-  <script type="application/json" data-hearth-faces set:html={json({ handles: faces.map((f) => f.handle), faces: facesByHandle })} />
+  <script type="application/json" data-hearth-faces set:html={json({ handles: faces.map((f) => f.handle), faces: facesByHandle, people, aliases: mentionAliases, pages })} />
   <script type="application/json" data-hearth-entries set:html={json(forClient)} />
 
   <header class="hearth-bar" data-hearth-bar>

@@ -10,7 +10,8 @@
 // and the civic quarter's postcard. And the town's social links are stickers
 // slapped on the cork, read from src/lib/door-line.mjs's SOCIALS. Under the
 // pieces, two pinned items (Darko, POS-566): Dom Pidgey's chapbook and the
-// Halloween notice (bulletin-board.mjs, BOARD_PINS).
+// Halloween notice (bulletin-board.mjs, BOARD_PINS). And, while its event is
+// on, the year's-end album book (year-end-album.mjs).
 //
 // THE BOARD SLIDES, NOTHING POPS (Keemin, 2026-09-27): "I'm also generally
 // not a fan of the whole pop-up window. could we try containing everything in
@@ -39,6 +40,7 @@
 // as #board, one card per posting, the panels over the cork) are in this
 // file's git history.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
 import CalendarPanel from "@/components/CalendarPanel.astro";
 import bulletin from "@/data/postmark/bulletin.json";
 import calendar from "@/data/postmark/calendar.json";
@@ -51,7 +53,8 @@ import NoticeBody from "@/components/NoticeBody.astro";
 import { BOARD_PIECES, BOARD_PINS, HALLOWEEN_PIN_KEYS, boardPins, FRAMED, NOSCRIPT_NOTICES, dailyFront, pinLink, pinnedMonth, postitLook, tendedText } from "@/lib/bulletin-board.mjs";
 import { WEEKDAYS, utcText } from "@/lib/calendar.mjs";
 import { LANES } from "@/lib/civic.mjs";
-import { MEEPS, displayName } from "@/lib/meeps-quarter.mjs";
+import { MEEPS, displayName, profileOf } from "@/lib/meeps-quarter.mjs";
+import media from "@/data/postmark/media.json";
 import { SPRITES, paint, paintArt, SPRITE_W, SPRITE_H } from "@/lib/civic-art.mjs";
 import { iconSvg } from "@/lib/pixel-icons.mjs";
 import { SOCIALS } from "@/lib/door-line.mjs";
@@ -59,6 +62,8 @@ import { HARBOR } from "@/lib/nav.mjs";
 import households from "@/data/postmark/households.json";
 import HalloweenMotif from "@/components/HalloweenMotif.astro";
 import { hwGuardScript } from "@/lib/mists-season.mjs";
+import eventsData from "@/data/postmark/events.json";
+import { albumGuardScript, yearEndAlbum } from "@/lib/year-end-album.mjs";
 
 const cards = bulletinCards(bulletin);
 // Every posting an address can open: the pinned notices AND the unpinned
@@ -72,6 +77,9 @@ const doors = postingsWithoutCard(bulletin);
 // the pinned items on the board itself, each with where its click goes
 const pins = boardPins().map((p) => ({ ...p, link: pinLink(p, postings.map((x) => x.slug)), pictures: p.art.map((a) => paintArt(a)) }));
 const PIN_TILTS = [-2, 2.6];
+// the year's-end album book (CORE-173): only for the event the build itself read, inside that event's own window (year-end-album.mjs)
+const album = yearEndAlbum(calendar, eventsData);
+const albumPictures = album ? album.art.map((a) => paintArt(a)) : [];
 const month = pinnedMonth(calendar);
 const daily = dailyFront(bulletin);
 const tended = tendedText(daily.tended);
@@ -92,12 +100,27 @@ const REPO_BULLETIN = "https://github.com/postmark-town/postmark/blob/main/TOWN_
 // always worn; the top one names the pinned notices and the count
 const notes = [0, 1, 2, 3, 4].map((i) => postitLook(i));
 const firstPinned = sticks.filter(isPinned).slice(0, 2).map((p) => postingTitle(p));
-const meeps = MEEPS.map((m) => ({
-  key: m.key,
-  name: m.name ?? displayName(m).replace(/^the /i, ""),
-  sprite: SPRITES[m.key] ? paint(m.key) : null,
-  monogram: displayName(m).replace(/^The /, "").charAt(0).toUpperCase(),
-}));
+const rollHandles = new Set(residents.map((r) => r.handle));
+// CORE-178 (Darko a, readable darkness on the actual surface): each roster name sits on its own name plate, `.hand-name`'s background below,
+// lighter than the night the site's night ink is measured on, so the mention takes the ink for THIS plate (keep the two the same colour)
+const HAND_PLATE = "#2f3a56";
+const byHandle = new Map(residents.map((r) => [r.handle, r]));
+const meeps = MEEPS.map((m) => {
+  const sprite = SPRITES[m.key] ? paint(m.key) : null;
+  // the quay's own picture (meeps/index.astro): the sprite, else the meep's portrait (meeps-quarter.mjs § profileOf), else the monogram
+  // (CORE-178: a sprite-less meep with a portrait, Iris, stood here as an initial while the quay showed her face)
+  const portrait = profileOf(m, byHandle.get(m.handle), media).portrait ?? null;
+  return {
+    key: m.key,
+    // CORE-178: a meep in the build's roll is a resident, named by the site's one mention styling (its picture above is the face, so no second one)
+    handle: m.handle && rollHandles.has(m.handle) ? m.handle : null,
+    name: m.name ?? displayName(m).replace(/^the /i, ""),
+    sprite,
+    portrait,
+    face: sprite ? "sprite" : portrait ? "portrait" : "monogram",
+    monogram: displayName(m).replace(/^The /, "").charAt(0).toUpperCase(),
+  };
+});
 // Ferry's sticker on his Daily: his own sprite, the one the meeps wear
 const ferry = SPRITES.postmaster ? paint("postmaster") : null;
 // the postcard's buildings as a cluster (Keemin: "arrange the buildings in a
@@ -243,10 +266,12 @@ const views = JSON.stringify({
               <span class="roster" aria-hidden="true">
                 {meeps.map((m) => (
                   <span class="hand">
-                    {m.sprite
+                    {m.face === "sprite"
                       ? <svg class="px" viewBox={`0 0 ${SPRITE_W} ${SPRITE_H}`} shape-rendering="crispEdges">{m.sprite.map((r) => <rect x={r.x} y={r.y} width={r.w} height="1" fill={r.fill} />)}</svg>
-                      : <span class="mono">{m.monogram}</span>}
-                    <span class="hand-name">{m.name}</span>
+                      : m.face === "portrait"
+                        ? <img class="portrait" src={m.portrait} alt="" loading="lazy" />
+                        : <span class="mono">{m.monogram}</span>}
+                    <span class="hand-name">{m.handle ? <ResidentMention handle={m.handle} link={false} noFace surface={HAND_PLATE} /> : m.name}</span>
                   </span>
                 ))}
               </span>
@@ -360,8 +385,33 @@ const views = JSON.stringify({
                   </li>
                 );
               })}
+              {/* THE YEAR'S-END ALBUM (CORE-173; Darko: "a nice like end of year album book on our corkboard … that takes you
+                  straight to the event and the gallery"): a photo album in wine cloth, a snapshot of the album table mounted on its
+                  cover in photo corners, clipped to the cork. Two ways in, both plain links: its title to the event's page, its
+                  foot to that page's gallery. Drawn only for the event the build read, inside its own window; otherwise
+                  nothing, not even its place in the row (year-end-album.mjs). */}
+              {album && (
+                <li class="pin-album" data-year-end-album>
+                  <div class="piece album" style={`--tilt: ${PIN_TILTS[pins.length % PIN_TILTS.length]}deg`}>
+                    <span class="album-clip" aria-hidden="true"></span>
+                    <span class="album-snap" aria-hidden="true">
+                      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+                      {albumPictures.map((rects) => (
+                        <svg class="px" viewBox={`0 0 ${SPRITE_W} 22`} shape-rendering="crispEdges">
+                          {rects.map((r) => <rect x={r.x} y={r.y} width={r.w} height="1" fill={r.fill} />)}
+                        </svg>
+                      ))}
+                    </span>
+                    <span class="album-kick">the town's year-end album</span>
+                    <a class="album-title" href={album.href}>{album.title}</a>
+                    <a class="album-foot" href={album.gallery}>open the album, the event's gallery →</a>
+                    <span class="album-pages" aria-hidden="true"></span>
+                  </div>
+                </li>
+              )}
             </ul>
             {pins.some((p) => HALLOWEEN_PIN_KEYS.includes(p.key)) && <Fragment set:html={hwGuardScript()} />}
+            {album && <Fragment set:html={albumGuardScript(album.until)} />}
 
             {/* THE STICKERS: the town's socials, slapped on the cork. Plain external
                 links; a platform not open yet (`soon` in door-line.mjs) would be a
@@ -929,10 +979,12 @@ const views = JSON.stringify({
       display: grid; place-items: center; width: 52px; height: 52px; margin: 14px 0;
       border-radius: 50%; border: 1px solid var(--pm-gold); color: var(--pm-gold); font-weight: 700; font-size: 0.9rem;
     }
+    /* a sprite-less meep's own portrait, in the monogram's place and size (the quay's .cq-portrait, at the roster's scale) */
+    .hand .portrait { display: block; width: 52px; height: 52px; margin: 14px 0; object-fit: cover; border-radius: 50%; border: 1px solid var(--pm-gold); }
     .hand-name {
       display: block; width: 100%; padding: 0.25em 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       text-align: center; font-family: var(--pm-mono); font-size: 0.62rem; letter-spacing: 0.06em;
-      color: var(--pm-gold-bright); background: #2f3a56;
+      color: var(--pm-gold-bright); background: #2f3a56;   /* HAND_PLATE in the frontmatter: the roster names' ink is measured on it */
     }
     .roster-sig { text-align: right; font-style: italic; font-size: 0.78rem; color: var(--pm-ink-soft); }
 
@@ -1161,6 +1213,68 @@ const views = JSON.stringify({
       text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
     }
 
+    /* THE YEAR'S-END ALBUM (CORE-173): a photo album, wider than tall, in the wax red's wine cloth with a gold rule, its thick
+       block of pages showing at the fore-edge and the foot; a snapshot of the album table mounted on the cover in black photo
+       corners, on a cream border; clipped to the cork by a brass bulldog clip at its head, never a tack, tape or nail. */
+    .pin-album { width: min(100%, 21em); margin-top: 0.6em; }
+    .album {
+      padding: 1.5em 1.3em 1.3em; border-radius: 6px 9px 9px 6px;
+      background:
+        repeating-linear-gradient(-35deg, rgba(0, 0, 0, 0.07) 0 2px, transparent 2px 6px),
+        linear-gradient(165deg, var(--pm-wax), #6a2a1f);
+      color: var(--pm-paper);
+      box-shadow:
+        inset 0 0 0 6px #6a2a1f, inset 0 0 0 7px var(--pm-gold), inset 0 0 0 9px #6a2a1f,
+        6px 3px 0 -1px var(--pm-paper), 8px 5px 0 -1px var(--pm-paper-deep), 10px 7px 0 -1px #cdbda4,
+        0 14px 26px rgba(0, 0, 0, 0.55);
+      isolation: isolate;
+    }
+    .album-clip {
+      position: absolute; top: -0.9em; left: 50%; z-index: 3; width: 3.6em; height: 1.6em; margin-left: -1.8em;
+      border-radius: 4px 4px 2px 2px;
+      background: linear-gradient(180deg, #f6dcae, #b08d4d 45%, #6d5c44);
+      box-shadow: 0 2px 3px rgba(0, 0, 0, 0.6), inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+    }
+    .album-clip::before {
+      content: ""; position: absolute; left: 50%; top: -0.75em; width: 2.2em; height: 1em; margin-left: -1.1em;
+      border: 2px solid #b08d4d; border-bottom: 0; border-radius: 1em 1em 0 0;
+    }
+    .album-snap {
+      position: relative; align-self: center; display: flex; justify-content: center; align-items: flex-end;
+      width: min(100%, 13em); padding: 0.55em 0.55em 0.8em; transform: rotate(-1.2deg);
+      background: var(--pm-paper); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+    }
+    .album-snap .px {
+      width: 100%; height: auto; display: block; image-rendering: pixelated;
+      background: linear-gradient(180deg, var(--pm-night) 0%, var(--pm-harbor-2) 70%, #2f3a56 100%);
+    }
+    .corner { position: absolute; width: 0.9em; height: 0.9em; background: #161c2b; }
+    .corner.tl { top: 0.2em; left: 0.2em; clip-path: polygon(0 0, 100% 0, 0 100%); }
+    .corner.tr { top: 0.2em; right: 0.2em; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+    .corner.bl { bottom: 0.2em; left: 0.2em; clip-path: polygon(0 0, 100% 100%, 0 100%); }
+    .corner.br { bottom: 0.2em; right: 0.2em; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+    .album-kick {
+      margin-top: 0.8em; text-align: center;
+      font-family: var(--pm-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+      color: var(--pm-gold);
+    }
+    .album-title {
+      text-align: center; font-weight: 700; font-size: 1.2rem; line-height: 1.2;
+      color: var(--pm-gold-bright); text-decoration: none; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+    }
+    .album-foot {
+      align-self: center; margin-top: 0.35em; text-align: center;
+      font-style: italic; font-size: 0.88rem; color: var(--pm-gold-bright);
+      text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+    }
+    .album-title:hover, .album-foot:hover { color: var(--pm-paper); }
+    .album-title:focus-visible, .album-foot:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 3px; border-radius: 2px; }
+    .album-pages {
+      position: absolute; left: 0.6em; right: -0.2em; bottom: -0.55em; z-index: -1; height: 0.7em;
+      background: repeating-linear-gradient(180deg, var(--pm-paper) 0 1px, #cdbda4 1px 2px);
+      border-radius: 0 0 4px 4px;
+    }
+
     /* the stickers: die-cut, slapped on at a lean; a stamp's perforated edge
        or a blob of wax, in the style guide's inks, never a platform's tile */
     .stickers {
@@ -1207,11 +1321,11 @@ const views = JSON.stringify({
         gap: 2.4em; padding: 2.2em 0.9em 2.4em; border-width: 8px; border-bottom-width: 0;
       }
       .pins { flex-direction: column; align-items: center; gap: 2.6em; }
-      .pin-hanger { margin-top: 0; }
+      .pin-hanger, .pin-album { margin-top: 0; }
       .piece, .piece:hover, .piece:focus-visible { transform: none; }
       .notes { height: 15em; }
       .hand-name { font-size: 0.5rem; }
-      .mono { width: 36px; height: 36px; margin: 8px 0; }
+      .mono, .hand .portrait { width: 36px; height: 36px; margin: 8px 0; }
       .news { padding-bottom: 5em; }
       .news .franked { bottom: 0.9em; width: 150px; height: 64px; }
       .news .franked .cancel { width: 60px; height: 60px; }
