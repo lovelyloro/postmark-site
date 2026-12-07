@@ -70,7 +70,7 @@ test("the page: a hidden host section, a second deliberate press before anything
   assert.match(PAGE, /data-host-confirm hidden/, "the confirmation starts hidden");
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.ok(island.length > 200, "the host's island is on the page");
-  assert.match(island, /hostGate\(/);
+  assert.match(island, /hostLoader\(/, "the gate is hostGate's, through the host's sign-in loader (event-host.mjs § hostLoader)");
   assert.match(island, /cancelEvent\(/);
   assert.match(island, /eventReadUrl\(officeBase\(\), id\)/, "the office's state now, not only the build's");
   // the act is sent only from the confirmation's yes, never from the first press
@@ -122,15 +122,15 @@ test("moving it instead: the same length and doors lead at a new start, checked 
   assert.equal(need("localInputValue")("not a time"), "");
 });
 
-test("the page: tell, then move, then cancel, in that order; a move fills in the word to the guests rather than sending it", () => {
+test("the page: tell, then move, then cancel, in that order; a move prepares no word to the guests (the office tells them)", () => {
   const tell = PAGE.indexOf("data-host-tell"), move = PAGE.indexOf("data-host-move"), cancel = PAGE.indexOf("data-host-cancel");
   assert.ok(tell > 0 && tell < move && move < cancel, `${tell} ${move} ${cancel}`);
   assert.match(PAGE, /data-starts=\{event\.starts\}/, "the build hands the island the event's times");
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.match(island, /moveCheck\(/); assert.match(island, /shiftedTimes\(/); assert.match(island, /moveEvent\(/);
   const afterMove = island.slice(island.indexOf("[data-host-move-btn]"), island.indexOf("cancelBtn?.addEventListener"));
-  assert.match(afterMove, /movedNote\(/, "a move fills in the announcement for the host");
-  assert.equal(/announceEvent\(/.test(afterMove), false, "and never sends it for them");
+  assert.equal(/movedNote|data-host-text/.test(afterMove), false, "a move neither drafts a note nor touches the host's draft (office #1341 tells the guests)");
+  assert.equal(/announceEvent\(/.test(afterMove), false, "and never sends one for them");
 });
 
 // ── FACET'S FIRST READ ON SITE #561 (2026-12-06, at c0683b47) ───────────────────────────────────────────────────────────────────────────────
@@ -149,7 +149,118 @@ test("FACET · the page draws the host as the site's one mention, and the island
   assert.match(PAGE, /^import ResidentMention from "@\/components\/ResidentMention\.astro";$/m);
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.equal(/HOST_WORDS\.line\(/.test(island), false, "the handle is never written into the line as text");
-  assert.match(island, /showLine\(gate\.open \? null : gate\.line\)/);
+  assert.match(island, /showLine\(g\.open \? null : g\.line\)/);
   assert.match(island, /showLine\(HOST_WORDS\.closed\.cancelled\)/, "after a cancel the line becomes the closed words, the mention hidden");
   assert.match(island, /lineClosed\.textContent = words \?\? ""/);
+});
+
+// ── FACET'S READS OF SITE #559 AND #561 (2026-12-07, at f2a886f1 and 261b6713) ──────────────────────────────────────────────────────────────
+// (1) an unreadable 200 was taken as success, and an unsure announcement told the host to check whether the event was cancelled; (2) a slow
+// /me or event read after a sign-out reopened the host controls; (3) sending/moving/pending named the host by bare handle; (4) "Keep it"
+// dropped keyboard focus; (5) with office #1341 telling guests of a move, the hint and the prepared note were wrong. Each arm fails at 261b6713.
+
+const answer = (r) => async () => ({ ok: r.ok, status: r.status ?? 200, json: async () => { if (r.unreadable) throw new SyntaxError("not json"); return r.body; } });
+const later = () => { let done; const p = new Promise((r) => { done = r; }); return { p, done }; };
+
+test("FACET · an answer that came but couldn't be read is unsure, never done; each act says what to check, in its own words", async () => {
+  const receiptOf = need("receiptOf"), W = need("HOST_WORDS");
+  for (const act of ["cancel", "announce", "move"]) {
+    const r = receiptOf({ ok: true, status: 200, body: null }, act);
+    assert.deepEqual([r.kind, r.title], ["unsure", W.unreadable], act);
+    assert.match(r.body, /may or may not/);
+    const down = receiptOf({ ok: false, status: 0, body: null, unreachable: true }, act);
+    assert.equal(down.kind, "unreachable"); assert.equal(down.body, r.body, act);
+  }
+  assert.equal(/cancelled/.test(W.unsure.announce), false, "an unsure announcement isn't told to look for a cancellation");
+  assert.match(W.unsure.announce, /From the host/); assert.match(W.unsure.announce, /kept here/);
+  assert.match(W.unsure.move, /time/);
+  const sent = await need("announceEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", text: "hi", fetchImpl: answer({ ok: true, unreadable: true }) });
+  assert.equal(sent.kind, "unsure", "the office's 200 that isn't its JSON is not 'announced'");
+  const gone = await need("cancelEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", fetchImpl: answer({ ok: true, unreadable: true }) });
+  assert.equal(gone.kind, "unsure");
+  const moved = await need("moveEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", times: { starts: "a", ends: "b", doors_open: "c" }, fetchImpl: answer({ ok: true, unreadable: true }) });
+  assert.equal(moved.kind, "unsure");
+});
+
+test("FACET · the page: only a readable 'announced' clears the draft; an unsure cancel leaves the RSVP box and closes the confirmation", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  const tell = island.slice(island.indexOf("[data-host-tell]"), island.indexOf("[data-host-move-btn]"));
+  assert.match(tell, /\(r\) => \{ if \(r\.kind === "recorded"\) tell\.querySelector\("\[data-host-text\]"\)\.value = ""; \}/);
+  const yes = island.slice(island.indexOf("[data-host-yes]"));
+  assert.match(yes, /if \(r\.kind === "recorded"\) \{[\s\S]*?\}\n\s+else \{ confirmBox\.hidden = true; cancelBtn\.hidden = false; \}/);
+});
+
+test("FACET · Facet's replay: delay /me, sign out, then the old /me returns; the host controls stay hidden", async () => {
+  const hostLoader = need("hostLoader");
+  const state = { hidden: false, gates: [], resets: 0 };
+  const mes = [later(), later()];
+  let n = 0;
+  const loader = hostLoader({ built: EVENT, readMe: () => mes[n++].p, readEvent: async () => EVENT,
+    onReset: () => { state.resets++; state.hidden = true; }, onGate: (g) => { state.gates.push(g); state.hidden = !g.show; } });
+  const first = loader.load();                      // signed in as June's household; /me is slow
+  const second = loader.load();                     // the header's sign-out fires pm:lens
+  mes[1].done(null);                                // no sign-in now
+  mes[0].done({ handles: ["june"] });               // June's old /me lands late
+  assert.equal(await first, null); assert.equal(await second, null);
+  assert.deepEqual([state.hidden, state.gates.length, state.resets], [true, 0, 2], "no gate from the old sign-in; each load began by hiding");
+});
+
+test("FACET · a slow event read is dropped too, and a write settles only for the sign-in that sent it", async () => {
+  const hostLoader = need("hostLoader"), settleHostWrite = need("settleHostWrite");
+  const gates = [];
+  const evs = [later(), later()];
+  let n = 0, who = ["june"];
+  const loader = hostLoader({ built: EVENT, readMe: async () => ({ handles: who }), readEvent: () => evs[n++].p, onGate: (g) => gates.push(g) });
+  const first = loader.load();
+  await new Promise((r) => setTimeout(r, 0));       // June's /me is in; her event read is pending
+  who = ["someone-else"]; const second = loader.load();
+  await new Promise((r) => setTimeout(r, 0));
+  evs[0].done(EVENT);                               // June's event read lands after the switch
+  assert.equal(await first, null);
+  evs[1].done(EVENT);
+  const g = await second;
+  assert.deepEqual([gates.length, g.show], [1, false], "only the current sign-in's gate, and it does not hold the host");
+  const painted = [];
+  const office = later(); const at = loader.current();
+  const w = settleHostWrite({ send: () => office.p, isCurrent: () => at === loader.current(), paint: (r) => painted.push(r) });
+  loader.load(); office.done({ kind: "recorded" });
+  assert.equal(await w, null); assert.equal(painted.length, 0, "the old sign-in's 'cancelled' is not painted");
+});
+
+test("FACET · the page loads the host's sign-in through hostLoader, resets on every sign-in change, and settles each write by its turn", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /const loader = hostLoader\(\{/);
+  assert.match(island, /onReset: \(\) => \{\n\s+gate = \{ show: false \}; sending = false;\n\s+hostBox\.hidden = true; confirmBox\.hidden = true; cancelBtn\.hidden = false;/);
+  assert.match(island, /isCurrent: \(\) => at === loader\.current\(\)/);
+  assert.equal((island.match(/await write\(/g) || []).length, 3, "announce, move and cancel");
+  assert.equal(/async function load\(\)/.test(island), false);
+  assert.match(island, /document\.addEventListener\("pm:lens", load\);/);
+});
+
+test("FACET · the island's own lines name the host as the site's mention, never by bare handle", () => {
+  const W = need("HOST_WORDS");
+  for (const k of ["sending", "moving", "pending"]) {
+    assert.ok(Array.isArray(W[k]) && W[k].length === 2 && W[k].every((x) => typeof x === "string"), `${k} is [before, after]`);
+  }
+  assert.deepEqual(W.pending, ["asking the office to cancel this event as ", "…"]);
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /const hostNode = \(\) => lineOpen\.querySelector\("\.rm"\)\?\.cloneNode\(true\) \?\? document\.createTextNode\(gate\.handle \?\? ""\);/);
+  assert.match(island, /p\.append\(before, hostNode\(\), after\)/);
+  for (const k of ["sending", "moving", "pending"]) assert.match(island, new RegExp(`paint\\(\\{ kind: "pending", who: HOST_WORDS\\.${k} \\}\\)`));
+  assert.equal(/HOST_WORDS\.(sending|moving|pending)\(/.test(island), false, "no line takes the handle as text");
+});
+
+test("FACET · 'Keep it' hands keyboard focus back to 'Cancel this event'", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /\[data-host-no\]"\)\?\.addEventListener\("click", \(\) => \{ confirmBox\.hidden = true; cancelBtn\.hidden = false; cancelBtn\.focus\(\); \}\)/);
+});
+
+test("FACET · with office #1341 telling the guests of a move, the hint says so and no note is prepared; a cancel keeps the take-back buttons", () => {
+  const W = need("HOST_WORDS");
+  assert.match(W.moveHint, /office tells everyone who RSVPed/);
+  assert.equal(/aren't woken/.test(W.moveHint), false);
+  assert.equal("movedNote" in W, false, "no site-made second copy of the office's notice");
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /querySelectorAll\("\[data-rsvp-form\], \[data-rsvp-out\], \[data-rsvp-none\]"\)/);
+  assert.equal(/\[data-rsvp-leave\]"\)\) el\.hidden/.test(island), false, "postmark#5191: a cancelled event may still be left");
 });

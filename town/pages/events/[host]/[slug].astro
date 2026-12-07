@@ -531,7 +531,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // is the office's one-event read NOW, falling back to what the build baked; the act and its receipt are src/lib/event-host.mjs.
     // Every word the office answers with is painted as text.
     import { KEYS, AS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { hostGate, cancelEvent, announceEvent, announceCheck, moveEvent, moveCheck, shiftedTimes, localInputValue, HOST_WORDS } from "@/lib/event-host.mjs";
+    import { hostLoader, settleHostWrite, cancelEvent, announceEvent, announceCheck, moveEvent, moveCheck, shiftedTimes, localInputValue, HOST_WORDS } from "@/lib/event-host.mjs";
     import { eventReadUrl } from "@/lib/announcements.mjs";
 
     const hostBox = document.querySelector("[data-host-hands]");
@@ -553,40 +553,54 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       let gate = { show: false };
       let sending = false;
 
+      // the host as the site's one mention (CORE-178), cloned from the open line the build drew; the plain handle only if it has none
+      const hostNode = () => lineOpen.querySelector(".rm")?.cloneNode(true) ?? document.createTextNode(gate.handle ?? "");
+      // a line of the island's own that names the host: [before, after] around the mention (Facet's read of #559 and #561)
+      const naming = ([before, after]) => { const p = document.createElement("p"); p.className = "cal-rsvp-out-title"; p.append(before, hostNode(), after); return p; };
+
       function paint(r) {
         receipt.hidden = false;
         receipt.className = "cal-rsvp-out " + (r.kind === "recorded" ? "is-recorded" : r.kind === "pending" ? "is-pending" : "is-bounce");
         receipt.dataset.kind = r.kind;
-        receipt.replaceChildren(para("cal-rsvp-out-title", r.title));
+        receipt.replaceChildren(r.who ? naming(r.who) : para("cal-rsvp-out-title", r.title));
         if (r.body) receipt.append(para("cal-rsvp-out-body", r.body));
         if (r.rebuild) receipt.append(para("cal-rsvp-out-coda", r.rebuild));
       }
 
-      async function load() {
-        const tok = getTok();
-        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
-        let me = null;
-        try {
+      // the sign-in loads as turns (event-host.mjs § hostLoader): each load first hides the section, closes the confirmation and forgets
+      // the gate, and a /me or event read that lands after a later load is dropped, so a slow answer can't reopen the controls after a
+      // sign-out; a write settles only for the sign-in that sent it (settleHostWrite)
+      const whenBox = hostBox.querySelector("[data-host-when]");
+      const loader = hostLoader({
+        built,
+        readMe: async () => {
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return null;
           const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          if (!res.ok) { hostBox.hidden = true; return; }
-          me = await res.json();
-        } catch { hostBox.hidden = true; return; }
-        let ev = built;
-        try {
+          return res.ok ? await res.json() : null;
+        },
+        readEvent: async () => {
           const url = eventReadUrl(officeBase(), id);
           const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
           const body = res && res.ok ? await res.json() : null;
-          if (body?.event?.host) ev = body.event;
-        } catch { ev = built; }
-        evNow = ev;
-        const whenBox = hostBox.querySelector("[data-host-when]");
-        if (whenBox && !whenBox.value) whenBox.value = localInputValue(ev.starts);
-        gate = hostGate(ev, me?.visitor ? [] : (me?.handles || me?.residents || []));
-        hostBox.hidden = !gate.show;
-        if (!gate.show) return;
-        showLine(gate.open ? null : gate.line);
-        open.hidden = !gate.open;
-      }
+          return body?.event ?? null;
+        },
+        onReset: () => {
+          gate = { show: false }; sending = false;
+          hostBox.hidden = true; confirmBox.hidden = true; cancelBtn.hidden = false; receipt.hidden = true; receipt.replaceChildren();
+        },
+        onGate: (g, ev) => {
+          gate = g; evNow = ev;
+          if (whenBox && !whenBox.value) whenBox.value = localInputValue(ev.starts);
+          hostBox.hidden = !g.show;
+          if (!g.show) return;
+          showLine(g.open ? null : g.line);
+          open.hidden = !g.open;
+        },
+      });
+      const load = () => loader.load();
+      const write = (send, after) => { const at = loader.current(); sending = true;
+        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); } }); };
 
       // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
       const tell = hostBox.querySelector("[data-host-tell]");
@@ -598,15 +612,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         if (no) return paint({ kind: "bounce", title: no });
         const tok = getTok();
         if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
-        sending = true;
-        paint({ kind: "pending", title: HOST_WORDS.sending(gate.handle) });
-        const r = await announceEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, text });
-        sending = false;
-        paint(r);
-        if (r.kind === "recorded") tell.querySelector("[data-host-text]").value = "";
+        paint({ kind: "pending", who: HOST_WORDS.sending });
+        // only a readable "announced" clears the draft: an unsure answer keeps the host's words for a second try
+        await write(() => announceEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, text }),
+          (r) => { if (r.kind === "recorded") tell.querySelector("[data-host-text]").value = ""; });
       });
 
-      // moving it instead of cancelling: the office's own amend, the same length at the same place; then the guests are told above
+      // moving it instead of cancelling: the office's own amend, the same length at the same place. The office tells the guests itself
+      // (office #1341), so the page prepares no note of its own and never touches the host's draft above
       hostBox.querySelector("[data-host-move-btn]")?.addEventListener("click", async () => {
         if (sending || !gate.open) return;
         const raw = hostBox.querySelector("[data-host-when]").value;
@@ -616,42 +629,32 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const times = shiftedTimes(evNow, when);
         const tok = getTok();
         if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
-        sending = true;
-        paint({ kind: "pending", title: HOST_WORDS.moving(gate.handle) });
-        const r = await moveEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, times });
-        sending = false;
-        paint(r);
-        if (r.kind === "recorded") {
-          evNow = { ...evNow, ...times };
-          const said = hostBox.querySelector("[data-host-text]");
-          if (said) {
-            said.value = HOST_WORDS.movedNote(new Date(times.starts).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }));
-            said.focus();
-          }
-        }
+        paint({ kind: "pending", who: HOST_WORDS.moving });
+        await write(() => moveEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, times }),
+          (r) => { if (r.kind === "recorded") evNow = { ...evNow, ...times }; });
       });
 
       cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; hostBox.querySelector("[data-host-no]")?.focus(); });
-      hostBox.querySelector("[data-host-no]")?.addEventListener("click", () => { confirmBox.hidden = true; cancelBtn.hidden = false; });
+      // backing out returns keyboard focus to the button that opened the confirmation, not to the top of the page (Facet's read of #559)
+      hostBox.querySelector("[data-host-no]")?.addEventListener("click", () => { confirmBox.hidden = true; cancelBtn.hidden = false; cancelBtn.focus(); });
       hostBox.querySelector("[data-host-yes]")?.addEventListener("click", async () => {
         if (sending || !gate.open) return;
         const tok = getTok();
         if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
-        sending = true;
-        paint({ kind: "pending", title: HOST_WORDS.pending(gate.handle) });
-        const r = await cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle });
-        sending = false;
-        paint(r);
+        paint({ kind: "pending", who: HOST_WORDS.pending });
+        await write(() => cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle }), (r) => {
         if (r.kind === "recorded") {
           open.hidden = true; showLine(HOST_WORDS.closed.cancelled);
-          // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place
+          // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place. Taking an
+          // RSVP back stays (postmark#5191: a cancelled event may still be left until it ends), so its buttons are not hidden here
           const rsvpBox = document.querySelector("[data-rsvp]");
           if (rsvpBox) {
-            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none], [data-rsvp-leave]")) el.hidden = true;
+            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none]")) el.hidden = true;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
           }
         }
         else { confirmBox.hidden = true; cancelBtn.hidden = false; }
+        });
       });
 
       document.addEventListener("pm:lens", load);

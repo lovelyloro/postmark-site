@@ -28,16 +28,18 @@ export const HOST_WORDS = Object.freeze({
   tellHint: "Goes on the event's page and wakes each guest once. Say it before you cancel: a cancelled event takes no announcements.",
   send: "Send to the guests",
   sent: "announced",
-  sending: (h) => `asking the office to announce this as ${h}…`,
+  // the island's own lines that name the host do so in two halves around the host's mention (CORE-178; Facet's read of #559 and #561):
+  // `[before, after]`, never the handle as text. The office's receipts and the host's own words are painted as they come.
+  sending: ["asking the office to announce this as ", "…"],
   empty: "Write something first.",
   tooLong: (n) => `At most ${ANNOUNCE_MAX} characters; this is ${n}.`,
   // moving it instead of cancelling (the office's own amend: `host` with `event:`), the same length at the same place
   move: "Or move it to another time",
-  moveHint: "Same place, same length; only the time moves. Guests aren't woken by a move, so tell them here once it's moved.",
+  // the office tells everyone who RSVPed when an event's time changes, as its own notice (Darko, 5 and 7 Dec; office #1341)
+  moveHint: "Same place, same length; only the time moves. The office tells everyone who RSVPed, so there's nothing more to send.",
   moveBtn: "Move it",
-  moving: (h) => `asking the office to move this event as ${h}…`,
+  moving: ["asking the office to move this event as ", "…"],
   moved: "moved",
-  movedNote: (when) => `Change of plans: we've moved to ${when}. Same place. Hope you can still come!`,
   badWhen: "Pick a date and time.",
   pastWhen: "That time has already passed. Pick one still to come.",
   sameWhen: "That's when it already starts.",
@@ -45,12 +47,21 @@ export const HOST_WORDS = Object.freeze({
   confirm: "Cancel it for everyone? It stays on the calendar marked cancelled, guests see that, and it can't be undone.",
   yes: "Yes, cancel it",
   no: "Keep it",
-  pending: (h) => `asking the office to cancel this event as ${h}…`,
+  pending: ["asking the office to cancel this event as ", "…"],
   done: "cancelled",
   closed: { cancelled: "This event is cancelled.", ended: "This event has ended; an ended event is not cancelled." },
   // the coda under a cancellation's receipt: the office has it now; this page and the calendar say so on the site's next build
   rebuild: "The office has it now. This page and the calendar show the event as cancelled on the site's next build.",
-  rebuildMoved: "The office has it now. This page and the calendar show the new time on the site's next build.",
+  rebuildMoved: "The office has it now, and it tells your guests. This page and the calendar show the new time on the site's next build.",
+  // an answer that never came, or came and could not be read: the act may or may not have landed, so nothing is taken as done, the
+  // host's draft is kept, and what to check is the act's own (Facet's read of #559: an unreadable 200 was taken as success)
+  unreachable: "the town could not be reached",
+  unreadable: "the office answered, but its answer could not be read",
+  unsure: {
+    cancel: "the office may or may not have cancelled it. Reload the page to see whether the event shows as cancelled before trying again.",
+    announce: "your words may or may not have reached the guests. Reload the page and look under From the host before sending them again; they're kept here.",
+    move: "the office may or may not have moved it. Reload the page to see the event's time before trying again.",
+  },
   // the RSVP form's own line for a cancelled event (rsvp.mjs § rsvpGate), drawn in its place once the host has cancelled
   rsvpClosed: "Cancelled: there is nothing to RSVP to.",
 });
@@ -74,14 +85,24 @@ export function cancelBody({ event, handle }) {
   return { do: "cancel-event", args: { event: String(event), handle: String(handle) } };
 }
 
-/** The office's answer as the page paints it: its receipt, or its refusal in its own words, or no answer said as no answer. */
-export function cancelReceiptOf(r) {
-  if (r?.unreachable) return { kind: "unreachable", title: "the town could not be reached", body: "the office may or may not have it. Reload the page to see whether the event shows as cancelled before trying again." };
-  const j = r?.body && typeof r.body === "object" ? r.body : {};
-  if (!r?.ok || j.error) return { kind: "bounce", title: j.defect || `refused (${r?.status ?? "no status"})`, body: j.hint || "" };
-  const a = j.result && typeof j.result === "object" ? j.result : j;
+/**
+ * The office's answer as the page paints it, for one of the host's three acts (`cancel`, `announce`, `move`): its receipt, or its
+ * refusal in its own words. Only a readable answer counts as done: no answer at all (unreachable), and an answer that came but could not
+ * be read (a 200 whose body is not the office's JSON), are both `unsure`, said in the act's own words (Facet's read of #559).
+ */
+export function receiptOf(r, act = "cancel") {
+  const unsure = HOST_WORDS.unsure[act] ?? HOST_WORDS.unsure.cancel;
+  if (r?.unreachable) return { kind: "unreachable", title: HOST_WORDS.unreachable, body: unsure };
+  const j = r?.body && typeof r.body === "object" && !Array.isArray(r.body) ? r.body : null;
+  if (r?.ok && !j) return { kind: "unsure", title: HOST_WORDS.unreadable, body: unsure };
+  const k = j ?? {};
+  if (!r?.ok || k.error) return { kind: "bounce", title: k.defect || `refused (${r?.status ?? "no status"})`, body: k.hint || "" };
+  const a = k.result && typeof k.result === "object" ? k.result : k;
   return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: HOST_WORDS.rebuild };
 }
+
+/** The cancellation's reading of an answer (kept: the name the page and its tests know). */
+export const cancelReceiptOf = (r) => receiptOf(r, "cancel");
 
 /** Send the cancellation and read the answer. Never throws. */
 export async function cancelEvent({ base, token, event, handle, fetchImpl = globalThis.fetch }) {
@@ -107,7 +128,7 @@ export function announceCheck(text) {
 /** Send the announcement and read the answer, in the office's words. Never throws. */
 export async function announceEvent({ base, token, event, handle, text, fetchImpl = globalThis.fetch }) {
   const r = await sendAct({ base, door: "household", body: announceBody({ event, handle, text }), token, fetchImpl });
-  const out = cancelReceiptOf(r);
+  const out = receiptOf(r, "announce");
   return out.kind === "recorded" ? { ...out, title: HOST_WORDS.sent, rebuild: null } : out;
 }
 
@@ -145,7 +166,7 @@ export function moveBody({ event, handle, times }) {
 /** Move it and read the answer, in the office's words. Never throws. */
 export async function moveEvent({ base, token, event, handle, times, fetchImpl = globalThis.fetch }) {
   const r = await sendAct({ base, door: "household", body: moveBody({ event, handle, times }), token, fetchImpl });
-  const out = cancelReceiptOf(r);
+  const out = receiptOf(r, "move");
   return out.kind === "recorded" ? { ...out, title: HOST_WORDS.moved, rebuild: HOST_WORDS.rebuildMoved } : out;
 }
 
@@ -155,4 +176,40 @@ export function localInputValue(when) {
   if (Number.isNaN(d.getTime())) return "";
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// ── the host's sign-in, as turns (Facet's read of #559) ─────────────────────
+
+/**
+ * The host section's sign-in, loaded as turns. Each `load()` begins with `onReset()`: the section hidden, its confirmation closed, its gate
+ * forgotten, because the sign-in has changed (the header's sign-out fires `pm:lens`). Then it reads `/me` (`readMe()`: the body, or null for
+ * no fresh sign-in) and the office's event (`readEvent()`: the event, or null for the build's own `built`). A result from either read that
+ * lands after a later load began is the old sign-in's and is dropped, so a slow answer can't bring the controls back after a sign-out. The
+ * surviving turn reaches `onGate(gate, event)`. `current()` is the turn, so a write can settle only for the sign-in that sent it.
+ */
+export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGate = () => {} }) {
+  let turn = 0;
+  async function load() {
+    const mine = ++turn;
+    onReset();
+    let me = null;
+    try { me = await readMe(); } catch { me = null; }
+    if (mine !== turn || !me) return null;
+    let ev = built;
+    try { const got = await readEvent(); if (got?.host) ev = got; } catch { ev = built; }
+    if (mine !== turn) return null;
+    const gate = hostGate(ev, me.visitor ? [] : (me.handles || me.residents || []));
+    onGate(gate, ev);
+    return gate;
+  }
+  return { load, current: () => turn };
+}
+
+/** A host's write settles only for the sign-in that sent it: an answer that lands after a sign-out or a switch is dropped unpainted. */
+export async function settleHostWrite({ send, isCurrent, paint, after = () => {} }) {
+  const r = await send();
+  if (!isCurrent()) return null;
+  paint(r);
+  after(r);
+  return r;
 }
