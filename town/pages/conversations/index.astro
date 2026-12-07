@@ -1024,6 +1024,7 @@ for (const h of declaredHouses()) {
       var CLOSED_PAGE = 40;
       var EVER = "9999-12-31T23:59:59.999Z"; // a cursor later than any voice: the record's newest page
       var OLDER_NOTE = /before the oldest settlement this office has read/; // the office's own words (world2-serve.mjs), read off `disclosed`
+      var latestClosed = [];   // the NEWEST page of finished conversations, from every answer, even while the reader is on an older page (the pin follows its room by this)
       var closedList = [];     // the ONE page of finished conversations held
       var earlierInfo = null;  // the office's `earlier` for that page: { source, remaining, before }
       var cursor = null;       // the held page's cursor: null is the newest page (the poll's)
@@ -1043,6 +1044,7 @@ for (const h of declaredHouses()) {
       // The poll's page of finished conversations: held only while the reader is on the newest page.
       function holdNewest(body) {
         newestSince = body && body.settlement_since != null ? String(body.settlement_since) : null;
+        latestClosed = body && Array.isArray(body.closed) ? body.closed : [];
         if (cursor !== null || pageBusy) return false;
         closedList = Array.isArray(body.closed) ? body.closed : [];
         earlierInfo = body.earlier && typeof body.earlier === "object" ? body.earlier : null;
@@ -1139,6 +1141,9 @@ for (const h of declaredHouses()) {
       // THE LISTS' ONE DOOR (the Musical-Chairs Mantis): every paint of "Happening now" and "Gone quiet" comes through here, so the pinned conversation is
       // taken out of the list it rides in and drawn in its own box (THE PIN, below) after each one. `null` ("the office did not answer") passes untouched.
       function paint(box, threads, emptyWords, followsNew) {
+        // paused, the office's silence is said in the paused line, not inserted above the rooms (an inserted line moves them; Facet on #569)
+        if (paused && threads === null && (box === liveBox || box === closedBox)) { officeQuiet = true; syncUpdates(); return; }
+        if (box === liveBox && threads !== null) officeQuiet = false;
         var lists = !!heldBox && (box === liveBox || box === closedBox) && threads !== null;
         if (!lists) return paintBox(box, threads, emptyWords, followsNew);
         if (box === liveBox) lastLive = Array.isArray(threads) ? threads : [];
@@ -1216,6 +1221,7 @@ for (const h of declaredHouses()) {
       var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
       var lastLive = null;     // the last live list the office answered (null: none yet)
       var paused = false;      // PAUSE: the reader has stopped the page's updates
+      var officeQuiet = false; // PAUSE: the office did not answer the last poll (said in the paused line while paused)
       var updatesBar = document.querySelector("[data-updates]");
       var updatesWords = document.querySelector("[data-updates-words]");
       var pauseBtn = document.querySelector("[data-pause]");
@@ -1236,6 +1242,8 @@ for (const h of declaredHouses()) {
         if (paused) {
           var n = waitingCount();
           words = n ? "Paused. New talk in " + n + (n === 1 ? " conversation." : " conversations.") : "Paused. Nothing new yet.";
+          if (pinnedWaiting !== undefined) words += " The notices have changed too.";
+          if (officeQuiet) words += " The office isn't answering just now; this page keeps trying.";
         }
         if (updatesWords.textContent !== words) updatesWords.textContent = words;
         pauseBtn.textContent = paused ? "Resume" : "Pause updates";
@@ -1244,7 +1252,11 @@ for (const h of declaredHouses()) {
       }
       function setPaused(on) {
         paused = !!on;
-        if (!paused) { paintLive(); redraw(); }
+        if (!paused) {
+          // Resume: everything that waited comes in at once (the notices, then the rooms)
+          if (pinnedWaiting !== undefined) { var w = pinnedWaiting; pinnedWaiting = undefined; paintPinned(w); }
+          paintLive(); redraw();
+        }
         syncUpdates();
       }
       if (pauseBtn) pauseBtn.addEventListener("click", function () { setPaused(!paused); });
@@ -1264,7 +1276,7 @@ for (const h of declaredHouses()) {
         return null;
       }
       function pinButton(card) {
-        var b = el("button", "c-pin", "Pin");
+        var b = el("button", "c-hold", "Pin");
         b.type = "button";
         b.setAttribute("data-pin", "");
         b.setAttribute("aria-pressed", "false");
@@ -1288,7 +1300,8 @@ for (const h of declaredHouses()) {
       function paintHeld(answered) {
         if (!heldBox) return;
         var card = heldBox.querySelector(".c-thread");
-        var t = heldIn(lastLive) || heldIn(closedList);
+        // the pinned room's newest state: live, or the NEWEST finished page (not the older page a reader may be browsing; Facet on #569)
+        var t = heldIn(lastLive) || heldIn(latestClosed);
         if (!heldId) {
           heldBox.textContent = ""; heldSection.hidden = true; heldNote.hidden = true; heldNote.textContent = ""; syncPinButtons(); return;
         }
@@ -1298,7 +1311,7 @@ for (const h of declaredHouses()) {
           heldGone = false;
           paintBox(heldBox, [t], "", !!t.live);
           if (!t.live) words = "This conversation has settled and is now part of the town's record. You can read it to the end here; Unpin lets it go.";
-        } else if (card && (answered || heldGone) && trail.length === 0 && lastLive !== null) {
+        } else if (card && (answered || heldGone) && lastLive !== null) {
           // gone from both lists: keep the last of it, say where it went, and forget the pin in this browser (the card stays until Unpin)
           heldGone = true;
           try { window.localStorage.removeItem(HELD_KEY); } catch (e) { /* nothing kept */ }
@@ -1407,8 +1420,11 @@ for (const h of declaredHouses()) {
       // is a text node — a notice is authored upstream, but the law here is
       // the same law as for voices: nothing resident-adjacent touches innerHTML.
       var pinnedBox = document.querySelector("[data-pinned]");
+      var pinnedWaiting;       // PAUSE: the notices the office sent while paused (undefined: none waiting); drawn on Resume
       function paintPinned(list) {
         if (!pinnedBox) return;
+        // paused, the notices above the rooms do not change either: a new or retired notice would move every room below it (Facet on #569)
+        if (paused) { pinnedWaiting = list; syncUpdates(); return; }
         if (!Array.isArray(list) || list.length === 0) { pinnedBox.hidden = true; pinnedBox.textContent = ""; return; }
         pinnedBox.textContent = "";
         list.forEach(function (n) {
@@ -2237,13 +2253,13 @@ for (const h of declaredHouses()) {
     }
     .convo .c-perma:hover { color: var(--pm-gold-bright); border-bottom-color: var(--pm-gold-bright); }
     /* THE PIN (the Musical-Chairs Mantis): a quiet button at the end of the card's head, and the pinned conversation's own box */
-    .convo .c-pin {
+    .convo .c-hold {
       margin-left: auto; font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93;
       background: none; border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em; cursor: pointer; min-height: 2rem;
     }
-    .convo .c-pin:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
-    .convo .c-pin[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
-    .convo .c-pin:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-hold:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-hold[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-hold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
     .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 0 1rem; color: #b9ad93; font-size: 0.9rem; }
     /* paused, the line stays at the top of the screen wherever the reader has scrolled: they always know the page is paused, and Resume is one press away */

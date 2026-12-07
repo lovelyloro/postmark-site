@@ -175,7 +175,7 @@ function town() {
   ROOMS.forEach(([rid, place, people], k) => {
     rooms[rid] = { id: rid, place, voices: Array.from({ length: 22 }, (_, i) => { const at = T0 + k * 7 * MIN + i * MIN; return { id: ++id, handle: people[i % people.length], standing: "the-town/resident", said: `${place}: invented line ${i + 1}.`, at_ms: at }; }) };
   });
-  const st = { rooms, closed: [], nextId: () => ++id };
+  const st = { rooms, closed: [], pinned: [], down: false, archive: [], nextId: () => ++id };
   st.say = (rid, said) => { const r = st.rooms[rid]; const last = Math.max(...Object.values(st.rooms).flatMap((x) => x.voices.map((v) => v.at_ms))); r.voices.push({ id: st.nextId(), handle: r.voices[0].handle, standing: "the-town/resident", said, at_ms: last + MIN }); };
   st.settle = (rid) => { const r = st.rooms[rid]; delete st.rooms[rid]; st.closed.push(r); };
   return st;
@@ -184,10 +184,16 @@ const iso = (ms) => new Date(ms).toISOString();
 const threadOf = (r, live) => ({ id: r.id, live, place: r.place, at: { x: 0, y: 0 }, started: iso(r.voices[0].at_ms), latest: iso(r.voices.at(-1).at_ms), voice_count: r.voices.length,
   participants: [...new Set(r.voices.map((v) => v.handle))], voices: r.voices.map((v) => ({ ...v, at: iso(v.at_ms) })) });
 // THE OFFICE'S ORDER: live conversations newest voice first (postmark-office, the page's read)
-const answer = (st) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-06T06:00:00.000Z",
+const answer = (st, older) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-06T06:00:00.000Z",
   live: Object.values(st.rooms).sort((a, b) => b.voices.at(-1).at_ms - a.voices.at(-1).at_ms).map((r) => threadOf(r, true)),
-  closed: st.closed.map((r) => threadOf(r, false)), pinned: [], earlier: { source: "memory", remaining: 0, before: null } });
-const office = (st) => (method, path) => (path.startsWith("/world/conversations") && !/[?&](room|circle)=/.test(path) ? { status: 200, body: answer(st) } : { status: 404, body: { error: "bounce", code: 404 } });
+  // the newest page of finished rooms, or (asked with before=) the older page behind "Show earlier"
+  closed: (older ? st.archive : st.closed).map((r) => threadOf(r, false)), pinned: st.pinned,
+  earlier: older || !st.archive.length ? { source: "memory", remaining: 0, before: null } : { source: "memory", remaining: st.archive.length, before: "2026-12-06T08:00:00.000Z" } });
+const office = (st) => (method, path) => {
+  if (!path.startsWith("/world/conversations") || /[?&](room|circle)=/.test(path)) return { status: 404, body: { error: "bounce", code: 404 } };
+  if (st.down) return { status: 503, body: { error: "the office is resting", code: 503 } };
+  return { status: 200, body: answer(st, /[?&]before=/.test(path)) };
+};
 
 let browser = null, server = null;
 async function boot() {
@@ -405,4 +411,78 @@ test("MANTIS · PAUSE in the markup: one control, above the pinned box and the l
   assert.equal(MAIN.split("data-pause").length - 1, 1, "one Pause control");
   assert.match(MAIN, /<p class="c-updates" data-updates hidden>/);
   assert.match(MAIN, /<span data-updates-words role="status">/, "the waiting count is announced politely, never as an alert");
+});
+
+// ── Facet's review of #569 at 65fc09e1: two ways round Pause, a class the notices already used, and a pin left behind by "Show earlier" ──────────
+
+const NOTICE = { title: "The ferry runs late tonight", text: "An invented notice for this test.", place: "the Quay" };
+
+test("MANTIS · PAUSE holds the notices above the rooms too, and says the office's silence in the paused line instead of inserting it above the rooms (Facet on #569)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(READ_UP("t-mill")); await settle();
+    await p.evalJs(`window.scrollTo(0, scrollY + ${CARD("t-mill")}.getBoundingClientRect().top - 60); true`); await settle();
+    const y = 450, at = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    // a notice is pinned while the reader is paused: it waits
+    st.pinned = [NOTICE]; await p.poll(); await settle();
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true, "paused: the new notice is not drawn above the rooms");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /The notices have changed too\./);
+    // the office falls silent while the reader is paused: said in the paused line, nothing inserted above the rooms
+    st.down = true; await p.poll(); await settle();
+    assert.equal(await p.evalJs(`document.querySelectorAll("[data-office-down]").length`), 0, "paused: no outage line is inserted among the rooms");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /The office isn't answering just now/);
+    const still = await p.evalJs(AT("t-mill"));
+    assert.equal(still.top, at.top, "paused: the notice and the silence moved nothing on the screen");
+    assert.equal(still.scroll, at.scroll);
+    assert.deepEqual(await p.evalJs(EYE(y)), eye, "the same line under the reader's eye");
+    // the office answers again; Resume brings the notice in
+    st.down = false; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /isn't answering/, "the silence line goes when the office answers");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.until(`!document.querySelector("[data-pinned]").hidden && /The ferry runs late tonight/.test(document.querySelector("[data-pinned]").textContent)`, "the notice, on Resume");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · the room's Pin button has its own class, and a notice card keeps the look it had (Facet on #569: notices already use .c-pin)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    st.pinned = [NOTICE]; await p.poll();
+    await p.until(`!document.querySelector("[data-pinned]").hidden`, "the notice");
+    await p.styled(); await settle();
+    assert.equal(await p.evalJs(`${PIN("t-mill")}.classList.contains("c-pin")`), false, "the room's button does not borrow the notices' class");
+    assert.equal(await p.evalJs(`${PIN("t-mill")}.classList.contains("c-hold")`), true);
+    const card = await p.evalJs(`(() => { const c = document.querySelector("[data-pinned] .c-pin"); const s = getComputedStyle(c); return { tt: s.textTransform, radius: s.borderTopLeftRadius, cursor: s.cursor }; })()`);
+    assert.notEqual(card.tt, "uppercase", "a notice card is not set in capitals");
+    assert.notEqual(card.radius, "999px", "a notice card is not given a button's pill border");
+    assert.notEqual(card.cursor, "pointer", "a notice card does not look pressable");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · a pin follows its room from the newest answer while the reader browses older finished conversations (Facet on #569: Show earlier)", async () => {
+  const { b, base } = await boot();
+  const st = town();
+  // an older page of finished rooms, behind "Show earlier"
+  st.archive = [{ id: "t-old", place: "the Old Pier", voices: [{ id: st.nextId(), handle: "ash-a", standing: "the-town/resident", said: "the Old Pier: an old finished room.", at_ms: Date.parse("2026-12-06T07:00:00.000Z") }] }];
+  const p = await openPage(b, base, { office: office(st), width: 1280, height: 900 });
+  try {
+    await p.until(`document.readyState === "complete"`, "the page");
+    await p.evalJs(`localStorage.removeItem("pm.conversations.pinned"); location.reload(); true`);
+    await p.until(READY, "three live rooms");
+    await p.styled(); await settle();
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
+    // the reader opens the older page
+    await p.until(`[...document.querySelectorAll("button")].some((x) => x.textContent.trim() === "Show earlier")`, "Show earlier");
+    await p.evalJs(`[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Show earlier").click(); true`);
+    await p.until(`!!document.querySelector('[data-closed] [data-thread="t-old"]')`, "the older page");
+    // meanwhile the pinned room says one more thing and finishes
+    st.say("t-mill", "t-mill: the last thing said.");
+    st.settle("t-mill"); await p.poll(); await settle();
+    await p.until(`!${CARD("t-mill")}.classList.contains("is-live")`, "the pinned room shows it has finished");
+    assert.equal((await p.evalJs(AT("t-mill"))).held, true, "still pinned");
+    assert.equal(await p.evalJs(`[...${CARD("t-mill")}.querySelectorAll(".c-said")].some((x) => x.textContent === "t-mill: the last thing said.")`), true, "with the room's newest words, not the old ones");
+    assert.match(await p.evalJs(`document.querySelector("[data-held-note]").textContent`), /settled and is now part of the town's record/);
+    assert.equal(await p.evalJs(`!!document.querySelector('[data-closed] [data-thread="t-old"]')`), true, "the reader is still on the older page they chose");
+  } finally { await p.close(); }
 });
