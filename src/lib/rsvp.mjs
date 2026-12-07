@@ -138,6 +138,37 @@ export function leaveGate(event) {
 }
 
 /**
+ * The page's sign-in, loaded as turns (Facet's third read on site #558). Each `load()` is a new turn, and it begins by clearing the take-back
+ * buttons, which also drops any guest-list read the last sign-in still has in flight: switching household A to B while A's list is pending,
+ * with B's `/me` still on its way, used to let A's list land and draw A's button in B's lens until B's `/me` answered. Then `readMe()` answers
+ * the signed-in `/me` body, or null for no fresh sign-in; an answer that lands after a later load is the old sign-in's and is dropped. A sign-in
+ * reaches `onChoice(choice)` (handleChoice of its residents), then `show("none")`, or `show("form")` and the buttons painted for its residents.
+ * `onBegin()` runs as each turn starts; `current()` is the turn, for a write to check it still belongs to the sign-in that sent it.
+ *
+ * @param {{ readMe: () => Promise<object|null>, show: (which: string) => void, leaver?: { clear(): void, paint(h: string[]): unknown } | null,
+ *   onChoice?: (choice: object) => void, onBegin?: () => void }} o
+ */
+export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {} }) {
+  let turn = 0;
+  async function load() {
+    const mine = ++turn;
+    onBegin();
+    leaver?.clear();
+    let me = null;
+    try { me = await readMe(); } catch { me = null; }
+    if (mine !== turn) return null;
+    if (!me) { show("out"); return null; }
+    const choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
+    onChoice(choice);
+    if (choice.mode === "none") { show("none"); return choice; }
+    show("form");
+    leaver?.paint(choice.handles);
+    return choice;
+  }
+  return { load, current: () => turn };
+}
+
+/**
  * A write (an RSVP, or taking one back) settles only for the sign-in that sent it. `send()` is the office call; `isCurrent()` answers
  * whether the page is still on that sign-in when the answer lands. If it isn't (signed out, or switched households, while the write was
  * in flight), the answer is dropped: no receipt painted and no take-back buttons repainted from the old household's residents (Facet's

@@ -310,7 +310,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite } from "@/lib/rsvp.mjs";
+    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomHref, roomIdOf } from "@/lib/calendar.mjs";
     import { mountRoom } from "@/lib/circle-reader-mount.mjs";
@@ -452,37 +452,34 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         receipt.append(line("cal-rsvp-out-coda", r.rebuild));
       }
 
-      // Each sign-in's load is a turn: an answer from /me that arrives after a later load (a sign-out, a lens change) is the old sign-in's
-      // and is dropped, so it can't bring back a form or buttons that are no longer theirs.
-      let loadTurn = 0;
-      async function load() {
-        const mine = ++loadTurn;
-        sending = false; // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write
-        const tok = getTok();
-        if (!tokenIsFresh(tok)) return show("out");
-        let me = null;
-        try {
-          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          if (mine !== loadTurn) return;
-          if (!res.ok) return show("out");
-          me = await res.json();
-        } catch { if (mine === loadTurn) show("out"); return; }
-        if (mine !== loadTurn) return;
-        choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
-        if (choice.mode === "none") return show("none");
-        if (!form) { show("form"); return leaver?.paint(choice.handles); }
-        one.hidden = choice.mode !== "one";
-        several.hidden = choice.mode !== "several";
-        if (choice.mode === "one") one.value = choice.value;
+      // The sign-in loads as turns (rsvp.mjs § signInLoader): each load begins by clearing the take-back buttons, which drops the last
+      // sign-in's guest-list read still in flight, and an answer from /me that lands after a later load (a sign-out, a lens change) is the old
+      // sign-in's and is dropped, so nothing of theirs comes back into this one's lens.
+      const fill = (c) => {
+        if (!form || c.mode === "none") return;
+        one.hidden = c.mode !== "one";
+        several.hidden = c.mode !== "several";
+        if (c.mode === "one") one.value = c.value;
         else {
           const keep = several.value;
           several.replaceChildren(several.options[0]);
-          for (const h of choice.handles) { const o = document.createElement("option"); o.value = h; o.textContent = h; several.append(o); }
-          several.value = choice.handles.includes(keep) ? keep : "";
+          for (const h of c.handles) { const o = document.createElement("option"); o.value = h; o.textContent = h; several.append(o); }
+          several.value = c.handles.includes(keep) ? keep : "";
         }
-        show("form");
-        leaver?.paint(choice.handles);
-      }
+      };
+      const loader = signInLoader({
+        readMe: async () => {
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return null;
+          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+          return res.ok ? await res.json() : null;
+        },
+        show,
+        leaver: { clear: () => leaver?.clear(), paint: (h) => leaver?.paint(h) },
+        onBegin: () => { sending = false; }, // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write
+        onChoice: (c) => { choice = c; fill(c); },
+      });
+      const load = () => loader.load();
 
       // TAKING AN RSVP BACK: one button for each signed-in resident the office has on the list as it answers NOW (the build's list
       // can be older than an RSVP). An answer that cannot be had draws no button rather than guessing, and the office judges again. The
@@ -506,14 +503,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const tok = getTok();
           if (!tokenIsFresh(tok)) return show("out");
           sending = true;
-          const at = loadTurn;
+          const at = loader.current();
           paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
           await settleWrite({
             send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) }),
-            isCurrent: () => at === loadTurn,
+            isCurrent: () => at === loader.current(),
             paint, repaint: () => leaver.paint(choice.handles),
           });
-          if (at === loadTurn) sending = false;
+          if (at === loader.current()) sending = false;
         },
       }) : null;
 
@@ -538,14 +535,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           url: fd.get("url"), budget: fd.get("budget"),
         });
         sending = true;
-        const at = loadTurn;
+        const at = loader.current();
         paint({ kind: "pending", title: "sending your RSVP…", body: "asking the office to record " + handle + " for this event." });
         await settleWrite({
           send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body }),
-          isCurrent: () => at === loadTurn,
+          isCurrent: () => at === loader.current(),
           paint, repaint: () => leaver?.paint(choice.handles),
         });
-        if (at === loadTurn) sending = false;
+        if (at === loader.current()) sending = false;
       });
 
       document.addEventListener("pm:lens", load);
