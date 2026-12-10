@@ -1420,11 +1420,15 @@ for (const h of declaredHouses()) {
       // is a text node — a notice is authored upstream, but the law here is
       // the same law as for voices: nothing resident-adjacent touches innerHTML.
       var pinnedBox = document.querySelector("[data-pinned]");
-      var pinnedWaiting;       // PAUSE: the notices the office sent while paused (undefined: none waiting); drawn on Resume
+      var pinnedWaiting;       // PAUSE: notices the office sent while paused that DIFFER from the drawn ones (undefined: none waiting); drawn on Resume
+      var pinnedDrawn = "[]";  // what the notices box shows now, as a key of the list as served (the box starts empty)
+      function pinnedKey(list) { return (Array.isArray(list) && list.length) ? JSON.stringify(list) : "[]"; }
       function paintPinned(list) {
         if (!pinnedBox) return;
-        // paused, the notices above the rooms do not change either: a new or retired notice would move every room below it (Facet on #569)
-        if (paused) { pinnedWaiting = list; syncUpdates(); return; }
+        // paused, the notices above the rooms do not change either: a new or retired notice would move every room below it (Facet on #569).
+        // Only a real change waits, and the paused line says so; a poll that brings back what is drawn clears it (Truey f3 and Facet on #569).
+        if (paused) { pinnedWaiting = pinnedKey(list) === pinnedDrawn ? undefined : list; syncUpdates(); return; }
+        pinnedDrawn = pinnedKey(list);
         if (!Array.isArray(list) || list.length === 0) { pinnedBox.hidden = true; pinnedBox.textContent = ""; return; }
         pinnedBox.textContent = "";
         list.forEach(function (n) {

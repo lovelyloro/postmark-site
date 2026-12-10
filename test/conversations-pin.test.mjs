@@ -444,6 +444,63 @@ test("MANTIS · PAUSE holds the notices above the rooms too, and says the office
   } finally { await p.close(); }
 });
 
+// ── Truey f3's independent review at 81e1fad5, with Facet: the paused line said "The notices have changed too." after any poll ──────────
+const WORDS = `document.querySelector("[data-updates-words]").textContent`;
+const CHANGED = /The notices have changed too\./;
+const NOTICE_2 = { title: "The well is open again", text: "A second invented notice.", place: "the Mill Steps" };
+
+test("MANTIS · PAUSE on a phone: a poll that brings the same empty notices says nothing about them (Truey f3 on #569: the paused line made a false statement)", async () => {
+  const { p, st } = await pinnedPage(390, 844);
+  try {
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    assert.equal(await p.evalJs(WORDS), "Paused. Nothing new yet.");
+    // the office serves no notices before and after: nothing has changed, and the line must not say it has
+    for (let i = 0; i < 3; i++) { await p.poll(); await settle(); }
+    assert.equal(await p.evalJs(WORDS), "Paused. Nothing new yet.", "unchanged empty notices: no sentence about them");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true);
+    // and Resume after unchanged polls leaves the empty box empty
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`); await settle();
+    assert.equal(await p.evalJs(WORDS), "Updating as the town talks.");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true);
+  } finally { await p.close(); }
+});
+
+test("MANTIS · PAUSE: the notices sentence follows a REAL change from the drawn notices (unchanged, added, removed, changed back), and Resume draws the latest list (Facet on #569)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  const DRAWN = `[...document.querySelectorAll("[data-pinned] .c-pin-title")].map((h) => h.textContent)`;
+  try {
+    // one notice is drawn before the reader pauses
+    st.pinned = [NOTICE]; await p.poll();
+    await p.until(`!document.querySelector("[data-pinned]").hidden`, "the first notice");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    // unchanged, not empty: no sentence (a fresh copy of the same notice, as a new answer would bring it)
+    st.pinned = [{ ...NOTICE }]; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "unchanged notices: no sentence");
+    // a notice ADDED: the sentence, and nothing drawn yet
+    st.pinned = [NOTICE, NOTICE_2]; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED, "a notice added: said");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE.title], "paused: the added notice waits");
+    // changed BACK to what is drawn: the sentence goes
+    st.pinned = [NOTICE]; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "changed back to the drawn notices: the sentence clears");
+    // a notice REMOVED (the drawn one retired): the sentence again
+    st.pinned = []; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED, "a notice removed: said");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE.title], "paused: the retired notice stays until Resume");
+    // and another change before Resume: Resume draws the LATEST list, not an earlier one
+    st.pinned = [NOTICE_2]; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED);
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.until(`/The well is open again/.test(document.querySelector("[data-pinned]").textContent)`, "the latest notices, on Resume");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE_2.title], "Resume: exactly the latest list");
+    assert.equal(await p.evalJs(WORDS), "Updating as the town talks.");
+    // paused again after Resume: what Resume drew is now the drawn list, so an unchanged poll says nothing
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "after Resume, the drawn list is the new baseline");
+  } finally { await p.close(); }
+});
+
 test("MANTIS · the room's Pin button has its own class, and a notice card keeps the look it had (Facet on #569: notices already use .c-pin)", async () => {
   const { p, st } = await pinnedPage(1280, 900);
   try {
