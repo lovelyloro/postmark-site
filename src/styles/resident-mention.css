@@ -49,6 +49,10 @@ a.rm:hover .rm-name, a.rm:focus-visible .rm-name { text-decoration-thickness: 3p
   line-height: 1;
   text-decoration: none;
 }
+/* a letter's face is placed by its letter's baseline (a picture's by its own lower edge), so centring the letter would have dropped the whole disc
+   on its line (2.0–2.7 px beside the name, measured on six surfaces): the letter sits on the sentence's baseline, which keeps the disc within half a
+   pixel of where it was on every inline surface measured. A picture's face keeps its own place; a surface that places the face itself still does. */
+.rm-face:not(:has(img)) { vertical-align: baseline; }
 .rm.is-neutral .rm-face { box-shadow: 0 0 0 1.5px rgba(205, 194, 171, 0.35); }
 /* On the letter paper the neutral hairline and ring are the paper's own ink, quietly: the night's cream hairline all but vanished on cream (POS-1562,
    Castle Solange: "the underline nearly disappears against the cream"; measured 1.2:1 on the calendar card). Still the surface's own ink, never a

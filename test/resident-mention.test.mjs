@@ -95,6 +95,12 @@ test("POS-1562 · TEXT PIN: on paper the neutral hairline and ring are the paper
   assert.ok(rules.indexOf("color-mix(in srgb, currentColor 50%") > rules.indexOf(".rm.is-neutral .rm-name {"), "the paper rule comes after the night's, at equal specificity");
   assert.doesNotMatch(rules.slice(rules.indexOf(":where(.pm-paper, [data-rm-surface=\"paper\"]) .rm.is-neutral")), /var\(--rm-c\b|#[0-9a-f]{3,6}\b/i, "no colour is invented: it is the surface's ink");
   assert.match(rules, /\.rm-face \{[^}]*line-height: 1;/, "a face's initial is set on its own line, not the sentence's");
+  // the disc keeps its place: a letter's face is placed by its letter, so the centred letter sits on the sentence's baseline; a picture's face keeps
+  // the shared -0.2em, and the landing's pile keeps its own `top` (its rule is more specific)
+  assert.match(rules, /\.rm-face \{[^}]*vertical-align: -0\.2em;/, "a picture's face keeps its place");
+  assert.match(rules, /\.rm-face:not\(:has\(img\)\) \{ vertical-align: baseline; \}/, "a letter's face sits on the sentence's baseline");
+  const landing = readFileSync(new URL("../src/styles/visitor-landing.css", import.meta.url), "utf8");
+  assert.match(landing, /\.pm \.pm-landing \.rsvps \.face \.rm-face\{margin:0;vertical-align:top;/, "the landing's pile still places its faces itself");
 });
 
 test("inkOn reads any actual background: a light glass darkens the ink, a dark one lightens it, and every answer reads at 4.5:1", () => {
