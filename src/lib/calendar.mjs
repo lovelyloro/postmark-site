@@ -392,6 +392,16 @@ export function whenLine(event) {
   return left ? `ends in ${left}` : "";
 }
 
+// THE COUNT IS A RECORDED UPDATE, AND SAYS SO FIRST (POS-1564; Castle Solange, 11 December 2026: "'ENDS IN 25 D 23 H' carries '(as of Fri
+// 11 Dec, …)', which was two and a half hours old when Erin read it. That's honest, but at a glance it reads like a live countdown."). The
+// whenLine count is the office's seconds at calendar.json's `as_of`, frozen into the page at build, so the card puts these words BEFORE it:
+// "as of the recorded update, <that instant>: ends in 25 d 23 h". Without an `as_of` the honest floor is the build the count was baked at.
+// The count, its instant and the build model are unchanged; nothing here ticks.
+/** The words before a recorded count, followed by the `as_of` instant and a colon. */
+export const RECORDED_UPDATE = "as of the recorded update,";
+/** The words before a recorded count when the calendar carries no `as_of`. */
+export const RECORDED_AT_BUILD = "as recorded at the last build:";
+
 // Spelled out from the UTC fields rather than through Intl, because Intl's
 // short month is ICU data and varies by build ("Sep" in one Node, "Sept" in
 // another): the floor is the one line every reader and every box must agree on.

@@ -43,8 +43,9 @@ test("a cancelled event's badge says 'cancelled' alone: no phase word, no starts
 test("every other event still gets its phase word and its when line, with the as-of", () => {
   assert.match(otherBranch, /<span class="cal-phase-word">\{phase\}<\/span>/);
   assert.match(otherBranch, /\{when && \(/);
-  assert.match(otherBranch, /<span class="cal-when"> · \{when\}\{" "\}/);
-  assert.match(otherBranch, /data-when-asof>\(as of /);
+  // until POS-1564 (12 December 2026) the count came first, "· {when} (as of …)"; the recorded update now leads it
+  assert.match(otherBranch, /<span class="cal-when"> · <span class="cal-when-asof" data-when-asof>\{asOf/);
+  assert.match(otherBranch, /data-when-count>\{when\}<\/span>/);
   assert.doesNotMatch(otherBranch, /data-cancelled/);
 });
 
