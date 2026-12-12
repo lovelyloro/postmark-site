@@ -19,7 +19,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PHASE_WORDS, ZONE_FLOOR, placeOf, whenLine, zoneLine } from "../src/lib/calendar.mjs";
+import { PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, placeOf, whenLine, zoneLine } from "../src/lib/calendar.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (...p) => readFileSync(join(ROOT, ...p), "utf8");
@@ -76,17 +76,35 @@ test("the office's 'announced' phase is a coming-up event, not a host announceme
 
 // ── 3. the countdown is labelled with when it was read ───────────────────────
 
-test("the 'starts in' line is followed by the instant the office read it, since the page is built and it does not tick", () => {
+// Until POS-1564 (12 December 2026) this asserted the instant FOLLOWED the count, "starts in 1 d 2 h (as of …)"; a tester read that as a live
+// clock at a glance, so the recorded update now comes first. The order itself is pinned in the next test.
+test("the 'starts in' line is led by the instant the office read it, since the page is built and it does not tick", () => {
   assert.match(CARD, /\{when &&/);
   assert.match(CARD, /data-when-asof/);
-  assert.match(CARD, /\(as of \{asOf/);
+  assert.match(CARD, /\{RECORDED_UPDATE\} <time datetime=\{asOf\}/);
   assert.match(CARD, /<time datetime=\{asOf\}[^>]*data-local>/, "the as-of instant is localised like every other time");
-  assert.match(CARD, /"the last build"/, "no as_of still says what the count is relative to");
+  assert.match(CARD, /: RECORDED_AT_BUILD\}/, "no as_of still says what the count is relative to");
+  assert.equal(RECORDED_UPDATE, "as of the recorded update,");
+  assert.equal(RECORDED_AT_BUILD, "as recorded at the last build:", "the floor still names the build the count was baked at");
   assert.match(PANEL, /<CalendarCard event=\{e\} roll=\{roll\} asOf=\{calendar\?\.as_of \?\? null\} \/>/);
   assert.match(EVENT, /<CalendarCard event=\{event\} roll=\{roll\} asOf=\{calendar\.as_of \?\? null\} full past=\{sections\.after\} \/>/);
   // The count itself is still the office's seconds: not worked out from the clock.
   assert.equal(whenLine(SAMPLE.coming[0]), "starts in 1 d 2 h");
   assert.equal(/Date\.now|new Date\(\)\.getTime/.test(CARD), false, "a client-side countdown crept in without its edge cases");
+});
+
+// POS-1564 (Castle Solange, 11 December 2026): "'ENDS IN 25 D 23 H' carries '(as of Fri 11 Dec, …)' … at a glance it reads like a live countdown."
+// A source pin, the weakest instrument (no suite renders an .astro file without a build): it reads the card's markup between the phase word and
+// the end of the phase line. event-pages.test.mjs reads the same order off the BUILT event pages.
+test("POS-1564: the recorded update comes BEFORE the count, never after it, and the count is never drawn without it", () => {
+  const markup = markupOf(CARD);
+  const line = markup.slice(markup.indexOf('<span class="cal-when">'), markup.indexOf("</p>", markup.indexOf('<span class="cal-when">')));
+  assert.ok(line.length > 40, "the when line was not found in the card");
+  const asof = line.indexOf("data-when-asof"), count = line.indexOf("{when}");
+  assert.ok(asof >= 0, "the recorded-update words are gone from the when line");
+  assert.equal((line.match(/\{when\}/g) ?? []).length, 1, "the count is drawn once");
+  assert.ok(count > line.indexOf("</span>", asof), `the count is drawn before or inside the recorded-update words: ${line}`);
+  assert.equal(/\(as of /.test(line), false, "the old trailing '(as of …)' is back after the count");
 });
 
 // ── 4. the place ─────────────────────────────────────────────────────────────
