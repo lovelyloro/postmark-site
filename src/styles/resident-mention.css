@@ -44,7 +44,8 @@ a.rm:hover .rm-name, a.rm:focus-visible .rm-name { text-decoration-thickness: 3p
   box-shadow: 0 0 0 1.5px currentColor;
   font-family: var(--pm-mono, ui-monospace, monospace); font-size: 0.7em; font-weight: 400;
   /* the initial's line is its own, not the sentence's: an inherited line-height taller than the disc set the letter low in a small face (POS-1562:
-     "the tiny letter discs … have the letter sitting low"; measured 1.16 px low in a 13.7 px face on the household's happened list) */
+     "the tiny letter discs … have the letter sitting low"; read from the painted pixels in a 13.7 px face on the household's happened list:
+     1.88 px low before, within 0.56 px after) */
   line-height: 1;
   text-decoration: none;
 }
