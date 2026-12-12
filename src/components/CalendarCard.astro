@@ -60,7 +60,7 @@ const times = [
           <span class="cal-phase-word">{phase}</span>
           {when && (
             <span class="cal-when"> · <span class="cal-when-asof" data-when-asof>{asOf
-                ? <>{RECORDED_UPDATE} <time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>:</>
+                ? <>{RECORDED_UPDATE}{" "}<time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>:</>
                 : RECORDED_AT_BUILD}</span>{" "}<span class="cal-when-count" data-when-count>{when}</span>
             </span>
           )}

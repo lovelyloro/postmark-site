@@ -81,7 +81,8 @@ test("the office's 'announced' phase is a coming-up event, not a host announceme
 test("the 'starts in' line is led by the instant the office read it, since the page is built and it does not tick", () => {
   assert.match(CARD, /\{when &&/);
   assert.match(CARD, /data-when-asof/);
-  assert.match(CARD, /\{RECORDED_UPDATE\} <time datetime=\{asOf\}/);
+  // the space is an expression: Astro drops a bare space between `{…}` and a tag inside a fragment, and the frame read "update,Sat 14 Nov"
+  assert.match(CARD, /\{RECORDED_UPDATE\}\{" "\}<time datetime=\{asOf\}/);
   assert.match(CARD, /<time datetime=\{asOf\}[^>]*data-local>/, "the as-of instant is localised like every other time");
   assert.match(CARD, /: RECORDED_AT_BUILD\}/, "no as_of still says what the count is relative to");
   assert.equal(RECORDED_UPDATE, "as of the recorded update,");
