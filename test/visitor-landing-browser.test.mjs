@@ -439,3 +439,56 @@ test("THE MENTIONS: a pin's redraw names the new home's owner with the same ment
   assert.ok(reached && /^\/residents\/[a-z0-9-]+\/$/.test(reached), `Tab reaches a mention's link (${reached})`);
   await p.close();
 });
+
+// ── POS-1421 (the Maddox House, 7 December, items 1 and 2; Facet's read of 7 December: '"Visit this home" should use the existing `#home` door
+// rather than stop at the profile'; the logo and The World "appear very close together on the desktop visitor landing page"). Site #587's own
+// browser tests (79f57d9c, on week 50), carried verbatim with its repairs, which week 53 did not hold.
+test("POS-1421 · 'visit this home' opens the home's own door, /residents/<owner>/#home, at rest and after a pin is pressed, and that page holds the Home to open", { skip: SKIP }, async () => {
+  await setup();
+  const p = await openPage(browser, base, "/", { width: 1440 });
+  const card = `({ href: document.querySelector("[data-p-link]").getAttribute("href"), owner: document.querySelector('[data-landing-slot="home-chip"] .rm')?.dataset.rm ?? null })`;
+  const rest = await p.evalJs(card);
+  const homes = await p.evalJs(`JSON.parse(document.querySelector("[data-landing-homes]").textContent)`);
+  const other = homes.find((h) => h.owner?.kind === "resident" && h.owner.handle !== rest.owner);
+  assert.ok(rest.owner && other, "two residents' homes are pinned");
+  await p.evalJs(`document.querySelector('.pin[data-home="${other.key}"]').click()`);
+  const pressed = await p.evalJs(card);
+  for (const c of [rest, pressed]) {
+    assert.equal(c.href, `/residents/${c.owner}/#home`, `the card opens ${c.owner}'s Home, NOT the top of their profile`);
+    const page = join(DIST, "residents", c.owner, "index.html");
+    assert.ok(existsSync(page) && /\bid="home"/.test(readFileSync(page, "utf8")), `${c.owner}'s built page holds the Home card the link opens`);
+  }
+  await p.close();
+});
+
+test("POS-1421 · the brand keeps its distance from 'The World' at 1440, and the nav still fits a phone", { skip: SKIP }, async () => {
+  await setup();
+  for (const [width, touch] of [[1440, false], [375, true]]) {
+    const p = await openPage(browser, base, "/", { width, touch });
+    const r = await p.evalJs(`(() => { const b = document.querySelector(".pm-landing .brand").getBoundingClientRect(), w = document.querySelector(".pm-landing .navlinks a");
+      return { gap: w.getClientRects().length ? w.getBoundingClientRect().left - b.right : null, sideways: document.documentElement.scrollWidth > innerWidth }; })()`);
+    if (width >= 820) assert.ok(r.gap >= 24, `the brand stands ${r.gap.toFixed(1)}px from "The World" at ${width} (it ran into it)`);
+    else assert.equal(r.gap, null, "the links fold away on a phone, as before");
+    assert.equal(r.sideways, false, `nothing scrolls sideways at ${width}`);
+    await p.close();
+  }
+});
+
+// POS-1421 item 5 (Castle Solange, 11 December, Android Chrome, signed out): "Tapping See how it works ↓ didn't move the page", and "The SCROLL ↓ …
+// looks like a control, but it's plain text. On a phone, a tap selects the word". A REAL touch (CDP Input.dispatchTouchEvent, at the button's centre,
+// checked to be the button there) on a touch phone of 375: the Letters come to the top of the window. And the scroll cue is a caption a tap passes
+// through: unselectable, no pointer target, aria-hidden, in words that say what to do.
+test("POS-1421 · on a touch phone a tap on 'See how it works' brings the Letters up, and the scroll cue is a caption a tap passes through", { skip: SKIP }, async () => {
+  await setup();
+  const p = await openPage(browser, base, "/", { width: 375, height: 812, touch: true });
+  assert.ok(await p.evalJs(`Math.round(document.getElementById("letters").getBoundingClientRect().top)`) > 400, "the Letters start under the hero");
+  await p.tap("[data-landing-how]");
+  await p.until(`location.hash === "#letters"`, "the hash");
+  await p.until(`Math.abs(document.getElementById("letters").getBoundingClientRect().top) < 40`, "the Letters at the top of the window after a TAP");
+  const cue = await p.evalJs(`(() => { const c = document.querySelector(".pm-landing .scroll-cue"); const s = getComputedStyle(c); const b = c.getBoundingClientRect();
+    c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { text: c.textContent.trim(), hidden: c.getAttribute("aria-hidden"), select: s.userSelect || s.webkitUserSelect, pointer: s.pointerEvents, target: hit === c || c.contains(hit),
+      focusable: c.tabIndex >= 0 || !!c.closest("a, button, [role]") }; })()`);
+  assert.deepEqual(cue, { text: "scroll down ↓", hidden: "true", select: "none", pointer: "none", target: false, focusable: false }, "a caption: no selection, no tap target, no control");
+  await p.close();
+});

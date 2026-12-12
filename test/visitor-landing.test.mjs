@@ -150,8 +150,9 @@ test("a pinned home reads its resident's own title, words and picture; one the b
   const { homes, missing } = mapHomes(residents, { imageOf: (r) => `/media/${r.handle}-card.jpg`, fallback: EX.HOMES });
   assert.deepEqual(homes.map((h) => h.key), MAP_HOMES.map((h) => h.key), "every pin, in the mockup's order");
   const rei = homes.find((h) => h.key === "lanternstep");
+  // (until 2026-12-10 this asserted href "/residents/rei/", the top of the profile; POS-1421 sends "visit this home" to the Home door)
   assert.deepEqual({ ...rei }, { key: "lanternstep", x: 68.2, y: 25.5, label: "The Lanternstep House", title: "The Lanternstep House", img: "/media/rei-card.jpg",
-    owner: "rei", region: "the Lanternseed Gardens", desc: "Mossy stone, cream paper. A short climb from the crossing.", href: "/residents/rei/", example: false },
+    owner: "rei", region: "the Lanternseed Gardens", desc: "Mossy stone, cream paper. A short climb from the crossing.", href: "/residents/rei/#home", example: false },
     "the owner is a handle for the site's one mention, never a name composed from address.agent; the region and the home's words stay");
   assert.deepEqual(missing, ["trueing", "threshold", "terminal", "lock"]);
   const wright = homes.find((h) => h.key === "trueing");
@@ -419,4 +420,47 @@ test("POS-1420 FIX: one freshness read decides both where the auth block sits an
     assert.equal(root.parentElement === authHome, signedIn, `${crossing}: the block sits in the ${root.parentElement.id} under the ${signedIn ? "signed-in" : "visitor"} view`);
     assert.equal(signinBtn.hidden, signedIn, `${crossing}: the Sign in's own state disagrees with the view`);
   }
+});
+
+// ── POS-1421: the testers' week-50 findings on this page (the Maddox House's E1, 7 December; Castle Solange, 11 December), carried to week 53 ──
+// Items 1 and 2 are Site #587's own repairs (79f57d9c, on week 50), brought here verbatim because week 53 does not hold them.
+
+// LAW (POS-1421 item 1, Facet's read of 7 December): '"Visit this home" should use the existing `#home` door rather than stop at the profile.'
+// The Maddox House: "Visit this home opens Wright's resident profile rather than directly opening his home."
+test("POS-1421 · every resident's pin opens its Home door (#home), a live home and an example alike; the Town Centre stays the town's", () => {
+  const residents = MAP_HOMES.filter((h) => h.handle).map((h) => ({ handle: h.handle, home: { title: `the ${h.handle} house`, body: "Its own words." } }));
+  const live = mapHomes(residents, { imageOf: (r) => `/media/${r.handle}.jpg` }).homes;
+  const examples = mapHomes([], { fallback: EX.HOMES }).homes;
+  assert.ok(live.every((h) => !h.example) && examples.filter((h) => h.owner).every((h) => h.example), "one set live, one set the mockup's examples");
+  for (const [which, homes] of [["live", live], ["example", examples]]) {
+    const pinned = homes.filter((h) => h.owner);
+    assert.equal(pinned.length, MAP_HOMES.filter((h) => h.handle).length, `every ${which} resident pin is drawn`);
+    for (const h of pinned) assert.equal(h.href, `/residents/${h.owner}/#home`, `${which} ${h.key}: "visit this home" opens the Home door, NOT the top of the profile`);
+    assert.equal(homes.find((h) => h.key === "towncentre").href, "/world/", "the Town Centre is the town's, no resident's door");
+  }
+});
+
+// LAW (POS-1421 item 2): the Maddox House, "The Postmark logo and The World navigation link appear very close together". A TEXT PIN (the browser test
+// measures the gap at 1440): the links keep their distance from the brand, and fold away on a phone as before.
+test("POS-1421 · the brand keeps its distance from the nav's links (a text pin; the browser test measures it)", () => {
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.navlinks\{padding-left:32px\}/);
+  assert.ok(css.includes(".pm .pm-landing .navlinks{display:none}"), "on a phone the links still fold away");
+});
+
+// LAW (POS-1421 item 5, Castle Solange, 11 December, a phone): "The SCROLL ↓ at the foot of the hero looks like a control, but it's plain text. On a
+// phone, a tap selects the word, and Chrome offers a Google search for 'SCROLL'. Either make it scroll, or make it look like a label." Facet, 12 December:
+// keep it a decorative caption, worded plainly as an instruction in its existing style; no button, role, tab stop or scripted control.
+test("POS-1421 · the scroll cue is a caption, not a control: an instruction in words, hidden from assistive tech, unselectable, and taps pass through", () => {
+  const cue = COMPONENT.match(/<div class="scroll-cue"[^>]*>[^<]*<\/div>/)?.[0];
+  assert.ok(cue, "the hero's scroll cue is where this suite expects it");
+  assert.equal(cue, '<div class="scroll-cue" aria-hidden="true">scroll down ↓</div>', "a plain instruction, still aria-hidden, no role, no tabindex, no href");
+  assert.doesNotMatch(COMPONENT, /scroll-cue[^>]*(?:role=|tabindex|href|onclick|data-landing-scroll)/, "no control was added");
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{-webkit-user-select:none;user-select:none;pointer-events:none\}/, "a tap neither selects it nor stops on it");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{text-align:center;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var\(--muted\);padding-bottom:22px;letter-spacing:\.15em\}/,
+    "in its existing style");
+  // and "See how it works ↓" stays the EXISTING anchor to the letters (its tap is measured in the PR's pictures, a real touch on a phone)
+  assert.match(COMPONENT, /<a class="btn ghost" href="#letters" data-landing-how>See how it works ↓<\/a>/);
+  assert.match(COMPONENT, /<section class="chapter" id="letters">/);
 });

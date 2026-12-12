@@ -757,6 +757,29 @@ test("BUILT: the approved PAST layout: an ended event draws no future-tense 'Who
   assert.ok(textOf(live).includes("Who is coming") && live.includes("data-rsvp"), "while it runs the page keeps its RSVP block");
 });
 
+// POS-1564 (Castle Solange, 11 December 2026): "'ENDS IN 25 D 23 H' carries '(as of Fri 11 Dec, …)' … at a glance it reads like a live countdown."
+// Read off the built event pages: the phase line names the recorded update BEFORE the office's count, for the three phases the fixture's
+// calendar carries, and the count is the fixture's seconds, not anything worked out from a clock.
+test("BUILT · POS-1564: an event's count reads as its recorded update: 'as of the recorded update, <as_of>:' comes before 'starts in' / 'ends in' / 'ended … ago'", () => {
+  // the line as it reads: its tags dropped WITHOUT a space for each (textOf's spaces would hide a word run into the instant, as "update,Sat")
+  const phaseLine = (html) => {
+    const i = html.lastIndexOf("<p", html.indexOf('class="cal-phase"'));
+    return html.slice(html.indexOf(">", i) + 1, html.indexOf("</p>", i)).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  };
+  const asOf = "as of the recorded update, Sat 14 Nov, 21:00 UTC:";
+  for (const [id, count] of [[COMING, "starts in 3 h"], [LIVE, "ends in 2 h"], [SORBET, "ended 2 d 22 h ago"]]) {
+    const html = eventHtml(id);
+    assert.ok(html, `${id}'s page was not built`);
+    const line = phaseLine(html);
+    assert.ok(line.includes(asOf), `${id}: no recorded update in the phase line: "${line}"`);
+    assert.ok(line.includes(count), `${id}: the fixture's count is not in the phase line: "${line}"`);
+    assert.ok(line.indexOf(asOf) < line.indexOf(count), `${id}: the count reads before its recorded update, as a live clock would: "${line}"`);
+    // and they read as one phrase: the prefix, one real space, the count (tags dropped with no space put in their place, so a dropped space shows)
+    assert.ok(line.includes(`${asOf} ${count}`), `${id}: the recorded update and the count are not joined by one space: "${line}"`);
+    assert.equal(/\(as of /.test(line), false, `${id}: the old trailing "(as of …)" is back: "${line}"`);
+  }
+});
+
 test("BUILT · POS-1418: each announcement says whose it is by the office's mark: the office's notice \"From the office\", the host's \"From the host\", newest first, under no heading that calls them all the host's", () => {
   const rows = (id) => {
     const box = section(eventHtml(id) ?? "", "data-announcements");
