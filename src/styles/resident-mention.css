@@ -43,17 +43,20 @@ a.rm:hover .rm-name, a.rm:focus-visible .rm-name { text-decoration-thickness: 3p
   background: rgba(205, 194, 171, 0.15);
   box-shadow: 0 0 0 1.5px currentColor;
   font-family: var(--pm-mono, ui-monospace, monospace); font-size: 0.7em; font-weight: 400;
-  /* the initial's line is its own, not the sentence's: an inherited line-height taller than the disc set the letter low in a small face (POS-1562:
-     "the tiny letter discs … have the letter sitting low"; read from the painted pixels in a 13.7 px face on the household's happened list:
-     1.88 px low before, within 0.56 px after) */
-  line-height: 1;
   text-decoration: none;
 }
-/* a letter's face is placed by its letter's baseline (a picture's by its own lower edge), so centring the letter would have dropped the whole disc
-   on its line (2.0–2.7 px beside the name where the sentence's line was taller than the disc, measured on seven surfaces): the letter sits on the
-   sentence's baseline, which keeps the disc within 0.6 px of where it was there; where the line was no taller than the disc (a card's title), the
-   letter's disc sits 3 px higher, nearer a picture's. A picture's face keeps its own place; a surface that places the face itself still does. */
-.rm-face:not(:has(img)) { vertical-align: baseline; }
+/* The initial, centred, with its disc kept in place (POS-1562: "the tiny letter discs … have the letter sitting low"). TWO RULES THAT ONLY WORK
+   TOGETHER, so they are applied together or not at all: a browser that cannot read the selector keeps the alignment it had.
+   · The initial's line is its own, not the sentence's: an inherited line-height taller than the disc set the letter low in a small face (read from
+     the painted pixels in a 13.7 px face on the household's happened list: 1.88 px low before, within 0.56 px after).
+   · A letter's face is placed by its letter's baseline (a picture's by its own lower edge), so centring the letter alone dropped the whole disc on
+     its line (2.0–2.7 px beside the name where the sentence's line was taller than the disc, measured on seven surfaces): the letter sits on the
+     sentence's baseline, which keeps the disc within 0.6 px of where it was there; where the line was no taller than the disc (a card's title),
+     the letter's disc sits 3 px higher, nearer a picture's. A picture's face keeps its own place; a surface that places the face itself still does. */
+@supports selector(.rm-face:not(:has(img))) {
+  .rm-face { line-height: 1; }
+  .rm-face:not(:has(img)) { vertical-align: baseline; }
+}
 .rm.is-neutral .rm-face { box-shadow: 0 0 0 1.5px rgba(205, 194, 171, 0.35); }
 /* On the letter paper the neutral hairline and ring are the paper's own ink, quietly: the night's cream hairline all but vanished on cream (POS-1562,
    Castle Solange: "the underline nearly disappears against the cream"; measured 1.2:1 on the calendar card). Still the surface's own ink, never a
