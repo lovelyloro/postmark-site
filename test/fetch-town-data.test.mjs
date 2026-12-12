@@ -122,7 +122,7 @@ function fixtureFetch({ door = true, stamp = null, roster = "array" } = {}) {
     // The posts door answering the idea class with nobody's idea posted yet
     // (POS-290). Keyed on the full query, so the quest answer above still
     // answers every other /posts read; the idea tests drive its other answers.
-    ["/posts?class=idea", { as_of: "2026-07-02T00:00:00.000Z", class: "idea", finished: ["shipped", "declined", "duplicate"], total: 0, posts: [] }],
+    ["/posts?class=idea", { as_of: "2026-07-02T00:00:00.000Z", class: "idea", finished: ["launched", "declined", "duplicate"], total: 0, posts: [] }],
     // Keyed on the bare path so ANY /letters?... query lands here — which is
     // exactly how an office treats a query param it does not know.
     ["/letters", door

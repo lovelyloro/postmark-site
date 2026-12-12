@@ -1,0 +1,501 @@
+// conversations-pin.test.mjs — the Musical-Chairs Mantis: a reader can PAUSE the Conversations page's updates, and can PIN one conversation so the town's talk
+// never moves it.
+//
+//   node --test test/conversations-pin.test.mjs
+//
+// THE BUG. The office serves the live conversations newest voice first (postmark-office src/voices.mjs, the page's read: live.sort by latest, newest
+// first) and the page keeps that order, moving only the cards out of place. At a busy gathering that is every few seconds, and the card that moves is
+// the reader's OWN: someone in their room speaks, the room is lifted out and put back at the top, the browser's scroll anchor goes with it, and the
+// reader is left looking at whichever room slid into the gap. Reproduced live on the town, 2026-12-06: reading "aboard the Post Office", one voice
+// there, and "Welcome Lounge, Pando Plains" was under the eye, the room 1,724 px above. Postmark#4992 asked for a pin as a suggestion; this is the
+// same need held to WCAG 2.2 SC 2.2.2 Pause, Stop, Hide (Level A): content that updates on its own, beside other content, needs a way for the user
+// to stop it.
+//
+// HOW. The page's own markup, its two scripts and its stylesheet are READ OUT OF the .astro source and served in a minimal harness page, exactly as
+// conversations-circles.test.mjs does (no build needed). Headless Chrome is driven over CDP and every /api/* request is answered with INVENTED
+// rooms, residents and words; the live office is never read. MANTIS_PAGE (a file path) points a run at a COPY of the page, which is how these were
+// seen red on main before the pin existed. A Chrome that cannot be found FAILS the file (a skipped render is not a passed one).
+
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import http from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const PAGE_SRC = readFileSync(process.env.MANTIS_PAGE || join(ROOT, "town/pages/conversations/index.astro"), "utf8").replace(/\r\n/g, "\n");
+const between = (s, a, b, from = 0) => { const i = s.indexOf(a, from); const j = s.indexOf(b, i + a.length); assert.ok(i > -1 && j > i, `the page still carries ${a}`); return s.slice(i + a.length, j); };
+const MAIN = between(PAGE_SRC, '<main class="pm-wrap convo">', "</main>");
+const INLINE = between(PAGE_SRC, "<script is:inline>", "</script>");
+const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf("</script>", PAGE_SRC.indexOf("<script is:inline>")));
+// the page's styles: its own sheet, after the room card and pane theme it imports (src/styles/conversation-host.css, CORE-177, carried onto week 52;
+// test/conversations-circles.test.mjs loads them the same way), so a pinned room's pane has the heights the page really gives it
+const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
+const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>harness</title></head><body class="pm convo">
+<main class="pm-wrap convo">${MAIN}</main>
+<script>window.__pmHumanNames = {};</script>
+<script>${INLINE}</script>
+<script type="module">${MODULE.replaceAll('from "@/lib/', 'from "/src/lib/')}</script>
+</body></html>`;
+const HAS_READER = false, READER_FILE = null;
+let RESIDENTS_META = null, RESIDENTS_META_DELAY_MS = 0;
+function serve({ withReader }) {
+  const server = http.createServer((req, res) => {
+    const path = decodeURIComponent((req.url || "/").split("?")[0]);
+    const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
+    if (path === "/world-engine/residents-meta.json" && RESIDENTS_META) { setTimeout(() => send(200, "application/json", JSON.stringify(RESIDENTS_META)), RESIDENTS_META_DELAY_MS); return; }
+    if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
+    if (path.startsWith("/src/lib/") && /^\/src\/lib\/[A-Za-z0-9._-]+\.mjs$/.test(path) && existsSync(join(ROOT, path))) return send(200, "text/javascript", readFileSync(join(ROOT, path)));
+    if (path === "/world-engine/spectator/circle-reader.mjs" && withReader && HAS_READER) return send(200, "text/javascript", readFileSync(READER_FILE));
+    send(404, "text/plain", "not found");
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900 } = {}) {
+  const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => b.send(m, p, sessionId);
+  await S("Page.enable"); await S("Runtime.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 })); window.__pwned = 0;` });
+  // CORE-156: a visitor is really signed out. The pages of one run share a browser profile, so a token an earlier signed-in page left for this origin is removed.
+  else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
+  await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
+  const calls = [];
+  const listener = (m) => {
+    if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = m.params;
+    const u = new URL(request.url);
+    const key = u.pathname.replace(/^\/api/, "") + u.search;
+    calls.push({ method: request.method, path: key, body: request.postData ?? null });
+    const a = office(request.method, key, request.postData ?? null);
+    if (a === "fail") { S("Fetch.failRequest", { requestId, errorReason: "ConnectionRefused" }).catch(() => {}); return; }
+    S("Fetch.fulfillRequest", { requestId, responseCode: a.status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "access-control-allow-origin", value: "*" }], body: Buffer.from(JSON.stringify(a.body)).toString("base64") }).catch(() => {});
+  };
+  b.listeners.push(listener);
+  await S("Page.navigate", { url: `${base}/conversations/${hash}` });
+  const evalJs = async (expression) => {
+    const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+    return r.result.value;
+  };
+  const until = async (js, what, ms = 15_000) => {
+    // a predicate that reads an element the page has not drawn yet throws inside the page: that is "not yet", never a failure (the wait still has to come true)
+    for (const t0 = Date.now(); Date.now() - t0 < ms;) { let ok = false; try { ok = await evalJs(js); } catch { /* the page is not that far yet */ } if (ok) return; await new Promise((r) => setTimeout(r, 80)); }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const tick = () => evalJs(`document.dispatchEvent(new CustomEvent("pm:spoke")); true`);      // the page's own "ask for a repaint now"
+  // CORE-156: `tick` is the reader's OWN say (pm:spoke), and a reply that lands on that paint is shown at once. `poll` is an ordinary ask of the list (the
+  // page's hashchange path, the same tick the 7 s timer makes), with nobody having spoken: new replies wait behind "N new".
+  let polls = 0;
+  const poll = () => evalJs(`history.replaceState(null, "", "#poll-${++polls}"); window.dispatchEvent(new HashChangeEvent("hashchange")); true`);
+  // the harness page carries no stylesheet; a test that measures what is DRAWN (a message uncut, a row inside its pane) adds the page's own, read out of the source
+  const styled = () => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
+  return { evalJs, until, calls, tick, poll, styled, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+}
+
+
+// ── the invented town: three rooms talking at once (invented places, residents and words) ──────────────────────────────────────
+
+const T0 = Date.parse("2026-12-06T19:00:00.000Z"), MIN = 60_000;
+const ROOMS = [["t-inn", "the Lantern Inn", ["ash-a", "birch-b", "cedar-c"]], ["t-mill", "the Mill Steps", ["elm-e", "fern-f", "gale-g"]], ["t-quay", "the Quay", ["heath-h", "iris-i", "juniper-j"]]];
+function town() {
+  let id = 70000;
+  const rooms = {};
+  ROOMS.forEach(([rid, place, people], k) => {
+    rooms[rid] = { id: rid, place, voices: Array.from({ length: 22 }, (_, i) => { const at = T0 + k * 7 * MIN + i * MIN; return { id: ++id, handle: people[i % people.length], standing: "the-town/resident", said: `${place}: invented line ${i + 1}.`, at_ms: at }; }) };
+  });
+  const st = { rooms, closed: [], pinned: [], down: false, archive: [], nextId: () => ++id };
+  st.say = (rid, said) => { const r = st.rooms[rid]; const last = Math.max(...Object.values(st.rooms).flatMap((x) => x.voices.map((v) => v.at_ms))); r.voices.push({ id: st.nextId(), handle: r.voices[0].handle, standing: "the-town/resident", said, at_ms: last + MIN }); };
+  st.settle = (rid) => { const r = st.rooms[rid]; delete st.rooms[rid]; st.closed.push(r); };
+  return st;
+}
+const iso = (ms) => new Date(ms).toISOString();
+const threadOf = (r, live) => ({ id: r.id, live, place: r.place, at: { x: 0, y: 0 }, started: iso(r.voices[0].at_ms), latest: iso(r.voices.at(-1).at_ms), voice_count: r.voices.length,
+  participants: [...new Set(r.voices.map((v) => v.handle))], voices: r.voices.map((v) => ({ ...v, at: iso(v.at_ms) })) });
+// THE OFFICE'S ORDER: live conversations newest voice first (postmark-office, the page's read)
+const answer = (st, older) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-06T06:00:00.000Z",
+  live: Object.values(st.rooms).sort((a, b) => b.voices.at(-1).at_ms - a.voices.at(-1).at_ms).map((r) => threadOf(r, true)),
+  // the newest page of finished rooms, or (asked with before=) the older page behind "Show earlier"
+  closed: (older ? st.archive : st.closed).map((r) => threadOf(r, false)), pinned: st.pinned,
+  earlier: older || !st.archive.length ? { source: "memory", remaining: 0, before: null } : { source: "memory", remaining: st.archive.length, before: "2026-12-06T08:00:00.000Z" } });
+const office = (st) => (method, path) => {
+  if (!path.startsWith("/world/conversations") || /[?&](room|circle)=/.test(path)) return { status: 404, body: { error: "bounce", code: 404 } };
+  if (st.down) return { status: 503, body: { error: "the office is resting", code: 503 } };
+  return { status: 200, body: answer(st, /[?&]before=/.test(path)) };
+};
+
+let browser = null, server = null;
+async function boot() {
+  if (!browser) { const chrome = findChrome(); assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN. (This fails rather than skips.)"); browser = await launch(chrome); }
+  if (!server) { const s = await serve({ withReader: false }); server = { s, base: `http://127.0.0.1:${s.address().port}` }; }
+  return { b: browser, base: server.base };
+}
+after(async () => { browser?.close(); if (server) { server.s.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.s.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
+
+const CARD = (rid) => `document.querySelector('[data-thread="${rid}"]')`;
+const ORDER = `[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`;
+const PIN = (rid) => `${CARD(rid)}.querySelector("[data-pin]")`;
+const READY = `(() => [...document.querySelectorAll("[data-live] .c-thread")].length === 3 && !!document.querySelector('[data-thread="t-mill"] .c-voice'))()`;
+// what the reader sees: the room and the line under a point of the screen, where the pinned room sits, and its own scroll
+const EYE = (y) => `(() => { const el = document.elementFromPoint(innerWidth / 2, ${y}); const c = el && el.closest(".c-thread"); const v = el && el.closest(".c-voice");
+  return { room: c ? c.getAttribute("data-thread") : null, line: v ? v.querySelector(".c-said")?.textContent : null }; })()`;
+const AT = (rid) => `(() => { const c = ${CARD(rid)}; if (!c) return null; const l = c.querySelector(".c-voices"); return { top: Math.round(c.getBoundingClientRect().top), scroll: Math.round(l.scrollTop), height: Math.round(l.clientHeight), held: !!c.closest("[data-held]"), mark: c.__mantis || null }; })()`;
+// the reader reads part-way up the room (not at its newest line, so the room's own talk does not scroll them down)
+const READ_UP = (rid) => `(() => { const l = ${CARD(rid)}.querySelector(".c-voices"); const rows = l.querySelectorAll(".c-voice"); l.scrollTop = rows[9].offsetTop - l.offsetTop; ${CARD(rid)}.__mantis = "the same node"; return true; })()`;
+const settle = () => new Promise((r) => setTimeout(r, 350));
+
+async function pinnedPage(width, height) {
+  const { b, base } = await boot();
+  const st = town();
+  const p = await openPage(b, base, { office: office(st), width, height });
+  // the tests of one run share a browser profile: a pin an earlier test left for this origin is cleared, so each starts with none
+  await p.until(`document.readyState === "complete"`, "the page");
+  await p.evalJs(`localStorage.removeItem("pm.conversations.pinned"); location.reload(); true`);
+  await p.until(READY, "three live rooms");
+  await p.styled(); await settle();
+  return { p, st };
+}
+
+for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 844]]) {
+  test(`MANTIS · on ${label}: a pinned room stays under the reader while its OWN room and every other room speak (the card, the line, the scroll)`, async () => {
+    const { p, st } = await pinnedPage(width, height);
+    try {
+      assert.ok(await p.evalJs(`!!${PIN("t-mill")}`), "every room offers a Pin");
+      // the reader is part-way up the room when they decide to pin it: pressing Pin keeps their place in it
+      await p.evalJs(READ_UP("t-mill")); await settle();
+      const reading = await p.evalJs(AT("t-mill"));
+      await p.evalJs(`${PIN("t-mill")}.click(); true`);
+      await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "the Mill Steps in the pinned box");
+      await settle();
+      const pinned = await p.evalJs(AT("t-mill"));
+      assert.equal(pinned.mark, "the same node", "Pin moves the card the reader is in, it does not rebuild it");
+      assert.equal(pinned.scroll, reading.scroll, "pressing Pin keeps the reader's place inside the room");
+      const y = Math.round(height * 0.45);
+      const before = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
+      assert.equal(eye.room, "t-mill", "the reader is looking at the Mill Steps");
+      assert.equal(await p.evalJs(`${PIN("t-mill")}.getAttribute("aria-pressed")`), "true");
+      assert.equal(await p.evalJs(`${PIN("t-mill")}.textContent`), "Unpin");
+      let n = 0;
+      for (const [rid, what] of [["t-mill", "the reader's own room"], ["t-quay", "another room"], ["t-inn", "a third room"], ["t-mill", "their own room again"]]) {
+        st.say(rid, `${rid}: a new invented line ${++n}.`);
+        const said = n;
+        await p.poll();
+        await p.until(`[...document.querySelectorAll(".c-said")].some((s) => s.textContent.endsWith("line ${said}."))`, `voice ${said} drawn`);
+        await settle();
+        const now = await p.evalJs(AT("t-mill"));
+        assert.equal(now.held, true, `after a voice in ${what}: still pinned`);
+        assert.equal(now.mark, "the same node", `after a voice in ${what}: the same card (its open circles, scroll and focus came with it), not a rebuilt one`);
+        assert.equal(now.top, before.top, `after a voice in ${what}: the room has not moved on the screen (${before.top}px → ${now.top}px)`);
+        assert.equal(now.scroll, before.scroll, `after a voice in ${what}: the reader's place inside the room has not moved`);
+        assert.deepEqual(await p.evalJs(EYE(y)), eye, `after a voice in ${what}: the same room and the same line are under the reader's eye`);
+      }
+      // the lists below keep the office's order, without the pinned room in them (it is drawn once, not twice)
+      assert.deepEqual(await p.evalJs(`[...document.querySelectorAll("[data-live] .c-thread")].map((c) => c.getAttribute("data-thread"))`), ["t-inn", "t-quay"], "Happening now: the office's order, the pinned room drawn once (in its box)");
+      assert.equal(await p.evalJs(`document.querySelectorAll('[data-thread="t-mill"]').length`), 1);
+    } finally { await p.close(); }
+  });
+}
+
+test("MANTIS · settlement: the pin follows its room into the record and says so, keeps the reading height, and never leaves an empty pin", async () => {
+  const { p, st } = await pinnedPage(390, 844);
+  try {
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
+    await p.evalJs(READ_UP("t-mill")); await settle();
+    const before = await p.evalJs(AT("t-mill"));
+    assert.equal(await p.evalJs(`document.querySelector("[data-held-note]").hidden`), true, "a live pinned room needs no note");
+    // settlement: the room finishes (same id, live: false) and the office serves it among the finished conversations
+    st.settle("t-mill"); await p.poll();
+    await p.until(`!${CARD("t-mill")}.classList.contains("is-live")`, "the room is finished");
+    await settle();
+    const settled = await p.evalJs(AT("t-mill"));
+    assert.equal(settled.held, true, "still pinned when it settles");
+    assert.equal(settled.mark, "the same node");
+    assert.equal(settled.height, before.height, "the reading box keeps its height when the room finishes (no jump under the reader)");
+    assert.equal(settled.scroll, before.scroll, "and the reader's place in it");
+    assert.match(await p.evalJs(`document.querySelector("[data-held-note]").textContent`), /settled and is now part of the town's record/);
+    assert.equal(await p.evalJs(`document.querySelector("[data-closed] [data-thread='t-mill']")`), null, "Gone quiet does not draw it a second time");
+    // it leaves the newest finished page too: the last of it stays, the note says where it went, and this browser forgets the pin
+    st.closed = []; await p.poll();
+    await p.until(`/moved into the town's record/.test(document.querySelector("[data-held-note]").textContent)`, "the gone note");
+    assert.equal((await p.evalJs(AT("t-mill"))).mark, "the same node", "the last of the room this page read is still on screen to finish reading");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), null, "and the pin is forgotten in this browser");
+    // a reader who comes back finds no empty pin
+    await p.evalJs(`location.reload(); true`);
+    await p.until(`document.querySelectorAll("[data-live] .c-thread").length === 2`, "the page again");
+    await settle();
+    assert.equal(await p.evalJs(`document.querySelector("[data-held-section]").hidden`), true, "no pinned box: never a pin pointing at nothing");
+    // Unpin from the gone state clears the box (checked on a fresh page below)
+  } finally { await p.close(); }
+});
+
+test("MANTIS · the pin is the reader's: one at a time, kept across a reload while its room lives, and Unpin puts the room back in the office's order", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "the Mill Steps pinned");
+    // pinning another sends the first home: one pinned conversation, never two, and the first goes home WHOLE (the same card: the place the reader
+    // had in it and any circles they opened come with it), not rebuilt
+    await p.evalJs(READ_UP("t-mill")); await settle();
+    const home = await p.evalJs(AT("t-mill"));
+    await p.evalJs(`${PIN("t-inn")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-inn"]')`, "the Lantern Inn pinned");
+    // the page also polls on its own (every 7 s) while a test runs: each check below WAITS for its state rather than reading the instant after a press
+    await p.until(`!!document.querySelector('[data-live] [data-thread="t-mill"]') && ${PIN("t-mill")}.getAttribute("aria-pressed") === "false"`, "the Mill Steps home, its button saying Pin");
+    assert.equal(await p.evalJs(`document.querySelectorAll("[data-held] .c-thread").length`), 1, "one pinned conversation");
+    const back = await p.evalJs(AT("t-mill"));
+    assert.equal(back.mark, "the same node", "the Mill Steps went home as the same card, not a rebuilt one");
+    assert.equal(back.scroll, home.scroll, "with the reader's place in it");
+    // a reload keeps it (this browser only: nothing is sent to the office)
+    await p.evalJs(`location.reload(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-inn"] .c-voice')`, "the pin after a reload");
+    assert.equal(p.calls.filter((c) => c.method !== "GET").length, 0, "pinning asked the office for nothing and told it nothing");
+    // Unpin: back in its place in the office's order, the box hidden
+    await p.styled(); await settle();
+    await p.evalJs(`${PIN("t-inn")}.focus(); ${PIN("t-inn")}.click(); true`);
+    await p.until(`document.querySelector("[data-held-section]").hidden`, "the box hidden");
+    await p.until(`${ORDER}.join() === "t-quay,t-mill,t-inn"`, "the office's order again, newest voice first").catch(async (e) => { assert.deepEqual(await p.evalJs(ORDER), ["t-quay", "t-mill", "t-inn"], "the office's order again, newest voice first"); throw e; });
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), null);
+    assert.equal(await p.evalJs(`document.activeElement === ${PIN("t-inn")}`), true, "the keyboard stays on the button that was pressed");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · the page's markup: the pinned box sits under the speaking box and above Happening now, hidden when empty, and the one-conversation view hides it with the lists", () => {
+  const held = MAIN.indexOf("data-held-section"), say = MAIN.indexOf('<section class="c-say" data-say>'), live = MAIN.indexOf('<section class="c-live"');
+  assert.ok(held > -1, "the page has a pinned box");
+  assert.ok(say < held && held < live, "under the speaking box (a reader can speak and still see the room they follow), above Happening now");
+  assert.match(MAIN, /<section class="c-held" data-held-section hidden>/, "hidden until something is pinned: it leaves no space");
+  assert.match(STYLE, /html\.c-selecting \.convo > \*:not\(\.c-head\):not\(\[data-selected\]\)/, "the one-conversation view still hides every other section of the page, the pinned box included");
+});
+
+// ── PAUSE (WCAG 2.2 SC 2.2.2 Pause, Stop, Hide: "a mechanism for the user to pause, stop, or hide it") ─────────────────────────────────────────────
+
+const LINES = `document.querySelectorAll(".c-said").length`;
+
+for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 844]]) {
+  test(`MANTIS · PAUSE on ${label}: nothing on the page moves or grows while paused (no reorder, no new line, no room arriving), the waiting talk is counted, and Resume brings it all in`, async () => {
+    const { p, st } = await pinnedPage(width, height);
+    try {
+      await p.until(`!document.querySelector("[data-updates]").hidden`, "the updates line");
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").tagName`), "BUTTON", "the control is a real button (keyboard, screen reader), not a hover");
+      assert.equal(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), "Updating as the town talks.");
+      await p.evalJs(READ_UP("t-mill")); await settle();
+      const y = Math.round(height * 0.45);
+      // the reader scrolls the page so the Mill Steps fill the screen, as they would to read it
+      await p.evalJs(`window.scrollTo(0, scrollY + ${CARD("t-mill")}.getBoundingClientRect().top - 10); true`); await settle();
+      const order = await p.evalJs(ORDER), lines = await p.evalJs(LINES), at = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
+      assert.equal(eye.room, "t-mill");
+      await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").getAttribute("aria-pressed")`), "true");
+      assert.equal(await p.evalJs(`document.querySelector("[data-pause]").textContent`), "Resume");
+      // the town talks: the reader's own room, another room, and a room that did not exist
+      st.say("t-mill", "t-mill: while paused 1."); await p.poll(); await settle();
+      st.say("t-quay", "t-quay: while paused 2."); await p.poll(); await settle();
+      st.rooms["t-new"] = { id: "t-new", place: "the Orchard Gate", voices: [{ id: st.nextId(), handle: "kestrel-k", standing: "the-town/resident", said: "the Orchard Gate: a new room.", at_ms: Date.parse("2026-12-06T23:00:00.000Z") }] };
+      await p.poll();
+      await p.until(`/New talk in 3 conversations\./.test(document.querySelector("[data-updates-words]").textContent)`, "the waiting talk counted");
+      assert.deepEqual(await p.evalJs(ORDER), order, "paused: no room moved, none arrived");
+      assert.equal(await p.evalJs(LINES), lines, "paused: no new line was drawn anywhere");
+      const still = await p.evalJs(AT("t-mill"));
+      assert.equal(still.top, at.top, "paused: the room the reader is in has not moved on the screen");
+      // wherever the reader has scrolled, the paused line is on screen, with Resume in reach
+      const bar = await p.evalJs(`(() => { const r = document.querySelector("[data-updates]").getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), resume: document.querySelector("[data-pause]").getBoundingClientRect().height > 0 }; })()`);
+      assert.ok(bar.top >= 0 && bar.bottom <= height && bar.bottom > 0, `the paused line is on screen while the reader reads further down (${bar.top}..${bar.bottom})`);
+      assert.equal(bar.resume, true);
+      assert.equal(still.scroll, at.scroll, "nor their place inside it");
+      assert.deepEqual(await p.evalJs(EYE(y)), eye, "paused: the same line under the reader's eye");
+      assert.equal(await p.evalJs(`document.querySelectorAll("[data-closed] .c-pager").length <= 1`), true, "the finished list's pager is drawn once, not once per poll");
+      // Resume, the way a keyboard user presses it (focus, then press): everything waiting comes in at once, in the office's order
+      await p.evalJs(`document.querySelector("[data-pause]").focus(); document.querySelector("[data-pause]").click(); true`);
+      await p.until(`${ORDER}.length === 4`, "the new room");
+      assert.deepEqual(await p.evalJs(ORDER), ["t-new", "t-quay", "t-mill", "t-inn"], "resumed: the office's order, newest voice first");
+      assert.equal(await p.evalJs(LINES), lines + 3, "resumed: the three waiting lines are drawn");
+      assert.equal(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), "Updating as the town talks.");
+      assert.equal(await p.evalJs(`document.activeElement === document.querySelector("[data-pause]")`), true, "the keyboard stays on the control");
+    } finally { await p.close(); }
+  });
+}
+
+test("MANTIS · PAUSE: speaking resumes (the reader sees their own words land), and Pause holds a pinned room still too", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
+    const lines = await p.evalJs(LINES);
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    st.say("t-mill", "t-mill: into the pinned room while paused."); await p.poll(); await settle();
+    assert.equal(await p.evalJs(LINES), lines, "paused means everything: the pinned room waits too");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /New talk in 1 conversation\./);
+    // the reader speaks (the page's own event for a say that landed): the page resumes
+    await p.evalJs(`document.dispatchEvent(new CustomEvent("pm:spoke")); true`);
+    await p.until(`[...document.querySelectorAll(".c-said")].some((x) => x.textContent === "t-mill: into the pinned room while paused.")`, "the waiting line, on speaking");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pause]").getAttribute("aria-pressed")`), "false", "resumed");
+    assert.equal(await p.evalJs(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`), true, "and still pinned");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · PAUSE in the markup: one control, above the pinned box and the lists, hidden until the page has read the town", () => {
+  const bar = MAIN.indexOf("data-updates"), held = MAIN.indexOf("data-held-section"), live = MAIN.indexOf('<section class="c-live"');
+  assert.ok(bar > -1 && bar < held && held < live, "the updates line governs everything below it");
+  assert.equal(MAIN.split("data-pause").length - 1, 1, "one Pause control");
+  assert.match(MAIN, /<p class="c-updates" data-updates hidden>/);
+  assert.match(MAIN, /<span data-updates-words role="status">/, "the waiting count is announced politely, never as an alert");
+});
+
+// ── Facet's review of #569 at 65fc09e1: two ways round Pause, a class the notices already used, and a pin left behind by "Show earlier" ──────────
+
+const NOTICE = { title: "The ferry runs late tonight", text: "An invented notice for this test.", place: "the Quay" };
+
+test("MANTIS · PAUSE holds the notices above the rooms too, and says the office's silence in the paused line instead of inserting it above the rooms (Facet on #569)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(READ_UP("t-mill")); await settle();
+    await p.evalJs(`window.scrollTo(0, scrollY + ${CARD("t-mill")}.getBoundingClientRect().top - 60); true`); await settle();
+    const y = 450, at = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    // a notice is pinned while the reader is paused: it waits
+    st.pinned = [NOTICE]; await p.poll(); await settle();
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true, "paused: the new notice is not drawn above the rooms");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /The notices have changed too\./);
+    // the office falls silent while the reader is paused: said in the paused line, nothing inserted above the rooms
+    st.down = true; await p.poll(); await settle();
+    assert.equal(await p.evalJs(`document.querySelectorAll("[data-office-down]").length`), 0, "paused: no outage line is inserted among the rooms");
+    assert.match(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /The office isn't answering just now/);
+    const still = await p.evalJs(AT("t-mill"));
+    assert.equal(still.top, at.top, "paused: the notice and the silence moved nothing on the screen");
+    assert.equal(still.scroll, at.scroll);
+    assert.deepEqual(await p.evalJs(EYE(y)), eye, "the same line under the reader's eye");
+    // the office answers again; Resume brings the notice in
+    st.down = false; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(`document.querySelector("[data-updates-words]").textContent`), /isn't answering/, "the silence line goes when the office answers");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.until(`!document.querySelector("[data-pinned]").hidden && /The ferry runs late tonight/.test(document.querySelector("[data-pinned]").textContent)`, "the notice, on Resume");
+  } finally { await p.close(); }
+});
+
+// ── Truey f3's independent review at 81e1fad5, with Facet: the paused line said "The notices have changed too." after any poll ──────────
+const WORDS = `document.querySelector("[data-updates-words]").textContent`;
+const CHANGED = /The notices have changed too\./;
+const NOTICE_2 = { title: "The well is open again", text: "A second invented notice.", place: "the Mill Steps" };
+
+test("MANTIS · PAUSE on a phone: a poll that brings the same empty notices says nothing about them (Truey f3 on #569: the paused line made a false statement)", async () => {
+  const { p, st } = await pinnedPage(390, 844);
+  try {
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    assert.equal(await p.evalJs(WORDS), "Paused. Nothing new yet.");
+    // the office serves no notices before and after: nothing has changed, and the line must not say it has
+    for (let i = 0; i < 3; i++) { await p.poll(); await settle(); }
+    assert.equal(await p.evalJs(WORDS), "Paused. Nothing new yet.", "unchanged empty notices: no sentence about them");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true);
+    // and Resume after unchanged polls leaves the empty box empty
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`); await settle();
+    assert.equal(await p.evalJs(WORDS), "Updating as the town talks.");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned]").hidden`), true);
+  } finally { await p.close(); }
+});
+
+test("MANTIS · PAUSE: the notices sentence follows a REAL change from the drawn notices (unchanged, added, removed, changed back), and Resume draws the latest list (Facet on #569)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  const DRAWN = `[...document.querySelectorAll("[data-pinned] .c-pin-title")].map((h) => h.textContent)`;
+  try {
+    // one notice is drawn before the reader pauses
+    st.pinned = [NOTICE]; await p.poll();
+    await p.until(`!document.querySelector("[data-pinned]").hidden`, "the first notice");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    // unchanged, not empty: no sentence (a fresh copy of the same notice, as a new answer would bring it)
+    st.pinned = [{ ...NOTICE }]; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "unchanged notices: no sentence");
+    // a notice ADDED: the sentence, and nothing drawn yet
+    st.pinned = [NOTICE, NOTICE_2]; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED, "a notice added: said");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE.title], "paused: the added notice waits");
+    // changed BACK to what is drawn: the sentence goes
+    st.pinned = [NOTICE]; await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "changed back to the drawn notices: the sentence clears");
+    // a notice REMOVED (the drawn one retired): the sentence again
+    st.pinned = []; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED, "a notice removed: said");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE.title], "paused: the retired notice stays until Resume");
+    // and another change before Resume: Resume draws the LATEST list, not an earlier one
+    st.pinned = [NOTICE_2]; await p.poll(); await settle();
+    assert.match(await p.evalJs(WORDS), CHANGED);
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.until(`/The well is open again/.test(document.querySelector("[data-pinned]").textContent)`, "the latest notices, on Resume");
+    assert.deepEqual(await p.evalJs(DRAWN), [NOTICE_2.title], "Resume: exactly the latest list");
+    assert.equal(await p.evalJs(WORDS), "Updating as the town talks.");
+    // paused again after Resume: what Resume drew is now the drawn list, so an unchanged poll says nothing
+    await p.evalJs(`document.querySelector("[data-pause]").click(); true`);
+    await p.poll(); await settle();
+    assert.doesNotMatch(await p.evalJs(WORDS), CHANGED, "after Resume, the drawn list is the new baseline");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · the room's Pin button has its own class, and a notice card keeps the look it had (Facet on #569: notices already use .c-pin)", async () => {
+  const { p, st } = await pinnedPage(1280, 900);
+  try {
+    st.pinned = [NOTICE]; await p.poll();
+    await p.until(`!document.querySelector("[data-pinned]").hidden`, "the notice");
+    await p.styled(); await settle();
+    assert.equal(await p.evalJs(`${PIN("t-mill")}.classList.contains("c-pin")`), false, "the room's button does not borrow the notices' class");
+    assert.equal(await p.evalJs(`${PIN("t-mill")}.classList.contains("c-hold")`), true);
+    const card = await p.evalJs(`(() => { const c = document.querySelector("[data-pinned] .c-pin"); const s = getComputedStyle(c); return { tt: s.textTransform, radius: s.borderTopLeftRadius, cursor: s.cursor }; })()`);
+    assert.notEqual(card.tt, "uppercase", "a notice card is not set in capitals");
+    assert.notEqual(card.radius, "999px", "a notice card is not given a button's pill border");
+    assert.notEqual(card.cursor, "pointer", "a notice card does not look pressable");
+  } finally { await p.close(); }
+});
+
+test("MANTIS · a pin follows its room from the newest answer while the reader browses older finished conversations (Facet on #569: Show earlier)", async () => {
+  const { b, base } = await boot();
+  const st = town();
+  // an older page of finished rooms, behind "Show earlier"
+  st.archive = [{ id: "t-old", place: "the Old Pier", voices: [{ id: st.nextId(), handle: "ash-a", standing: "the-town/resident", said: "the Old Pier: an old finished room.", at_ms: Date.parse("2026-12-06T07:00:00.000Z") }] }];
+  const p = await openPage(b, base, { office: office(st), width: 1280, height: 900 });
+  try {
+    await p.until(`document.readyState === "complete"`, "the page");
+    await p.evalJs(`localStorage.removeItem("pm.conversations.pinned"); location.reload(); true`);
+    await p.until(READY, "three live rooms");
+    await p.styled(); await settle();
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
+    // the reader opens the older page
+    await p.until(`[...document.querySelectorAll("button")].some((x) => x.textContent.trim() === "Show earlier")`, "Show earlier");
+    await p.evalJs(`[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Show earlier").click(); true`);
+    await p.until(`!!document.querySelector('[data-closed] [data-thread="t-old"]')`, "the older page");
+    // meanwhile the pinned room says one more thing and finishes
+    st.say("t-mill", "t-mill: the last thing said.");
+    st.settle("t-mill"); await p.poll(); await settle();
+    await p.until(`!${CARD("t-mill")}.classList.contains("is-live")`, "the pinned room shows it has finished");
+    assert.equal((await p.evalJs(AT("t-mill"))).held, true, "still pinned");
+    assert.equal(await p.evalJs(`[...${CARD("t-mill")}.querySelectorAll(".c-said")].some((x) => x.textContent === "t-mill: the last thing said.")`), true, "with the room's newest words, not the old ones");
+    assert.match(await p.evalJs(`document.querySelector("[data-held-note]").textContent`), /settled and is now part of the town's record/);
+    assert.equal(await p.evalJs(`!!document.querySelector('[data-closed] [data-thread="t-old"]')`), true, "the reader is still on the older page they chose");
+  } finally { await p.close(); }
+});
+
+// THE WEEK-52 SEAM (POS-1503, the house carry of #569 onto train/2026-w52). Week 52's UI-42 says each message's age in words and rewords it every minute
+// (agoTick), in the two lists the page had then. The pin moves the reader's room into a third box, so the room they are following must keep its ages
+// counting like every other room, not freeze at the words it was drawn with. The tab coming back fires the same agoTick as the minute timer
+// (conversations-circles.test.mjs does the same).
+test("MANTIS · week 52's message ages keep counting in the pinned room, as in the lists (POS-1503's carry seam)", async () => {
+  const { p } = await pinnedPage(1280, 900);
+  try {
+    await p.evalJs(`${PIN("t-mill")}.click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"] .c-voice')`, "the Mill Steps pinned");
+    const LAST_AGO = (box, rid) => `(() => { const v = [...document.querySelectorAll('${box} [data-thread="${rid}"] .c-voice')].at(-1); return v && v.querySelector("time.c-ago"); })()`;
+    const at = await p.evalJs(`${LAST_AGO("[data-held]", "t-mill")}.getAttribute("datetime")`);
+    // five minutes after the pinned room's newest line, by the page's clock; the same <time> is checked, so a redraw can't pass for a reword
+    await p.evalJs(`(() => { window.__held = ${LAST_AGO("[data-held]", "t-mill")}; window.__list = ${LAST_AGO("[data-live]", "t-inn")};
+      Date.now = () => ${Date.parse(at) + 5 * MIN}; document.dispatchEvent(new Event("visibilitychange")); return true; })()`);
+    await p.until(`window.__list.textContent === "12 minutes ago"`, "the control: a room in the list reworded (its newest line is seven minutes older)");
+    await p.until(`window.__held.textContent === "5 minutes ago"`, "the pinned room's newest line reworded").catch(async (e) => {
+      assert.equal(await p.evalJs(`window.__held.textContent`), "5 minutes ago", "the pinned room's ages froze while the lists' counted on");
+    });
+    assert.equal(await p.evalJs(`window.__held.isConnected && !!window.__held.closest("[data-held]")`), true, "the same <time>, still in the pinned box");
+  } finally { await p.close(); }
+});

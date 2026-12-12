@@ -26,6 +26,9 @@ const SAMPLE = JSON.parse(read("test", "fixtures", "calendar.sample.json"));
 const COMMITTED = JSON.parse(read("src", "data", "postmark", "calendar.json"));
 const COMING = SAMPLE.coming[0];
 const PAGE = read("town", "pages", "events", "[host]", "[slug].astro");     // CORE-82: the event page lives at /events/<host>/<slug>/
+// the RSVP island's own script, to its </script>: on week 52 the host's island (#559, postmark#5192) follows it on the page, with its own
+// sign-in loader and writes, so a slice to the end of the file would count the host's code as the RSVP island's (the Site559 carry)
+const RSVP_ISLAND = ((i) => PAGE.slice(i, PAGE.indexOf("</script>", i)))(PAGE.indexOf("THE RSVP ISLAND"));
 
 // A stand-in for the office: records every call, answers with `answer`.
 function stubFetch(answer = { status: 200, json: { did: "rsvp", result: { harness: { kind: "mail" }, budget: 6, receipt: "ok" } } }) {
@@ -168,7 +171,7 @@ test("the office unreachable is its own answer: nothing was recorded", async () 
 // ── the page's island ────────────────────────────────────────────────────────
 
 test("the event page's island posts through rsvpBody/submitRsvp and paints with textContent, never innerHTML", () => {
-  const island = PAGE.slice(PAGE.indexOf("THE RSVP ISLAND"));
+  const island = RSVP_ISLAND;
   assert.ok(island.length > 100, "the island is on the page");
   assert.match(island, /rsvpBody\(/);
   assert.match(island, /submitRsvp\(/);
@@ -211,4 +214,293 @@ test("the receipt carries the office's wakes_note, and nothing when it sends non
   const note = "By mail: one letter per ferry crossing …";
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: null, wakes_note: note } } }).wakesNote, note);
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: null } } }).wakesNote, "");
+});
+
+// ── taking an RSVP back (postmark#5191) ──────────────────────────────────────
+//
+// A namespace import, so on a site without the change each arm fails on its own assertion rather than the file failing to load.
+import * as R from "../src/lib/rsvp.mjs";
+const need = (name) => { assert.equal(typeof R[name], "function", `rsvp.mjs has no ${name}`); return R[name]; };
+
+test("TAKE BACK · the body is the office's own rsvp act with withdraw: true, and nothing else rides", async () => {
+  assert.deepEqual(need("withdrawBody")({ event: "vermillion/ppsp-night-sky-with-nyx", handle: "leo-hart" }),
+    { do: "rsvp", args: { event: "vermillion/ppsp-night-sky-with-nyx", handle: "leo-hart", withdraw: true } });
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push({ url, init }); return { ok: true, status: 200, json: async () => ({ did: "rsvp", result: { event: "a/b", handle: "leo-hart", withdrawn: true, receipt: "withdrawn: leo-hart is off the guest list of a/b." } }) }; };
+  const r = await submitRsvp({ base: "https://office.test", token: "tok", body: need("withdrawBody")({ event: "a/b", handle: "leo-hart" }), fetchImpl });
+  assert.equal(seen[0].url, "https://office.test/household");
+  assert.equal(seen[0].init.headers["x-postmark-channel"], "web", "the human's act is filed as the human's (office-write.mjs)");
+  assert.deepEqual(JSON.parse(seen[0].init.body).args.withdraw, true);
+  assert.equal(r.kind, "recorded");
+  assert.equal(r.withdrawn, true);
+  assert.equal(r.title, R.WITHDRAWN_TITLE ?? "(none)");
+  assert.match(r.receipt, /off the guest list/);
+  assert.equal(r.title === "you're on the guest list", false, "a withdrawal never reads as joining");
+  assert.equal(r.rebuild, R.WITHDRAWN_REBUILD_LINE, "the coda speaks of the name leaving, not of an RSVP arriving");
+});
+
+test("TAKE BACK · a refusal is still the office's own words (not on the list, ended)", async () => {
+  const r = receiptOf({ ok: false, status: 409, json: { error: "bounce", defect: "leo-hart is not on the guest list of \"a/b\"", hint: "there is nothing to take back" } });
+  assert.deepEqual([r.kind, r.title, r.body], ["bounce", "leo-hart is not on the guest list of \"a/b\"", "there is nothing to take back"]);
+});
+
+test("TAKE BACK · offered only for the signed-in residents the office has on the list now; an unread list offers nothing", () => {
+  const onListOf = need("onListOf"), residentsOf = need("residentsOf");
+  assert.deepEqual(onListOf(["leo-hart", "pip"], ["fluffy", "leo-hart"]), ["leo-hart"]);
+  assert.deepEqual(onListOf(["leo-hart", "leo-hart", " "], ["leo-hart"]), ["leo-hart"]);
+  assert.deepEqual(onListOf(["pip"], ["leo-hart"]), []);
+  assert.deepEqual(onListOf([], null), []);
+  assert.deepEqual(residentsOf({ event: { rsvps: { total: 1, residents: ["leo-hart"] } } }), ["leo-hart"]);
+  assert.deepEqual(residentsOf({ event: { rsvps: { total: 0, residents: [] } } }), []);
+  assert.equal(residentsOf({ error: "bounce" }), null, "no list is unknown, never nobody");
+});
+
+test("TAKE BACK · the island asks the office for the list now, posts withdrawBody through submitRsvp, and paints text; the harness box teaches the call", () => {
+  const island = RSVP_ISLAND;
+  assert.match(island, /withdrawBody\(/);
+  assert.match(island, /leavePainter\(/);
+  assert.match(island, /residentsOf\(/);
+  assert.match(island, /eventReadUrl\(officeBase\(\), event\)/);
+  assert.equal(/innerHTML|insertAdjacentHTML|outerHTML/.test(island), false);
+  assert.match(PAGE, /data-rsvp-leave\b/);
+  assert.match(PAGE, /withdraw: true \} \}`/, "the 'RSVP from your harness' box shows the take-back call");
+});
+
+// ── FACET'S FIRST READ ON SITE #558 (2026-12-06, at ddf167d7) ───────────────────────────────────────────────────────────────────────────────
+// Three page gaps: (1) a sign-out, or a sign-in with no resident, hid the form and left its take-back buttons standing, and a late read from
+// the old sign-in could draw them back; (2) the buttons lived inside the open gate, so a cancelled event never offered them, though office
+// #1311 lets a cancelled event be left before it ends; (3) the buttons named residents by bare handle, not the site's one mention (CORE-178).
+// Each arm below FAILS on ddf167d7 (no leaveGate, no leavePainter, the block inside `gate.open`, the handle as textContent).
+
+// A small document: just enough of the DOM for the painter and the mention to draw into.
+class El {
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.dataset = {}; this.hidden = false; this.listeners = {}; this.style = { setProperty() {} }; }
+  append(...xs) { for (const x of xs) this.children.push(typeof x === "string" ? { text: x } : x); }
+  appendChild(x) { this.children.push(x); return x; }
+  replaceChildren(...xs) { this.children = []; this.append(...xs); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
+  click() { for (const f of this.listeners.click || []) f(); }
+  set className(v) { this.attrs.class = v; } get className() { return this.attrs.class ?? ""; }
+  set textContent(v) { this.children = [{ text: String(v) }]; }
+  get textContent() { return this.children.map((c) => (c.text !== undefined ? c.text : c.textContent)).join(""); }
+  find(pred) { if (pred(this)) return this; for (const c of this.children) { const f = c instanceof El ? c.find(pred) : null; if (f) return f; } return null; }
+}
+const DOC = { createElement: (t) => new El(t), createTextNode: (t) => ({ text: String(t) }) };
+const later = () => { let done; const p = new Promise((r) => { done = r; }); return { p, done }; };
+
+test("FACET 1 · a sign-out (or a sign-in with no resident) clears the take-back buttons, and a list that lands after it is dropped", async () => {
+  const leavePainter = need("leavePainter");
+  const box = new El("div"), list = new El("div");
+  const slow = later();
+  const painter = leavePainter({ doc: DOC, box, list, readList: () => slow.p, onPress() {} });
+  const first = painter.paint(["leo-hart"]);
+  painter.clear();                                   // signed out before the office answered
+  slow.done(["leo-hart"]);                           // ...the old sign-in's list arrives now
+  assert.equal(await first, false, "the late list is the old sign-in's");
+  assert.equal(list.children.length, 0, "no button comes back");
+  assert.equal(box.hidden, true);
+
+  const now = leavePainter({ doc: DOC, box, list, readList: async () => ["leo-hart"], onPress() {} });
+  assert.equal(await now.paint(["leo-hart"]), true);
+  assert.equal(list.children.length, 1); assert.equal(box.hidden, false);
+  now.clear();
+  assert.deepEqual([list.children.length, box.hidden], [0, true], "clear() takes every button and hides the box");
+});
+
+test("FACET 1 · of two paints, only the later one draws: an earlier sign-in's slower list can't overwrite the current one", async () => {
+  const leavePainter = need("leavePainter");
+  const box = new El("div"), list = new El("div");
+  const answers = [later(), later()];
+  let n = 0;
+  const painter = leavePainter({ doc: DOC, box, list, readList: () => answers[n++].p, onPress() {} });
+  const a = painter.paint(["pip"]);                  // the household that held pip
+  const b = painter.paint(["leo-hart"]);             // switched households
+  answers[1].done(["leo-hart"]); assert.equal(await b, true);
+  answers[0].done(["pip"]); assert.equal(await a, false);
+  assert.deepEqual(list.children.map((c) => c.dataset.rsvpLeaveAs), ["leo-hart"]);
+});
+
+test("FACET 1 · the page: every way out of the form (signed out, no resident) clears the buttons, and a late /me is dropped", () => {
+  const island = RSVP_ISLAND;
+  const show = island.slice(island.indexOf("const show = (which) =>"), island.indexOf("const line = (cls, text)"));
+  assert.match(show, /if \(which !== "form"\) \{ leaver\?\.clear\(\);/, "show('out') and show('none') take the buttons too");
+  assert.match(island, /const loader = signInLoader\(\{/, "the sign-in loads as turns (rsvp.mjs § signInLoader, tested below)");
+  assert.match(island, /leaver: \{ clear: \(\) => leaver\?\.clear\(\), paint: \(h\) => leaver\?\.paint\(h\) \}/);
+  assert.match(island, /document\.addEventListener\("pm:lens", load\);/);
+});
+
+test("FACET 2 · taking an RSVP back stays open on a cancelled event until it ends (office #1311), wider than the form's gate", () => {
+  const leaveGate = need("leaveGate");
+  for (const phase of OPEN_PHASES) {
+    assert.equal(leaveGate({ phase, cancelled: true }).open, true, `cancelled, ${phase}`);
+    assert.equal(leaveGate({ phase, cancelled: false }).open, true, phase);
+    assert.equal(rsvpGate({ phase, cancelled: true }).open, false, "the form itself still closes on a cancellation");
+  }
+  assert.equal(leaveGate({ phase: "ended", cancelled: true }).open, false, "an ended event's list is the record");
+  assert.equal(leaveGate({ phase: "ended" }).open, false);
+  assert.equal(leaveGate(null).open, false);
+});
+
+test("FACET 2 · the page draws the take-back block outside the open gate, by leaveGate, with the receipt beside it", () => {
+  const box = PAGE.slice(PAGE.indexOf("data-rsvp data-event={event.id}"), PAGE.indexOf('{!sections.after && (<section class="cal-how'));
+  const closed = box.indexOf("<p data-rsvp-closed>{gate.line}</p>");
+  const leaveAt = box.indexOf("data-rsvp-leave hidden");
+  assert.ok(closed > 0 && leaveAt > closed, "the block comes after the open/closed branch, not inside `gate.open`");
+  assert.match(box, /\{leave\.open && \(/);
+  assert.match(box, /\{\(gate\.open \|\| leave\.open\) && <div class="cal-rsvp-out" data-rsvp-receipt/);
+  assert.match(PAGE, /const leave = leaveGate\(event\);/);
+  const island = RSVP_ISLAND;
+  assert.match(island, /if \(box && \(form \|\| leaveBox\)\)/, "the island runs on a cancelled page that has buttons and no form");
+  assert.match(island, /if \(!form \|\| c\.mode === "none"\) return;/, "with no form, the loader still shows the buttons; fill() has nothing to fill");
+});
+
+test("FACET 3 · each resident on a button is the page's mention, as a span inside the button; a resident the faces don't name keeps the handle", async () => {
+  const leavePainter = need("leavePainter"), leaveLabelParts = need("leaveLabelParts");
+  assert.deepEqual(leaveLabelParts("leo-hart", false), ["Take back my RSVP (", { handle: "leo-hart" }, ")"]);
+  assert.deepEqual(leaveLabelParts("pip", true), ["Take back ", { handle: "pip" }, "'s RSVP"]);
+  const box = new El("div"), list = new El("div");
+  const asked = [];
+  const nameOf = (h) => { asked.push(h); if (h !== "leo-hart") return null; const s = new El("span"); s.className = "rm"; s.textContent = "Leo Hart"; return s; };
+  const pressed = [];
+  const painter = leavePainter({ doc: DOC, box, list, readList: async () => ["leo-hart", "pip"], nameOf, onPress: (h) => pressed.push(h) });
+  await painter.paint(["leo-hart", "pip"]);
+  const [leo, pip] = list.children;
+  assert.deepEqual(asked, ["leo-hart", "pip"]);
+  assert.equal(leo.find((n) => n.tagName === "SPAN")?.className, "rm", "the mention sits inside the button");
+  assert.equal(leo.find((n) => n.tagName === "A"), null, "and holds no link");
+  assert.equal(leo.textContent, "Take back Leo Hart's RSVP");
+  assert.equal(pip.textContent, "Take back pip's RSVP", "no face for pip: the plain handle, the honest floor");
+  leo.click(); assert.deepEqual(pressed, ["leo-hart"]);
+});
+
+test("FACET 3 · the page hands the painter the site's one mention as a span, from the build's faces (the conversation's, or the cancelled page's own)", () => {
+  const island = RSVP_ISLAND;
+  assert.match(island, /nameOf: \(h\) => residentOf\(h, \{ link: false \}\)/);
+  assert.match(island, /identityProvider\(document, \(\) => leaveFaces, \{ toFace: \(f\) => f, aliases: leaveAliases \}\)/);
+  assert.match(island, /box\.dataset\.faces \? box : document\.querySelector\("\[data-ev-circles\]"\)/);
+  assert.equal(/textContent = on\.length/.test(island), false, "the old bare-handle label is gone");
+  assert.match(PAGE, /const leaveFaces = leave\.open && !carriesSpeakerFaces\(sections\) \? publicFaces\(/);
+});
+
+// ── FACET'S SECOND READ ON SITE #558 (2026-12-06, at dd438aa5) ──────────────────────────────────────────────────────────────────────────────
+// (1) A write's success that lands after a sign-out repainted the take-back buttons from the old household's residents. Facet's replay:
+// withdraw one of two residents, sign out, then the success arrives, and the other resident's button comes back. (2) The take-back line
+// promised "RSVP again" on a cancelled event, which the office refuses. Each arm fails at dd438aa5 (no settleWrite, no leave.line).
+
+test("FACET 2nd · Facet's replay: withdraw one of two, sign out, the success lands: no button comes back and no receipt is painted", async () => {
+  const leavePainter = need("leavePainter"), settleWrite = need("settleWrite");
+  const box = new El("div"), list = new El("div");
+  let onList = ["leo-hart", "pip"];
+  const painter = leavePainter({ doc: DOC, box, list, readList: async () => onList, onPress() {} });
+  let turn = 1;                                       // the page's sign-in turn (load()'s loadTurn)
+  const handles = ["leo-hart", "pip"];
+  await painter.paint(handles);
+  assert.equal(list.children.length, 2);
+  const office = later(); const painted = [];
+  const at = turn;
+  const pending = settleWrite({ send: () => office.p, isCurrent: () => at === turn, paint: (r) => painted.push(r), repaint: () => painter.paint(handles) });
+  turn++; painter.clear();                            // signed out while the office was answering
+  onList = ["pip"];                                   // leo-hart is off the list now
+  office.done({ kind: "recorded" });
+  assert.equal(await pending, null, "the old sign-in's answer is dropped");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([list.children.length, box.hidden, painted.length], [0, true, 0], "no button for pip, no receipt");
+});
+
+test("FACET 2nd · a write still on its own sign-in settles as before: the receipt, and the buttons repainted only when it was recorded", async () => {
+  const settleWrite = need("settleWrite");
+  const seen = [];
+  const run = (r) => settleWrite({ send: async () => r, isCurrent: () => true, paint: (x) => seen.push(["paint", x.kind]), repaint: () => seen.push(["repaint"]) });
+  assert.deepEqual(await run({ kind: "recorded" }), { kind: "recorded" });
+  await run({ kind: "bounce" });
+  assert.deepEqual(seen, [["paint", "recorded"], ["repaint"], ["paint", "bounce"]]);
+});
+
+test("FACET 2nd · the page: both writes (the RSVP form and a take-back button) settle through settleWrite against the sign-in that sent them", () => {
+  const island = RSVP_ISLAND;
+  const calls = island.match(/await settleWrite\(\{[\s\S]*?\}\);/g) || [];
+  assert.equal(calls.length, 2, "the form's submit and the take-back press");
+  for (const c of calls) assert.match(c, /isCurrent: \(\) => at === loader\.current\(\)/);
+  assert.equal(/const r = await submitRsvp/.test(island), false, "no write paints its answer unguarded");
+  assert.ok((island.match(/const at = loader\.current\(\);/g) || []).length === 2);
+  assert.match(island, /if \(which !== "form"\) \{ leaver\?\.clear\(\); if \(receipt\) \{ receipt\.hidden = true; receipt\.replaceChildren\(\); \} \}/, "a sign-out takes a pending receipt too");
+  assert.match(island, /onBegin: \(\) => \{ sending = false; \}/, "a new sign-in isn't locked out by the old one's write");
+});
+
+test("FACET 2nd · a cancelled event's take-back line promises no RSVP the office would refuse", () => {
+  const leaveGate = need("leaveGate");
+  const open = leaveGate({ phase: OPEN_PHASES[0] });
+  assert.match(open.line, /RSVP again any time before it ends/);
+  const gone = leaveGate({ phase: OPEN_PHASES[0], cancelled: true });
+  assert.equal(/RSVP again/.test(gone.line), false);
+  assert.match(gone.line, /cancelled/);
+  assert.match(gone.line, /can't take a new one/);
+  assert.equal(leaveGate({ phase: "ended", cancelled: true }).line, "");
+  assert.match(PAGE, /<p class="soft">\{leave\.line\}<\/p>/);
+});
+
+test("the take-back buttons are styled: the island draws them, so the scoped sheet reaches them through :global()", () => {
+  // Found making the whole-page pictures (Facet's second read): Astro scopes the page's <style> by attribute, `.cal-rsvp-btn[data-astro-cid-…]`,
+  // and a button the island creates carries no such attribute, so it showed as a bare browser button. Fails at dd438aa5.
+  const css = PAGE.slice(PAGE.lastIndexOf("<style>"));
+  assert.match(css, /\.cal-rsvp-btn, \.cal-rsvp-leave-btns :global\(\.cal-rsvp-btn\) \{/);
+  assert.match(css, /\.cal-rsvp-leave-btns :global\(\.cal-rsvp-btn-quiet\) \{/);
+  assert.equal(/^\s*\.cal-rsvp-btn-quiet \{/m.test(css), false, "no scoped-only rule left for a class only the island draws");
+});
+
+// ── FACET'S THIRD READ ON SITE #558 (2026-12-07, at 7601f1af) ───────────────────────────────────────────────────────────────────────────────
+// "Switch A → B while A's guest-list read is pending; hold B's /me, then let A's list arrive. A's take-back button appears in B's lens until
+// B's /me finishes." The fix: each load begins by clearing the buttons (signInLoader). These arms drive the caller path itself, the loader with
+// a delayed /me, not just two painter calls; each fails at 7601f1af (no signInLoader).
+
+test("FACET 3rd · Facet's replay: A's list lands while B's /me is held; no A button in B's lens, then B's own", async () => {
+  const leavePainter = need("leavePainter"), signInLoader = need("signInLoader");
+  const box = new El("div"), list = new El("div");
+  const lists = { a: later(), b: later() };
+  let lens = "a";
+  const painter = leavePainter({ doc: DOC, box, list, readList: () => lists[lens].p, onPress() {} }); // each read is the list of the lens it starts in
+  const reads = [];
+  const leaver = { clear: () => painter.clear(), paint: (h) => { reads.push(h); return painter.paint(h); } };
+  const mes = { a: later(), b: later() };
+  const shown = [];
+  const loader = signInLoader({ readMe: () => mes[lens].p, show: (w) => { shown.push(w); if (w !== "form") painter.clear(); }, leaver });
+  const loadA = loader.load();
+  mes.a.done({ handles: ["a-res"] }); await loadA;   // A signed in; A's list read is now in flight
+  assert.deepEqual(reads, [["a-res"]]);
+  lens = "b"; const loadB = loader.load();            // switched to B; B's /me is held
+  lists.a.done(["a-res"]);                            // A's list arrives now
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([list.children.length, box.hidden], [0, true], "no A button while B's /me is pending");
+  mes.b.done({ handles: ["b-res"] }); await loadB;
+  lists.b.done(["b-res"]); await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(list.children.map((c) => c.dataset.rsvpLeaveAs), ["b-res"], "then B's own button, from B's own read");
+  assert.deepEqual(shown, ["form", "form"]);
+  assert.equal(loader.current(), 2);
+});
+
+test("FACET 3rd · a /me that lands after a later load is dropped; no fresh sign-in shows the way in and clears the buttons", async () => {
+  const signInLoader = need("signInLoader");
+  const seen = [], cleared = [], painted = [];
+  const mes = [later(), later()];
+  let n = 0;
+  const loader = signInLoader({ readMe: () => mes[n++].p, show: (w) => seen.push(w), onChoice: (c) => seen.push("choice:" + c.mode),
+    leaver: { clear: () => cleared.push(1), paint: (h) => painted.push(h) }, onBegin: () => seen.push("begin") });
+  const first = loader.load(), second = loader.load();
+  mes[1].done(null);                                   // the second (current) load: signed out
+  mes[0].done({ handles: ["a-res"] });                 // the first answers late
+  assert.equal(await first, null);
+  assert.equal(await second, null);
+  assert.deepEqual(seen, ["begin", "begin", "out"], "the late /me painted nothing and chose nothing");
+  assert.deepEqual([cleared.length, painted.length], [2, 0], "each load cleared the buttons as it began");
+});
+
+test("FACET 3rd · a sign-in with residents fills the choice, shows the form and paints its own buttons; one with none shows the way to add one", async () => {
+  const signInLoader = need("signInLoader");
+  const run = async (me) => { const seen = []; const l = signInLoader({ readMe: async () => me, show: (w) => seen.push(w),
+    onChoice: (c) => seen.push(c.mode), leaver: { clear() {}, paint: (h) => seen.push(h) } }); await l.load(); return seen; };
+  assert.deepEqual(await run({ handles: ["leo-hart"] }), ["one", "form", ["leo-hart"]]);
+  assert.deepEqual(await run({ residents: [] }), ["none", "none"]);
+  assert.deepEqual(await run({ visitor: true, handles: ["x"] }), ["none", "none"], "a visitor holds no resident");
 });

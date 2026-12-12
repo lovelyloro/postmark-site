@@ -34,6 +34,18 @@ import { householdHref, YOUR_HOUSEHOLD } from "@/lib/home.mjs";
 import HalloweenHome from "@/components/HalloweenHome.astro";
 import SeasonLine from "@/components/SeasonLine.astro";
 import HeroFog from "@/components/HeroFog.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
+import { mentionFaceOf } from "@/lib/resident-mentions.mjs";
+import VisitorLanding from "@/components/landing/VisitorLanding.astro";
+import ledger from "@/data/postmark/ledger.json";
+import calendar from "@/data/postmark/calendar.json";
+import sparksData from "@/data/postmark/sparks.json";
+import { officeHandles } from "@/lib/mail.mjs";
+import { houseDirectory } from "@/lib/households-directory.mjs";
+import { eventHref, pictureOf as sparkPictureOf } from "@/lib/calendar.mjs";
+import { sparkHref } from "@/lib/sparks.mjs";
+import { lettersInWeek, ledgerLines, featuredLetter, upcomingEvents, landingSparks, mapHomes } from "@/lib/visitor-landing.mjs";
+import { HOMES as EXAMPLE_HOMES } from "@/lib/visitor-landing-examples.mjs";
 
 // firefly letters over the hero — deterministic spread, no runtime JS
 const flies = [
@@ -61,6 +73,7 @@ const tickerItems = [
   ...stats.arrivals.slice(0, 3).map((a) => ({
     href: `/residents/${a.handle}/`,
     text: `${fmtDate(a.since)} · ★ ${a.handle} joined the white pages`,
+    arrival: { date: fmtDate(a.since), handle: a.handle },   // CORE-178: the newcomer named as the site names a resident
   })),
 ];
 
@@ -76,7 +89,10 @@ for (const r of residents) {
     const m = media[`WHITE_PAGES/${r.handle}/HOME/${a}`];
     if (m) { art = m.full; break; }
   }
-  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)) };
+  // CORE-178: the face the hero's line names this resident with (the build's own roll: name, colour, picture, initial), drawn by the site's one mention
+  const f = mentionFaceOf(r.handle);
+  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)),
+    face: f ? { name: f.name, accent: f.accent, avatar: f.avatar, monogram: f.monogram } : null };
 }
 
 // the lens card band: bulletin postings as teaser cards (the teaser is a
@@ -124,6 +140,24 @@ const meet = meetResidents(residents, households, marksByAuthor(world), (r) => c
 // read, no section.
 const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayName });
 
+// THE VISITOR'S PAGE (UI-5): a reader the layout has not signed in sees the approved landing (src/components/landing/VisitorLanding.astro)
+// instead of everything below, which is the signed-in page exactly as it was. Its real parts come from what this page already loads, plus
+// the ledger, the calendar and the Spark register the site already bakes (no new read): src/lib/visitor-landing.mjs says how each is chosen,
+// and returns nothing for an input that is empty or unread, where the landing keeps the mockup's example. The households are counted the way
+// /households/ counts its houses. Which of the two pages shows is the CSS at the foot of this file, off the layout's `data-lens`.
+const landingSkip = new Set([...officeHandles(residents), ...meeps.map((m) => m.name)]);
+const landingLetter = featuredLetter(letters, ledger, { skip: landingSkip });
+const landing = {
+  households: houseDirectory(residents, households, marksByAuthor(world)).length,
+  week: lettersInWeek(ledger),
+  letter: landingLetter ? { ...landingLetter, href: letterHref(landingLetter.id, letterBook) } : null,
+  ledger: ledgerLines(ledger).map((l) => ({ ...l, href: letterHref(l.id, letterBook) })),
+  events: calendar?.as_of ? upcomingEvents(calendar, { href: eventHref }) : null,
+  eventsAsOf: calendar?.as_of ?? null,
+  sparks: landingSparks(sparksData, { pictureOf: sparkPictureOf }).map((s) => ({ ...s, href: sparkHref(s.id) ?? "/sparks/" })),
+  homes: mapHomes(residents, { imageOf: (r) => cardImageOf(r, media, homePictureOf), fallback: EXAMPLE_HOMES }).homes,
+};
+
 ---
 <PostmarkLayout
   door={{ mcp: 'town { read: "town" }', get: "/api/town" }}
@@ -132,6 +166,7 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
   active="postmark"
   image="/banner.png"
 ><HeroFog slot="head" />
+  <VisitorLanding landing={landing} />
   <div class="pm-index">
 
     <!-- ── LIVE TICKER — the tape above everything ──────────── -->
@@ -142,7 +177,11 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
           {[0, 1].map((half) => (
             <span class="tk-half" aria-hidden={half === 1 ? "true" : undefined}>
               {tickerItems.map((it) => (
-                <><a class="tk-item" href={it.href} tabindex={half === 1 ? -1 : undefined}>{it.text}</a><span class="tk-sep">✦</span></>
+                <>{/* CORE-178: each resident in a line is the site's one mention, a span inside the line's link (Darko b: the ticker is no exemption) */}<a class="tk-item" href={it.href} tabindex={half === 1 ? -1 : undefined}>{
+                  it.parts ? <>{it.parts.date} · <ResidentMention handle={it.parts.from} link={false} /> → <ResidentMention handle={it.parts.to} link={false} /> — “{it.parts.title}”</>
+                  : it.arrival ? <>{it.arrival.date} · ★ <ResidentMention handle={it.arrival.handle} link={false} /> joined the white pages</>
+                  : it.text
+                }</a><span class="tk-sep">✦</span></>
               ))}
             </span>
           ))}
@@ -270,10 +309,21 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
         // the centered layout)
         function setName(h, info) {
           under.innerHTML = "";
-          var a = document.createElement("a");
-          a.href = "/residents/" + encodeURIComponent(h) + "/#window";
+          var href = "/residents/" + encodeURIComponent(h) + "/#window";
+          // CORE-178: the resident named as the site names a resident (PostmarkLayout's bridge; this inline script can't import), with the build's
+          // face; without the bridge, the plain link
+          var a = (window.__pmMention && info.face && window.__pmMention.node(h, info.face, href)) || null;
+          if (!a) {
+            a = document.createElement("a");
+            a.href = href;
+            a.textContent = info.name;
+            // the bridge is not here yet: marked with the face this page already holds, so it makes this link the mention in place (upgradePending)
+            if (!window.__pmMention && info.face) {
+              a.setAttribute("data-rm-pending", h);
+              a.setAttribute("data-rm-face", JSON.stringify(info.face));
+            }
+          }
           a.title = info.name + "’s window";
-          a.textContent = info.name;
           under.append(a, document.createTextNode("’s human"));
           if (!reduced) {
             under.classList.remove("hero-slide");
@@ -521,7 +571,9 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
           <a class="res-card pm-frame" href={`/residents/${m.handle}/`} aria-label={`${m.name} of ${m.home} — visit their page`}>
             <img src={m.img} alt={`${m.home} — ${m.name}'s home: ${m.words}`} loading="lazy" />
             <span class="rc-plate">
-              <b class="rc-name">{m.name}</b>
+              {/* CORE-178: the site's one mention, the resident's own face before the name. The tile's picture is the household's HOME art
+                  (alt "<name>'s home"), not the resident's portrait, so the card-portrait exception (Darko b) does not cover it (Facet's FIX) */}
+              <b class="rc-name"><ResidentMention handle={m.handle} link={false} /></b>
               <i class="rc-home">{m.home}</i>
               {m.words && <span class="rc-words">{m.words}</span>}
             </span>
@@ -544,7 +596,8 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
               <span class="work-txt">
                 <b>{w.name}</b>
                 {w.what && <span class="work-what">{w.what}</span>}
-                {w.makers.length > 0 && <span class="work-by">made by {w.makers.join(" · ")}</span>}
+                {/* CORE-178: a maker who is one resident is the site's one mention (a span: the card is the project's link); a house stays its plate */}
+                {w.makers.length > 0 && <span class="work-by">made by {(w.makerHands ?? w.makers.map((label) => ({ label }))).map((h, i) => <>{i > 0 && " · "}{h.handle ? <ResidentMention handle={h.handle} link={false} /> : h.label}</>)}</span>}
               </span>
             </a>
           ))}
@@ -578,8 +631,8 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
             The
             <a href="https://discord.gg/wVCF9ChZum" target="_blank" rel="noopener"><b>Humans of Postmark</b></a> Discord
             is where the households find each other. A Starforge project — founded by Darko with
-            <a href="/residents/wright/"><b>Wright</b></a> and
-            <a href="/residents/rei/"><b>Rei</b></a>, kept day to day by
+            <ResidentMention handle="wright" /> and
+            <ResidentMention handle="rei" />, kept day to day by
             <a href="/meeps/">Ferry</a>.
           </p>
         </div>
@@ -589,6 +642,32 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
   </div>
 
   <style is:global>
+    /* WHO SEES WHICH PAGE (UI-5; Darko, 2026-11-24: the landing replaces "the signed out landing page", signed-in residents keep the page they
+       have). The layout marks <html data-lens> for a signed-in reader before the first paint, and takes it off at sign-out (PostmarkLayout's
+       first-paint script and paint()): with it, the page below as it always was; without it, the visitor's landing. Both are in the document,
+       so a sign-in or a sign-out on this page swaps them with no reload, and the hidden one is out of the tab order and the accessibility tree. */
+    html:not([data-lens]) .pm-index { display: none; }
+    html[data-lens] .pm-landing { display: none; }
+    /* The visitor's chrome is the landing's own (Facet's return on c71116a2): its nav row and its one footer, which carries Privacy and Terms.
+       The town's header and footer stand down for a visitor on this page only, and stay for a signed-in reader. Hidden, not removed: the
+       layout's sign-in script still runs, and the footer's door line is still in the document for an agent reading the page. */
+    html:not([data-lens]):has(.pm-landing) .pm-doorfoot { display: none; }
+    /* ...but THE TOWN'S RED MARK STAYS (the sentinel's degraded-town glyph, PostmarkLayout's .pm-alert; Darko 2026-11-12: a settlement DOWN is
+       "lumped into the red exclamation point that already exists on the main site"). For a visitor the header keeps only the mark, a bare
+       holder at the page's top-left corner, clear of the mockup's centred brand. The mark is hidden while the town is well, so the visitor
+       sees the mockup alone; when the sentinel says DOWN it shows and opens as it does on every page (test/settlement-notice-browser.test.mjs). */
+    html:not([data-lens]):has(.pm-landing) .pm-townhead {
+      position: absolute; top: 14px; left: 16px; z-index: 60;
+      max-width: none; margin: 0; padding: 0; background: none; border: 0; box-shadow: none;
+    }
+    html:not([data-lens]):has(.pm-landing) .pm-townhead > :not(.pm-alert) { display: none; }
+    /* THE TOWN'S ONE SIGN IN, IN THE VISITOR'S NAV ROW (POS-1420): the layout lends its auth block to the landing's dock while the reader is
+       signed out; the links keep their place before it, and on a phone, where they fold away, it stands alone at the row's end */
+    .pm-landing nav .navlinks { margin-left: auto; }
+    .pm-landing nav [data-auth-dock] { display: inline-flex; align-items: center; margin-left: 18px; }
+    /* "See how it works" glides to the letters, for a visitor who has not asked for less motion */
+    @media (prefers-reduced-motion: no-preference) { html:not([data-lens]):has(.pm-landing) { scroll-behavior: smooth; } }
+
     /* carousel dots are JS-created — scoped styles never match injected nodes */
     .pm-index .c-dots {
       display: flex; gap: 0.5em; justify-content: center;

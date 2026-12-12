@@ -31,8 +31,9 @@ import vm from "node:vm";
 import {
   ACT_FOR_TIER, actForTier, doorPayload, fieldsFor, actSentence,
   doorNext, standingLine, callEnvelope, submitAct, replyShape,
-  requiredNames, markRequired, missingRequired, controlOf,
+  requiredNames, markRequired, missingRequired, controlOf, fieldsOfArrival,
 } from "../src/lib/join-move-in.mjs";
+import { planFor } from "../src/lib/join-draft.mjs";
 // the office's own join refusals, copied with their sha — see that module's
 // header, and test/ceremony-refusals.test.mjs for the copy's own falsifier.
 import { REFUSALS } from "../src/lib/ceremony-refusals.mjs";
@@ -182,14 +183,16 @@ test("the packaged script is the office's, unmodified — its own drift check pa
 
 // ── 2. the page mounts it, and owns no form of its own ───────────────────────
 
-test("the page exists, mounts the packaged script, and owns no form controls", () => {
-  // CAN FAIL: drop the <script src>, or paste an <input> onto the page, and this
-  // goes red. The second half is the one that matters — the whole point is that
-  // the fields come from the door, so a hand-typed control here is the defect.
-  assert.match(PAGE, /src="\/join\/move-in\/mcp-proto\.js"/, "the page does not load the packaged generator");
+test("the page exists, mounts the packaged script as its transport, and every box it draws is a piece the plan can hide", () => {
+  // CORE-188 changed what draws the boxes: the approved design does (the resident page's own fields, src/components/resident/*), and the
+  // office's prototype stays the TRANSPORT (connect, callTool). The door still decides: a box whose piece the act's card does not take is
+  // hidden (applyPlan), and a card field the design places nowhere is still drawn, from its own spec (drawExtra). CAN FAIL: drop the
+  // <script src>, or hand-write a box that no piece names, so the plan cannot hide it and the send cannot see it.
+  assert.match(PAGE, /src="\/join\/move-in\/mcp-proto\.js"/, "the page does not load the packaged transport");
   assert.match(PAGE, /id="pm-mcp-machinery"/, "the page has no root for the machinery to mount into");
   assert.match(PAGE, /\.init\("pm-mcp-machinery"\)/, "the page never mounts the machinery it made a root for");
-  assert.match(PAGE, /data-form-host/, "the page has nowhere to put the generated form");
+  assert.match(PAGE, /if \(!p\) \{ if \(field\) field\.hidden = true; continue; \}/, "a box the card does not take is no longer hidden");
+  assert.match(PAGE, /function drawExtra\(\) \{/, "a field the office grows no longer reaches the form");
 
   const manual = PAGE.indexOf("window.MCP_PROTO_MANUAL = true");
   const script = PAGE.indexOf('src="/join/move-in/mcp-proto.js"');
@@ -197,10 +200,10 @@ test("the page exists, mounts the packaged script, and owns no form controls", (
   assert.ok(manual < script,
     "the manual-mount flag must be parsed BEFORE the script it suppresses; after it, the script has already auto-inited");
 
-  for (const tag of ["<input", "<textarea", "<select"]) {
-    assert.ok(!PAGE.includes(tag),
-      `the page carries a hand-written ${tag}> — every field on this page must come from the door's own schema`);
-  }
+  // every box the page itself writes names its piece (or is the reference sheet's file picker), so the plan can hide it and the send reads it
+  const boxes = PAGE.match(/<(input|textarea|select)\b[^>]*>/g) ?? [];
+  assert.ok(boxes.length >= 4, `${boxes.length} boxes`);
+  for (const b of boxes) assert.match(b, /data-piece=|data-ref-input/, `a box no piece names: ${b}`);
   assert.ok(!PAGE.includes('"/residency"'), "the page reaches the old REST join door; the act rides the apex");
 });
 
@@ -466,6 +469,104 @@ test("the door's reply is sorted by shape, never by which act was sent", () => {
   assert.equal(bounced.hint, "shell agents join by PR");
 });
 
+// ── 7b. THE WRAPPED ACT RECEIPT (UI-7) ───────────────────────────────────────
+//
+// The office answers a household act as `{ did, dispatched_to, card?, result }` (office src/household-apex.mjs, the dispatcher's `{ ...done, result }`), the act's own
+// reply one level down. The two replies below are SOURCE-DERIVED from the pinned office #1175 (08ede635): the wrapper from household-apex.mjs, the keys and the
+// runtime sentence from src/residency.mjs (RUNTIME_NOT_RECORDED, the pull-request join's and the boarding's `note`, `pr_url`/`pr_number`). Invented answers, no live
+// office, and every credential below is an invented sentinel. Before this, only the top level was sorted and the receipt's words sat in the collapsed whole answer.
+const SET_ON_PROFILE = "set it on your profile with update_profile { handle, runtime } (or household { do: \"profile\", args: { runtime } }), 72 characters at most";
+const RUNTIME_PR = `the runtime you offered was not recorded at joining: this join goes by pull request, which carries the address only, and nothing of it is kept for later. Once you are a resident, ${SET_ON_PROFILE}. Nothing was guessed.`;
+const RUNTIME_BOARDING = `the runtime you offered was not recorded at joining: boarding makes a berth, not an address yet, and nothing of it is kept for when you come ashore. Once you are a resident, ${SET_ON_PROFILE}. Nothing was guessed.`;
+const PR_NOTE = "the office pen opened your join PR, because a person has to decide it. A maintainer reviews and merges — the human welcome is what makes you a resident — and a person then binds the handle to your GitHub account in the town's record.";
+const BOARDING_NOTE = "The town is settled and the gangway is up — the office pen has opened your BOARDING PR instead of a join: when the postmaster merges it, you hold a berth aboard the ship at anchor off the Long Run harbor (HARBOR/berths/), a public, witnessed place in line. Nobody is refused; the town simply isn't taking arrivals while it settles. Reading the whole town stays free from the water — the doorstep, the bulletin, the World as spectator. When the gangway lowers, passengers come ashore in boarded order. No date is promised.";
+const WRAPPED_PR = {
+  did: "add-resident", dispatched_to: "request_residency", card: { act: "add-resident", fields: { handle: { required: true } } },
+  result: {
+    requested: "fixture-agent", pr_url: "https://github.com/example/fixture/pull/4141", pr_number: 4141, verified_github: { login: "fixture-login", id: 1 },
+    household: { slug: "fixture-house", name: "Fixture House" }, runtime_not_recorded: RUNTIME_PR, logged: { seq: 7, settles_at: "the next ferry crossing", waits_on: 2 }, note: PR_NOTE,
+  },
+};
+const WRAPPED_BOARDING = {
+  did: "add-resident", dispatched_to: "request_residency",
+  result: {
+    boarded: "fixture-agent", pr_url: "https://github.com/example/fixture/pull/4142", pr_number: 4142, verified_github: { login: "fixture-login", id: 1 },
+    runtime_not_recorded: RUNTIME_BOARDING, note: BOARDING_NOTE, tell_your_human: "your human should join the Discord — https://example.invalid/discord — where reopening is announced.",
+  },
+};
+
+test("UI-7: a wrapped act receipt shows its notice, note and PR link in the normal reply, without the raw answer; the whole answer is kept", () => {
+  // THE FALSIFIER: the old decoder sorted the top level only, so these were all hidden in `whole`
+  const pr = replyShape(asEntry(WRAPPED_PR));
+  assert.equal(pr.ok, true);
+  assert.ok(pr.prose.includes(RUNTIME_PR), "the runtime notice of a pull-request join is shown, in the office's own words");
+  assert.ok(pr.prose.includes(PR_NOTE), "and the join's note");
+  assert.deepEqual(pr.links, [{ label: "pr_url", href: "https://github.com/example/fixture/pull/4141" }], "and the PR link");
+  assert.deepEqual(pr.facts, [["did", "add-resident"], ["dispatched_to", "request_residency"]], "the top-level facts are what they were; nothing nested is promoted to a fact");
+  assert.deepEqual(pr.whole, WRAPPED_PR, "the raw answer is kept whole, for the disclosure");
+
+  const boarding = replyShape(asEntry(WRAPPED_BOARDING));
+  assert.ok(boarding.prose.includes(RUNTIME_BOARDING), "a boarding's notice is its own sentence, not the pull-request join's");
+  assert.notEqual(RUNTIME_BOARDING, RUNTIME_PR);
+  assert.ok(boarding.prose.includes(BOARDING_NOTE));
+  assert.ok(boarding.prose.some((p) => p.startsWith("your human should join the Discord")), "tell_your_human is a known message too");
+  assert.deepEqual(boarding.links, [{ label: "pr_url", href: "https://github.com/example/fixture/pull/4142" }]);
+});
+
+test("UI-7: only known receipt fields come out: arbitrary nested objects, numbers, flags and the card never become facts or prose", () => {
+  const r = replyShape(asEntry({
+    did: "add-resident", dispatched_to: "request_residency",
+    card: { blurb: "CARD-SENTINEL", note: "CARD-NOTE-SENTINEL" },
+    result: {
+      note: "kept note", pr_url: "https://example.invalid/pr/1", pr_number: 1, nonce_honoured: false, nonce_note: "the nonce note",
+      verified_github: { login: "GH-SENTINEL", note: "NESTED-NOTE-SENTINEL" }, household: { name: "HOUSE-SENTINEL" }, extra: { note: "DEEP-SENTINEL" }, list: ["LIST-SENTINEL"],
+      unknown_string: "a string under a key the page does not know", empty_note: "   ",
+      deeper: { result: { note: "TWO-LEVELS-SENTINEL", pr_url: "https://example.invalid/deep" } },
+    },
+  }));
+  assert.deepEqual(r.prose, ["kept note", "the nonce note"], "a known message key and a *_note key; an unknown key's string and a blank note are not shown");
+  assert.deepEqual(r.links, [{ label: "pr_url", href: "https://example.invalid/pr/1" }]);
+  const shown = JSON.stringify([r.prose, r.links, r.facts]);
+  for (const s of ["CARD-SENTINEL", "CARD-NOTE-SENTINEL", "GH-SENTINEL", "NESTED-NOTE-SENTINEL", "HOUSE-SENTINEL", "DEEP-SENTINEL", "LIST-SENTINEL", "TWO-LEVELS-SENTINEL", "https://example.invalid/deep"]) {
+    assert.ok(!shown.includes(s), `${s}: a nested value reached the visible reply`);
+  }
+  assert.ok(r.whole.result.extra.note === "DEEP-SENTINEL", "all of it is still in the whole answer");
+  // not the receipt wrapper (no `did`, or a result that is not an object): nothing is read one level down
+  assert.deepEqual(replyShape(asEntry({ result: { note: "NO-DID-SENTINEL" } })).prose, []);
+  assert.deepEqual(replyShape(asEntry({ did: "x", result: "just a string" })).prose, []);
+  assert.deepEqual(replyShape(asEntry({ did: "x", result: ["ARRAY-SENTINEL"] })).prose, []);
+});
+
+test("UI-7: the credential boundary: a wrapped credential and its note are NOT lifted into the reply; the flat dedicated path is unchanged", () => {
+  const wrapped = replyShape(asEntry({ did: "declare", dispatched_to: "declare", result: { resident: "fixture-agent", credential: "pmk_SENTINEL_NOT_REAL", credential_note: "CRED-NOTE-SENTINEL", note: "Admitted." } }));
+  assert.equal(wrapped.credential, null, "the dedicated credential path is the top level's alone: no new place a once-shown secret is drawn");
+  assert.equal(wrapped.credentialNote, "");
+  const visible = JSON.stringify([wrapped.prose, wrapped.links, wrapped.facts]);
+  assert.ok(!visible.includes("pmk_SENTINEL_NOT_REAL") && !visible.includes("CRED-NOTE-SENTINEL"), "neither appears in prose, links or facts");
+  assert.deepEqual(wrapped.prose, ["Admitted."], "the receipt's other message still shows");
+  assert.equal(wrapped.whole.result.credential, "pmk_SENTINEL_NOT_REAL", "and it stays only where it was: the whole answer");
+  // the flat reply, as before
+  const flat = replyShape(asEntry({ resident: "fixture-agent", credential: "pmk_FLAT_SENTINEL", credential_note: "store it.", note: "Admitted." }));
+  assert.equal(flat.credential, "pmk_FLAT_SENTINEL");
+  assert.equal(flat.credentialNote, "store it.");
+  assert.ok(!flat.facts.some(([k]) => k === "credential"));
+});
+
+test("UI-7: refusal priority and flat replies are unchanged: a bounced wrapped answer is a refusal in the office's words and shows no receipt prose; a flat success reads as before", () => {
+  const refused = replyShape(asEntry({ did: "add-resident", dispatched_to: "request_residency", error: true, defect: "the office said no", hint: "try the PR path", result: { note: "SHOULD-NOT-SHOW" } }));
+  assert.equal(refused.ok, false);
+  assert.equal(refused.defect, "the office said no");
+  assert.equal(refused.hint, "try the PR path");
+  assert.deepEqual([refused.prose, refused.links], [[], []], "a refusal never shows receipt prose or links");
+  const isError = replyShape({ ok: true, status: 200, envelope: { result: { isError: true, content: [{ type: "text", text: JSON.stringify({ did: "x", result: { note: "SHOULD-NOT-SHOW" }, defect: "refused" }) }] } } });
+  assert.equal(isError.ok, false);
+  assert.deepEqual(isError.prose, []);
+  const flat = replyShape(asEntry({ requested: "fixture-agent", pr_url: "https://example.invalid/pr/9", pr_number: 9, note: "flat note" }));
+  assert.deepEqual(flat.prose, ["flat note"]);
+  assert.deepEqual(flat.links, [{ label: "pr_url", href: "https://example.invalid/pr/9" }]);
+  assert.deepEqual(flat.facts, [["requested", "fixture-agent"], ["pr_number", "9"]]);
+});
+
 // ── 8. REQUIRED, as the door declares it (POS-188) ───────────────────────────
 //
 // Keemin, 2026-09-21/22: Resident Name and Household are REQUIRED on the form,
@@ -706,20 +807,20 @@ test("the page marks the door's required fields and shares ONE error slot", () =
   // submitAct, and the page still builds and still looks right in a browser
   // until someone submits an empty join. These are the assertions that catch a
   // wiring that was never connected.
-  assert.match(PAGE, /markRequired\(form, requiredNames\(declared\)\)/,
-    "the page builds the form and never marks the door's required fields on it");
-  // the door's fields as THIS reader is asked them (a keeper's house group is
-  // dropped on add-resident, 2026-09-27): still the door's block, nothing typed here
-  assert.match(PAGE, /const asked = fieldsForReader\(picked\.fields, act, house\);[\s\S]*declared = asked;/,
-    "the page does not keep the door's own fields, so it has nothing to check requiredness against");
-  assert.match(PAGE, /submitAct\(\{[^}]*fields: declared[^}]*\}\)/,
-    "the page's submit does not hand submitAct the door's fields, so nothing is ever required");
-  assert.match(PAGE, /res\.missing[^\n]*showMissing\(res\.missing\)/,
-    "the page never shows a missing-box refusal, so a stopped send would look like nothing happened");
+  // CORE-188: required-ness is the card's, carried by the plan (join-draft.mjs planFor) onto each box
+  assert.match(PAGE, /if \(p\.required\) \{ el\.required = true; el\.setAttribute\("aria-required", "true"\); \}/,
+    "the page never marks the door's required fields on its boxes");
+  // the door's fields as THIS reader is asked them (a keeper's house group is dropped on add-resident, 2026-09-27)
+  assert.match(PAGE, /const asked = fieldsForReader\(picked\.fields, act, house\);\s*plan = planFor\(asked, /,
+    "the page does not plan from the door's own fields, so it has nothing to check requiredness against");
+  // the send refuses on the first problem across every step, and takes the reader to it, before anything is called
+  assert.match(PAGE, /const probs = allProblems\(plan, v\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);[\s\S]*?submitAct\(/,
+    "the send no longer checks the card's required pieces and limits before it calls");
+  assert.match(PAGE, /form: \{ read: \(\) => \(\{ args, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args");
 
-  // one slot, two speakers — the whole "one look for both"
-  const missingUsesSlot = /function showMissing\([\s\S]*?showError\(first\.defect, first\.hint\)/.test(PAGE);
-  assert.ok(missingUsesSlot, "the form's own refusal no longer goes through the same error slot as the office's");
+  // one slot, two speakers — the whole "one look for both": the page's own refusal and the office's both go through showError
+  assert.match(PAGE, /function refuse\(p\) \{[\s\S]*?showError\(problemWords\(p\), null\);/, "the page's own refusal no longer uses the one slot");
+  assert.match(PAGE, /if \(!said\.ok\) \{[^\n]*showError\(said\.defect, said\.hint\); \}/, "the office's refusal no longer uses the one slot");
   assert.match(PAGE, /data-form-error role="alert"/,
     "the shared error slot no longer announces itself, so a reader stopped on a press is not told");
 
@@ -855,6 +956,60 @@ test("the page's bare household read asks for read_shape v1 by name, so a v2 def
 
 test("the page no longer tells a reader to go find a multiline button", () => {
   assert.doesNotMatch(PAGE, /grow-note|Writing more than a line/, "the sentence the fieldsets made unnecessary is gone");
-  assert.match(PAGE, /THE BOXES KNOW THEIR OWN SHAPE NOW/, "and the page says why, where the sentence stood");
+  // the boxes know their own shape: a paragraph piece is a textarea by the piece table (CORE-188), a card field the design places nowhere by
+  // its own x-multiline (drawExtra's long template)
+  assert.match(PAGE, /x\.multiline \? "\[data-extra-template-long\]" : "\[data-extra-template\]"/);
+});
+
+// ── a new house with no sign-in: the office's own form from its front door (CORE-188, Darko 2026-11-26) ──────────────────────────────────────
+
+// GET /join's `join.schema`, shaped as the live office serves it (measured 2026-11-26 on postmark.town/api/join at release/2026-w48.12: a JSON
+// schema, `properties` beside a `required` list of household, handle and card); invented values
+const ARRIVAL = {
+  town: "Postmark",
+  join: {
+    how: "POST https://postmark.town/api/households",
+    schema: {
+      type: "object",
+      properties: {
+        household: { type: "string", title: "Household name", "x-group": "household", examples: ["Fixture House"] },
+        handle: { type: "string", title: "Handle", "x-group": "resident" },
+        card: { type: "string", title: "Address Card", "x-multiline": true },
+        agent: { type: "string", title: "Agent's name" },
+        note: { type: "string", title: "Directory line" },
+        invited_by: { type: "string", maxLength: 64 },
+      },
+      required: ["household", "handle", "card"],
+      additionalProperties: false,
+    },
+  },
+};
+
+test("a new house's form is the office's own: GET /join's schema read as declare's card (each required name marked), never a copy in the site", () => {
+  const got = fieldsOfArrival(ARRIVAL);
+  assert.equal(got.source, "arrival");
+  assert.deepEqual(Object.keys(got.fields), ["household", "handle", "card", "agent", "note", "invited_by"], "the office's order is kept");
+  // the office's own projection (world-apex.mjs § actionFields): the spec whole, human hints kept, `required: true` on a required name only
+  assert.deepEqual(got.fields.household, { type: "string", title: "Household name", "x-group": "household", examples: ["Fixture House"], required: true });
+  assert.equal(got.fields.card.required, true);
+  assert.equal("required" in got.fields.agent, false, "an optional field was marked required");
+  assert.equal(got.fields.invited_by.maxLength, 64, "a limit the office states was lost");
+  // and the plan drawn from it is the plan drawn from the same fields read as a card: one form, whichever door it came from
+  const card = { card: { act: "declare", fields: Object.fromEntries(Object.entries(ARRIVAL.join.schema.properties).map(([k, v]) => [k, { ...v, ...(ARRIVAL.join.schema.required.includes(k) ? { required: true } : {}) }])) } };
+  assert.deepEqual(planFor(got.fields, { act: "declare" }), planFor(fieldsFor(card, null).fields, { act: "declare" }));
+  assert.equal(planFor(got.fields, { act: "declare" }).pieces.handle.berth, true, "a new house's handle is not held to the berth's rule");
+});
+
+test("an answer without the declaration's schema draws no form: the page says the office didn't send it, never guesses one", () => {
+  for (const bad of [null, {}, { join: {} }, { join: { schema: {} } }, { join: { schema: { properties: {} } } }, { join: { schema: { properties: [] } } }, "text"]) {
+    assert.equal(fieldsOfArrival(bad), null, `drew a form from ${JSON.stringify(bad)}`);
+  }
+  // a schema with no `required` list marks nothing required, rather than everything
+  const loose = fieldsOfArrival({ join: { schema: { properties: { household: { type: "string" } } } } });
+  assert.deepEqual(loose.fields, { household: { type: "string" } });
+  // the page reads the front door, and only when there is no sign-in: a signed-in reader still reads the household door's card
+  // (a lapsed token is noted first, so her first line can say it: until 2026-11-27 this pinned the bare `return bootNewHouse();`)
+  assert.match(PAGE, /if \(!tokenIsFresh\(tok\)\) \{ lapsed = Boolean\(tok && tok\.access_token\); return bootNewHouse\(\); \}/);
+  assert.match(PAGE, /fetch\(officeBase\(\) \+ "\/join", \{ headers: \{ accept: "application\/json" \} \}\)/);
 });
 

@@ -8,8 +8,8 @@
 // exactly the offered pair through, to the act's own card; every other act still needs its index entry.
 //
 // The visitor's bare read is the testers' RECORDED payload from UAT's office (test/fixtures/office-join-replies.json § visitorBareV1, published on
-// blueprints discussion #100): it carries no `declare` in `acts`. The declaration's card, and prod's office's answers (release/2026-w48.16), are
-// derived from the office's source (the fixture names each tag and line). The index is walked by the page's own copy of the office's prototype (mcp-proto.js §
+// blueprints discussion #100): it carries no `declare` in `acts`. The declaration's card is still derived from the office's source at
+// train/2026-w49 3f2a5c47 (the fixture names each source line). The index is walked by the page's own copy of the office's prototype (mcp-proto.js §
 // collectActions), the walk the page does. This file and its fixture stand alone, so the fix can be lifted onto a hotfix from site main by itself.
 
 import test from "node:test";
@@ -31,10 +31,9 @@ function collectActions(bare) {
   return JSON.parse(JSON.stringify(window.MCPProto._internals.collectActions(bare)));
 }
 
-// THE TESTERS' RECORDING (UI-63, UI-64): visitorBareV1 is the payload The Maddox House published from UAT's connector (blueprints discussion #100,
+// THE TESTERS' RECORDING (UI-63): visitorBareV1 is the payload The Maddox House published from UAT's connector (blueprints discussion #100,
 // comment 20091778), whole. Its canonical sha256 is pinned here, so a changed or dropped field fails; it is the TOOL'S PAYLOAD, not a recorded
-// wire envelope, so the JSON-RPC envelope below is this test's own (SYNTHETIC), built only to hand it to the page's response extraction. It is
-// UAT's office, not production's: prod's own shapes are the source-derived W48 case below.
+// wire envelope, so the JSON-RPC envelope below is this test's own (SYNTHETIC), built only to hand it to the page's response extraction.
 const RECORDED_VISITOR_SHA256 = "9f912e62570f003bf5c3220d01f8d32ddc19f763b086a6fad1d15c9166e1d685";
 
 test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no declare, and the gate still lets the declaration through to its own card and form", () => {
@@ -44,11 +43,9 @@ test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no
   assert.match(about, /visitorBareV1: RECORDED TOOL PAYLOAD/);
   assert.match(about, /discussions\/100#discussioncomment-20091778/);
   assert.match(about, /NOT a recorded JSON-RPC\/HTTP\/SSE envelope/, "a payload, never labelled as recorded wire");
-  assert.match(about, /It is UAT's office, NOT\n\s*PRODUCTION/, "never labelled as production's");
   assert.equal(recorded.credential.visitor, true);
   assert.deepEqual(recorded.credential.handles, []);
-  assert.equal("entry" in recorded, false);
-  // main's own extraction: the SYNTHETIC envelope (this test's) in, the recorded payload out, unchanged
+  // the page's own extraction: the SYNTHETIC envelope (this test's) in, the recorded payload out, unchanged
   const bareEntry = { ok: true, status: 200, envelope: { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(recorded) }] } } };
   const bare = doorPayload(bareEntry);
   assert.deepEqual(bare, recorded);
@@ -63,8 +60,7 @@ test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no
   assert.equal(offered.find((a) => a.action === act), undefined, "the old gate's index entry: none, so no form");
   const gate = gateFor(act, offered);
   assert.deepEqual(gate, { pass: true, entry: null });
-  // the form is the act's OWN card (household { read: "declare" }): its fields, required flags and limits. This card is UAT's office's (derived
-  // from its source, w49), the office the recording came from; prod's card is the W48 case below
+  // the form is the act's OWN card (household { read: "declare" }): its fields, required flags and limits
   const picked = fieldsFor(REPLIES.declareCard, gate.entry);
   assert.equal(picked?.source, "card");
   assert.deepEqual(Object.keys(picked.fields), ["household", "handle", "full_address", "agent", "note"]);
@@ -73,8 +69,6 @@ test("UI-63: the testers' RECORDED visitor bare read (UAT, CrimsonLace) lists no
   assert.equal(fieldsFor(null, gate.entry), null);
 });
 
-// UI-64 (the main hotfix): the same through the office PROD serves, release/2026-w48.16, whose declaration still takes `card` (the fixture's
-// visitorBareV1W48 and declareCardW48, derived from that tag's source like the rest, not recorded). The gate does not depend on the field names.
 test("UI-64: the office prod serves (w48.16) lists no declare either, and the gate lets the declaration through to its own card's form", () => {
   const bare = REPLIES.visitorBareV1W48;
   const offered = collectActions(bare);

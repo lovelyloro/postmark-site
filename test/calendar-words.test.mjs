@@ -88,7 +88,8 @@ test("the 'starts in' line is led by the instant the office read it, since the p
   assert.equal(RECORDED_UPDATE, "as of the recorded update,");
   assert.equal(RECORDED_AT_BUILD, "as recorded at the last build:", "the floor still names the build the count was baked at");
   assert.match(PANEL, /<CalendarCard event=\{e\} roll=\{roll\} asOf=\{calendar\?\.as_of \?\? null\} \/>/);
-  assert.match(EVENT, /<CalendarCard event=\{event\} roll=\{roll\} asOf=\{calendar\.as_of \?\? null\} full past=\{sections\.after\} \/>/);
+  // CORE-177: the event page's card also holds its who-was-there in the card's one slot, so it is no longer self-closing
+  assert.match(EVENT, /<CalendarCard event=\{event\} roll=\{roll\} asOf=\{calendar\.as_of \?\? null\} full past=\{sections\.after\}>/);
   // The count itself is still the office's seconds: not worked out from the clock.
   assert.equal(whenLine(SAMPLE.coming[0]), "starts in 1 d 2 h");
   assert.equal(/Date\.now|new Date\(\)\.getTime/.test(CARD), false, "a client-side countdown crept in without its edge cases");

@@ -4,11 +4,13 @@
 // Starforge main site. One rail, not two — the town keeps its room.
 import BaseLayout from "./BaseLayout.astro";
 import "../styles/postmark.css";
+import "../styles/resident-mention.css";   // the site's one resident mention, on every page (CORE-178)
 // The rail is not written here. Its membership — the top-level seats and
 // each section's chip row — lives in ONE structure, `src/lib/nav.mjs`, under the
 // law "a page per read, a read per page; this structure is the rail's single
 // source". `test/nav.test.mjs` holds it to that. See that file for why.
 import { RAIL, rowFor, sectionOf, navFlags } from "@/lib/nav.mjs";
+import { railPageLists } from "@/lib/rail-pages.mjs";
 import ChipRow from "@/components/ChipRow.astro";
 import DoorLine from "@/components/DoorLine.astro";
 import LikenessPrompt from "@/components/LikenessPrompt.astro";
@@ -70,6 +72,11 @@ const here = sectionOf(active);
 //
 // There is exactly one <ChipRow> in this file, and the suite counts it.
 const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
+
+// EACH SEAT'S PAGES, for the list its header shows (CORE-164; Darko, 2026-11-23 08:37 EST: "can we make it so you can hover over any of the
+// main rail headers to see their pages as a vertical list?"). Read from where the site already lists them (rail-pages.mjs: the chip rows'
+// members, and the Town's board pieces); a seat with none gets no list and no control. `here` is this page's own row.
+const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(import.meta.env) });
 ---
 <BaseLayout title={title} description={description} image={image ?? sectionCard(active)} card={card} chrome="none" bgm={false} noindex={noindex} canonical={canonical}><HalloweenSkin slot="head" /><slot name="head" slot="head" />
   <script is:inline>
@@ -166,9 +173,37 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
             as a link to their own window. So the rail is a plain list again,
             every seat static, every seat readable before the page finishes
             loading — and the way home is the reader's own name. */}
-        {RAIL.filter((n) => !n.lantern).map((n) => (
+        {/* A SEAT'S PAGES (CORE-164; Darko, 2026-11-23 08:37 EST: "hover over any of the main rail headers to see their pages as a vertical
+            list"). A seat that has pages (pageLists, from rail-pages.mjs) stands in a `.pm-rail-seat`: its own link (the seat's destination,
+            unchanged), a disclosure button for the keyboard, and the list. The rail shows no caret (Darko, 2026-11-24 08:24 EST: "remove
+            carets from rail, they look bad"): the button has no glyph and is out of sight until keyboard focus lands on it, when it shows
+            the word "pages" beside the seat. Pointing at the seat shows the list; on a touch screen the first tap on the seat's link opens
+            its list and a second tap goes to the seat (rail-pages-ui.mjs); the button opens and closes it by Enter or Space, and the
+            script below closes it on Escape, a press elsewhere or focus leaving. The list is display:none until shown, so its links are not in the tab order while it is shut. The
+            button ships hidden and the script reveals it, so without JavaScript the seat is the plain link it always was. A seat without
+            pages has no list and no button. Every seat's own link carries data-rail-top: the rail's row measure (§ THE TOP RAIL, below)
+            counts the seats, never the links inside a list. */}
+        {RAIL.filter((n) => !n.lantern).map((n) => pageLists[n.key] ? (
+          <span class="pm-rail-seat" data-rail-seat>
+            <a
+              href={railHref(n)}
+              data-rail-top
+              aria-current={here?.key === n.key ? "page" : undefined}
+            >{n.label}{n.beta && <span class="pm-nav-beta">beta</span>}</a>
+            <button type="button" class="pm-rail-more" data-rail-more aria-expanded="false" aria-controls={`pm-rail-pages-${n.key}`} hidden>
+              <span class="pm-sr">{n.label}: its pages</span>
+              <span class="pm-rail-more-word" aria-hidden="true">pages</span>
+            </button>
+            <ul class="pm-rail-pages" id={`pm-rail-pages-${n.key}`} data-rail-pages aria-label={`${n.label}: its pages`}>
+              {pageLists[n.key].map((p) => (
+                <li><a href={p.external ? p.href : `${P}${p.href}`} aria-current={p.here ? "page" : undefined}>{p.label}{p.beta && <span class="pm-nav-beta">beta</span>}</a></li>
+              ))}
+            </ul>
+          </span>
+        ) : (
           <a
             href={railHref(n)}
+            data-rail-top
             aria-current={here?.key === n.key ? "page" : undefined}
           >{n.label}{n.beta && <span class="pm-nav-beta">beta</span>}</a>
         ))}
@@ -328,7 +363,8 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
           head.removeAttribute("data-stacked");
           if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) return;
           var end = head.querySelector("[data-townhead-end]");
-          var tops = Array.prototype.map.call(head.querySelectorAll(".pm-townnav-links a"), function (a) { return a.getBoundingClientRect().top; });
+          // the SEATS' rows: each seat's own link (data-rail-top), never a link inside a seat's page list (CORE-164)
+          var tops = Array.prototype.map.call(head.querySelectorAll(".pm-townnav-links [data-rail-top]"), function (a) { return a.getBoundingClientRect().top; });
           var edge = head.getBoundingClientRect().right - parseFloat(getComputedStyle(head).paddingRight);
           if (pmRailStacked(tops, end ? end.getBoundingClientRect().right : 0, edge, head.scrollWidth > head.clientWidth + 1)) head.setAttribute("data-stacked", "");
         };
@@ -432,6 +468,24 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
   </script>
 
   <script>
+    // THE SITE'S ONE RESIDENT MENTION, FOR THE INLINE SCRIPTS (CORE-178): a page's `is:inline` script can't import a module, so this hands it
+    // resident-mention-bridge.mjs as window.__pmMention; a script that finds it absent (or gets null) keeps the plain text it always drew.
+    // The order is not fixed: a script whose data came first drew plain text and marked it (data-rm-pending); upgradePending turns each mark into
+    // the mention in place now, so data-first and bridge-first both end in the one form, with no second read.
+    import { mentionBridge, upgradePending } from "@/lib/resident-mention-bridge.mjs";
+    window.__pmMention = mentionBridge(document);
+    upgradePending(document, window.__pmMention);
+    document.dispatchEvent(new CustomEvent("pm:mention-ready"));
+  </script>
+
+  <script>
+    // A SEAT'S PAGES (CORE-164): the rail's page lists, opened and closed by keyboard and touch, kept inside the window (rail-pages-ui.mjs).
+    // Pointing at a seat needs no script; this reveals each seat's button and binds it.
+    import { mountRailPages } from "@/lib/rail-pages-ui.mjs";
+    mountRailPages(document.querySelector(".pm-townnav-links"));
+  </script>
+
+  <script>
     // WHERE THEY CAME FROM (POS-770): an outreach link's ?from=<tag>, kept in
     // this browser for 30 days, from the link only and only from the fixed
     // list. Nothing on any page shows it; the office's own consent pages read
@@ -480,7 +534,8 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
     // nothing. OAuth public client (PKCE S256) against the office AS — the same
     // dance the MCP connectors do; resurrected from the pages era (ade25b8),
     // now that GET /me answers with the household's handles.
-    import { AS, KEYS, buildAuthorizeUrl, parseCallback, tokenIsFresh } from "@/lib/auth.mjs";
+    import { AS, KEYS, parseCallback, tokenIsFresh } from "@/lib/auth.mjs";
+    import { beginSignIn, finishSignIn } from "@/lib/auth-flow.mjs";
     import { householdHome } from "@/lib/house-home.mjs";
 
     const root = document.querySelector("[data-auth]");
@@ -490,31 +545,20 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
       const handlesWrap = root.querySelector("[data-auth-handles]");
       const signoutBtn = root.querySelector("[data-auth-signout]");
       const redirectUri = location.origin + "/";
+      // THE ONE SIGN IN, WHERE THE PAGE OFFERS IT (POS-1420; Darko, 2026-12-07: "reuse the same sign in button as everywhere else; don't
+      // rebuild"): a page that holds a dock ([data-auth-dock]: the front page's visitor landing, whose nav row stands in for the town's
+      // header) is lent THIS auth block while the reader is signed out, and the header's end takes it back once they are signed in. One
+      // root, these handlers, moved and never copied; a page with no dock is as it was.
+      const authHome = root.parentElement;
+      const authDock = document.querySelector("[data-auth-dock]");
+      const place = (signedIn) => { const into = !signedIn && authDock ? authDock : authHome; if (into && root.parentElement !== into) into.append(root); };
 
       const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
       const setTok = (t) => localStorage.setItem(KEYS.token, JSON.stringify(t));
       const clearTok = () => localStorage.removeItem(KEYS.token);
 
-      const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      const rand = () => { const a = new Uint8Array(32); crypto.getRandomValues(a); return b64url(a.buffer); };
-      const challenge = async (v) => b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
-
-      async function clientId() {
-        let id = localStorage.getItem(KEYS.client);
-        if (id) return id;
-        const res = await fetch(AS.register, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            client_name: "postmark.town", redirect_uris: [redirectUri],
-            token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"],
-            response_types: ["code"],
-          }),
-        });
-        if (!res.ok) throw new Error("register " + res.status);
-        id = (await res.json()).client_id;
-        localStorage.setItem(KEYS.client, id);
-        return id;
-      }
+      // THE SIGN-IN ROAD IS auth-flow.mjs's (POS-1467): the client is checked with the office before it is used (reused if valid,
+      // registered once on a confirmed miss, nothing on an error), and this tab's flow keeps its own base, client and callback
 
       // Signed in, the corner is the household's (POS-999): its round icon goes to YOUR household's page (POS-984; the 10-19 ruling:
       // "household is your sign-in"), and each face to its resident's own page. window.pmHouseCorner (the first paint's script, above) draws
@@ -535,8 +579,12 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
 
       function paint() {
         const tok = getTok();
+        // ONE freshness decision for the block's place and the view (POS-1420 FIX): read twice, a token lapsing between the reads left the
+        // block in the header while the view turned to the visitor's, whose rules hide that header, and so the only Sign in
+        const fresh = tokenIsFresh(tok);
         root.hidden = false;
-        if (tokenIsFresh(tok)) {
+        place(fresh);
+        if (fresh) {
           signinBtn.hidden = true; whoWrap.hidden = false;
           const handles = JSON.parse(sessionStorage.getItem("pm.oauth.handles") || localStorage.getItem("pm.oauth.handles.cache") || "[]");
           window.pmHouseCorner?.(handlesWrap);
@@ -573,13 +621,7 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
 
       signinBtn.addEventListener("click", async () => {
         try {
-          const id = await clientId();
-          const verifier = rand();
-          const state = rand();
-          sessionStorage.setItem(KEYS.verifier, verifier);
-          sessionStorage.setItem(KEYS.state, state);
-          sessionStorage.setItem(KEYS.returnTo, location.pathname + location.search);
-          location.href = buildAuthorizeUrl({ clientId: id, redirectUri, codeChallenge: await challenge(verifier), state });
+          location.href = await beginSignIn({ redirectUri, returnTo: location.pathname + location.search, local: localStorage, session: sessionStorage });
         } catch (e) { signinBtn.textContent = "sign-in unavailable"; }
       });
 
@@ -589,21 +631,12 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
       });
 
       // handle the OAuth callback (?code&state on the town root)
+      // (POS-1467: the exchange uses this tab's own flow, its base, client and callback, never the shared cache, and never registers)
       const cb = parseCallback(location.search);
-      if (cb && cb.state === sessionStorage.getItem(KEYS.state)) {
-        try {
-          const id = localStorage.getItem(KEYS.client);
-          const verifier = sessionStorage.getItem(KEYS.verifier);
-          const res = await fetch(AS.token, {
-            method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({ grant_type: "authorization_code", code: cb.code, redirect_uri: redirectUri, client_id: id, code_verifier: verifier }),
-          });
-          if (res.ok) {
-            const t = await res.json();
-            setTok({ ...t, obtained: Date.now() });
-          }
-        } catch { /* fall through to signed-out */ }
-        sessionStorage.removeItem(KEYS.verifier); sessionStorage.removeItem(KEYS.state);
+      const done = cb ? await finishSignIn({ cb, redirectUri, local: localStorage, session: sessionStorage }) : { matched: false };
+      if (done.matched) {
+        // a refused write (a full or forbidden localStorage) leaves the reader signed out, and the callback still finishes below
+        if (done.token) { try { setTok(done.token); } catch { /* fall through to signed-out */ } }
         // Return to the page they were on when sign-in interrupted them. This is
         // an MPA: replaceState only rewrites the URL bar over home-page content
         // (the haunted-refresh bug), so a real navigation is required. The token

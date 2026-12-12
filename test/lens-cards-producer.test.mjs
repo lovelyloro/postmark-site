@@ -43,7 +43,7 @@ function stubOffice() {
     ["/letters", { total: 0, shown: 0, count: 0, limit: 200, offset: 0, complete: true, full: true, letters: [] }],
     ["/calendar", { as_of: "2026-10-31T00:00:00.000Z", now: [], coming: [], ended: [], total: 0 }],
     ["/posts", { as_of: "2026-10-31T00:00:00.000Z", class: "quest", finished: ["closed"], total: 0, posts: [] }],
-    ["/posts?class=idea", { as_of: "2026-10-31T00:00:00.000Z", class: "idea", finished: ["shipped", "declined", "duplicate"], total: 0, posts: [] }],
+    ["/posts?class=idea", { as_of: "2026-10-31T00:00:00.000Z", class: "idea", finished: ["launched", "declined", "duplicate"], total: 0, posts: [] }],
   ]);
   return async (url) => {
     const u = new URL(url);

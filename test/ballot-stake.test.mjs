@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   stakeBody, stampsOf, residentsOf, choiceNames, answerOf, postStake, readStanding, freshToken, AMBIGUOUS, UNCONFIRMED, BALLOT_STAKE_CSS,
-  holdsConfirm, mountBallotStake,
+  holdsConfirm, mountBallotStake, landedUnrecorded,
 } from "../src/lib/ballot-stake.mjs";
 import { topicHtml, votesHtml } from "../src/lib/votes-render.mjs";
 
@@ -237,4 +237,89 @@ test("the held confirm, end to end in the mount: a JSON 500 confirm holds the co
   assert.equal(check.hidden, true, "a definite refusal needs no check");
   await preview();
   assert.equal(confirm.hidden, false, "after a definite refusal a fresh preview offers the confirm");
+});
+
+// ── POS-1505: LANDED, NOT RECORDED ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The office's own shape (office #1381/#1403, ballots-store.mjs § stakeLandedUnrecorded, pinned at b8a3e5bb): the stake's moved fields without
+// act_id or choice, plus commit, recorded: false, landed: true, unrecorded { code: "landed-unrecorded", commit, defect, hint } and note. An HTTP 200.
+// INVENTED values in that shape; the hint is the office's operator guidance, which the page does not show (POS-1507).
+const COMMIT = "c0ffee1505abcdef0123456789abcdef01234567";
+const LANDED = Object.freeze({
+  handle: "rei", requested: 2, applied: 2, clipped: false, household_headroom_before: 11, household_headroom_after: 9, balance_before: 15, balance_after: 13,
+  vote_minted: false, commit: COMMIT, recorded: false, landed: true,
+  unrecorded: { code: "landed-unrecorded", commit: COMMIT, defect: "the stake landed in the town's ledger, and the office's record did not take its vote or its ledger lines",
+    hint: "do NOT stake it again: the ledger holds it; the backfill records the vote (node tools/ballots-backfill.mjs --check names it until then)" },
+  note: `the stake landed in the town's ledger at ${COMMIT}; the office has not recorded its vote yet. Do not stake it again.`,
+});
+
+test("POS-1505 · a stake that landed and isn't recorded says so and says not to stake it again: direct, wrapped, and with rollback-only fields left out; never 'staked', never 'zero', never a check", async () => {
+  const shapes = {
+    "the office's answer as it is": LANDED,
+    "wrapped, as the household door answers": { did: "stake-vote", result: LANDED },
+    "with the moved fields left out": { result: (({ applied: _a, requested: _r, clipped: _c, household_headroom_before: _hb, household_headroom_after: _ha, balance_before: _bb, balance_after: _ba, vote_minted: _v, handle: _h, ...rest }) => rest)(LANDED) },
+  };
+  for (const [why, json] of Object.entries(shapes)) {
+    const a = answerOf({ ok: true, status: 200, json }, { as: "rei", candidate: "vela" });
+    assert.equal(a.kind, "landed-unrecorded", why);
+    assert.match(a.title, /^rei's stake landed, and the office has not recorded it yet$/, why);
+    const said = [a.title, ...a.lines].join(" ");
+    assert.ok(a.lines.includes(LANDED.note), `${why}: the office's note, as its words`);
+    assert.match(said, /Do not stake it again/, why);
+    assert.match(said, /commit c0ffee15/, `${why}: the ledger line's commit`);
+    assert.doesNotMatch(said, /staked \d+ of|no stamps applied|Nothing left your balance|may or may not|Check what landed/, `${why}: never ordinary success, zero, or an unknown to go and check`);
+    assert.doesNotMatch(said, /backfill|ballots-backfill/, `${why}: the hint's operator words are not the page's`);
+    assert.equal(holdsConfirm(a), false, `${why}: not the ambiguous check (it would read a record that doesn't hold this stake yet)`);
+  }
+  // the predicate: recorded false and landed (or the office's landed-unrecorded code); anything recorded, or a plain answer, isn't it
+  assert.equal(landedUnrecorded(LANDED), true);
+  assert.equal(landedUnrecorded({ ...LANDED, landed: undefined }), true, "the unrecorded code alone, with recorded false");
+  assert.equal(landedUnrecorded({ ...LANDED, recorded: true }), false);
+  assert.equal(landedUnrecorded({ applied: 2, requested: 2 }), false);
+  // the stamps it moved are named only from the fields the office sent
+  assert.ok(answerOf({ ok: true, status: 200, json: LANDED }, { as: "rei", candidate: "vela" }).lines.includes("It moved 2 of 2 stamps from rei onto vela."));
+  assert.ok(answerOf({ ok: true, status: 200, json: { ...LANDED, requested: undefined, applied: 1 } }, { as: "rei", candidate: "vela" }).lines.includes("It moved 1 stamp from rei onto vela."));
+  assert.equal(answerOf({ ok: true, status: 200, json: shapes["with the moved fields left out"] }, { as: "rei", candidate: "vela" }).lines.some((l) => /moved/.test(l)), false);
+  // through the real transport
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ did: "stake-vote", result: LANDED }) });
+  const a = await postStake({ base: "/api", token: "tok", body: stakeBody({ from: "rei", topic: "hearth", candidate: "vela", stamps: 2 }), fetchImpl });
+  assert.equal(a.kind, "landed-unrecorded", "postStake");
+  // the ordinary answers are as they were
+  assert.equal(answerOf({ ok: true, status: 200, json: { result: { ...LANDED, recorded: undefined, landed: undefined, unrecorded: undefined, note: undefined } } }, { as: "rei", candidate: "vela" }).kind, "staked");
+  assert.equal(answerOf({ ok: false, status: 409, json: { error: "bounce", code: 409, defect: "the ballot is closed" } }, { as: "rei", candidate: "vela" }).kind, "refused");
+  assert.equal(answerOf({ ok: true, status: 200, json: { result: { preview: true, handle: "rei", requested: 2, applied: 2 } } }, { as: "rei", candidate: "vela", preview: true }).kind, "preview");
+  assert.match(BALLOT_STAKE_CSS, /\.bs-out\.landed-unrecorded \.bs-title/);
+});
+
+test("POS-1505 · end to end in the mount: a confirm the office answers 'landed, not recorded' paints the warning; no second confirm is offered or sent, no check, no 'staked' event", async () => {
+  const doc = fakeDocument();
+  const root = doc.createElement("div");
+  const storage = { getItem: (k) => (k === "pm.oauth.token" ? JSON.stringify({ access_token: "tok", obtained: Date.now(), expires_in: 3600 }) : null) };
+  const sent = [];
+  const fetchImpl = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    sent.push({ url, method: init.method ?? "GET", body });
+    const reply = (status, json) => ({ ok: status < 300, status, json: async () => json });
+    if (url.endsWith("/me")) return reply(200, { handles: ["rei"] });
+    if (body?.args?.preview) return reply(200, { result: { preview: true, handle: body.args.from, candidate: body.args.candidate, requested: 2, applied: 2, clipped: false,
+      household_headroom_before: 11, household_headroom_after: 9, balance_before: 15, balance_after: 13, vote_minted: false } });
+    return reply(200, { did: "stake-vote", result: LANDED });
+  };
+  let stakedEvents = 0;
+  root.addEventListener("pm:ballot-staked", () => { stakedEvents++; });
+  mountBallotStake(root, { topic: "hearth", choices: [{ candidate: "ember" }, { candidate: "vela" }], doc, storage, fetchImpl, base: "/api" });
+  await settle();
+  const form = byClass(root, "bs-form"), out = byClass(root, "bs-out"), confirm = byClass(root, "bs-confirm"), check = byClass(root, "bs-check");
+  byName(root, "from").value = "rei"; byName(root, "candidate").value = "vela"; byName(root, "stamps").value = "2";
+  form.dispatchEvent({ type: "submit", preventDefault() {} }); await settle();
+  assert.equal(confirm.hidden, false, "previewed: the confirm is offered");
+  confirm.dispatchEvent({ type: "click" }); await settle();
+  assert.match(out.className, /landed-unrecorded/);
+  assert.match(out.textContent, /rei's stake landed, and the office has not recorded it yet/);
+  assert.match(out.textContent, /Do not stake it again/);
+  assert.ok(out.textContent.includes(LANDED.note), "the office's note, painted");
+  assert.equal(confirm.hidden, true, "no second confirm is offered");
+  assert.equal(check.hidden, true, "and no 'check what landed', which would read a record that doesn't hold it");
+  confirm.dispatchEvent({ type: "click" }); await settle();
+  assert.equal(sent.filter((s) => s.method === "POST" && !s.body?.args?.preview).length, 1, "nothing is sent again");
+  assert.equal(stakedEvents, 0, "the host isn't told a stake was recorded");
 });
