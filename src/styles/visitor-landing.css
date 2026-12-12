@@ -289,6 +289,15 @@
 .pm .pm-landing footer .aff{display:inline-block;margin-top:10px;font-size:11px;color:var(--muted)}
 /* a link to a section lands with the section's top in view, under the town's header */
 .pm .pm-landing [id]{scroll-margin-top:12px}
+/* THE BRAND KEEPS ITS DISTANCE FROM THE LINKS (POS-1421, the Maddox House: "The Postmark logo and The World navigation link appear very
+   close together"). The nav's .wrap is a flex item centred by auto margins in the hero's column, so it is only as wide as its contents and
+   `space-between` had nothing to share: the brand ran into "The World". The links fold away on a phone, and this goes with them. */
+.pm .pm-landing .navlinks{padding-left:32px}
+/* THE SCROLL CUE IS A CAPTION, NOT A CONTROL (POS-1421 item 5, Castle Solange, a phone: "The SCROLL ↓ at the foot of the hero looks like a
+   control, but it's plain text. On a phone, a tap selects the word, and Chrome offers a Google search for 'SCROLL'. Either make it scroll, or
+   make it look like a label."). It stays the hero's decorative caption, aria-hidden, in its own style; its words are an instruction ("scroll
+   down ↓", not a lone "SCROLL" that reads as a button), and a tap neither selects it nor stops on it. */
+.pm .pm-landing .scroll-cue{-webkit-user-select:none;user-select:none;pointer-events:none}
 /* a baked line that is not today's says when it is from, quietly (never a pink note) */
 .pm .pm-landing .asof{display:block;margin-top:6px;font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.04em;color:var(--muted)}
 .pm .pm-landing .rsvps .none{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--muted)}
