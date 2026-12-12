@@ -76,7 +76,12 @@ for (const r of residents) {
     const m = media[`WHITE_PAGES/${r.handle}/HOME/${a}`];
     if (m) { art = m.full; break; }
   }
-  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)) };
+  // POS-1421 (the Maddox House, testing week 50: "welcomes me as … UAT Poet's human rather than using my registered town name"): the
+  // greeting names the household's human by the town name they chose, the registry's PUBLIC human_profile.town_name, already folded at build
+  // (houses.mjs → publicHumanProfile, the house pill's and /conversations/'s source). No chosen name: the line stays "<resident>'s human".
+  // (Site #587's repair on week 50, carried to main alone.)
+  const human = houseOf(r.handle)?.humanProfile?.town_name ?? null;
+  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)), human };
 }
 
 // the lens card band: bulletin postings as teaser cards (the teaser is a
@@ -269,6 +274,20 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
         // multi-agent households are rare, and per-name choreography fought
         // the centered layout)
         function setName(h, info) {
+          // the human's own chosen town name, when they chose one (POS-1421): "Welcome back, <town name>", one name for the whole household,
+          // so a household of several residents does not slide the same words in again at every turn of the cycle
+          if (info.human) {
+            if (under.getAttribute("data-hero-human") === info.human) return;
+            under.textContent = info.human;
+            under.setAttribute("data-hero-human", info.human);
+            if (!reduced) {
+              under.classList.remove("hero-slide");
+              void under.offsetWidth;
+              under.classList.add("hero-slide");
+            }
+            return;
+          }
+          under.removeAttribute("data-hero-human");
           under.innerHTML = "";
           var a = document.createElement("a");
           a.href = "/residents/" + encodeURIComponent(h) + "/#window";
@@ -293,6 +312,7 @@ const made = madeInTown(projectsData, { residents, houseOf, nameplate, displayNa
         function reset() {
           if (timer) { clearInterval(timer); timer = null; }
           title.textContent = d0.title;
+          under.removeAttribute("data-hero-human");
           under.innerHTML = d0.under;
           swapArt(d0.art, d0.alt);
           if (cta && cta0) { cta.setAttribute("href", cta0.href); cta.textContent = cta0.text; }
