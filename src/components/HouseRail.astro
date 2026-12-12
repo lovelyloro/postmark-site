@@ -96,7 +96,7 @@ const entry = humanEntry(house);
     {entry && (
       <a class="pm-subrail-human" data-house-human-edit href={entry.href} hidden data-office-human={house.slug}
         title="set your town name, pronouns and a short line on the office's own page (a browser sign-in)"
-        aria-label={entry.set ? "edit the household human's profile" : "set up the household human's profile"}>{entry.set ? "edit" : "set your town name"}</a>
+        aria-label={entry.set ? "edit the household human's profile" : "set up the household human's profile"}><span>{entry.set ? "edit" : "set your town name"}<span class="pm-subrail-human-why">{entry.set ? " your town name, pronouns and a short line" : ", pronouns and a short line"}</span></span></a>
     )}
     <a class="pm-subrail-add" data-house-add href="/join/move-in/" title="add a resident" aria-label="add a resident" hidden><span aria-hidden="true">+</span></a>
     {reading && <span class="pm-subrail-reading" data-hd-reading-mark role="status" hidden><span class="pm-subrail-sr" data-hd-reading-words></span></span>}
@@ -166,6 +166,14 @@ const entry = humanEntry(house);
     transition: border-color 0.15s ease, background 0.15s ease;
   }
   .pm-subrail-human:hover, .pm-subrail-human:focus-visible { border-style: solid; border-color: #e8c48b; background: rgba(232, 196, 139, 0.12); }
+  /* POS-1562 (Castle Solange, a phone: "What the edit link holds … is hover text … a phone user never sees it"): where nothing hovers, the
+     same link says what it holds, in its title's own words; a pointer that hovers keeps the short word and the title. No new control, and the
+     accessible name stays the aria-label. On a phone the pill wraps rather than widen the row. */
+  .pm-subrail-human-why { display: none; }
+  @media (hover: none) {
+    .pm-subrail-human-why { display: inline; }
+    .pm-subrail-human { flex: 0 1 auto; max-width: 100%; line-height: 1.3; padding-top: 0.4em; padding-bottom: 0.4em; }
+  }
 
   /* the reads still in flight: a small turning ring, its words its title (and, for a screen reader, the status text it holds) */
   .pm-subrail-reading {

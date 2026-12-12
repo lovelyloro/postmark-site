@@ -357,7 +357,15 @@ for (const h of declaredHouses()) {
 
       // the dashed chip's letter, from the same name the line says: the baked chosen name, then the newest caption read, then the slug
       function humanMonogram(handle, caption) {
-        return monogramOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?");
+        return humanInitialOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""));
+      }
+      // POS-1562 (Castle Solange: "[Emily], of Mirror Shard House" wore "[" on her face; Jetto: "The human initial skips opening punctuation and
+      // takes the first letter or number, and the written name stays exactly as chosen"). Only the human's dashed face: a resident's initial is
+      // monogramOf's, unchanged. A name with no letter or number at all keeps monogramOf's first grapheme; no name at all keeps its "?".
+      function humanInitialOf(name) {
+        var s = String(name == null ? "" : name).trim();
+        var m = /[\p{L}\p{N}]/u.exec(s);
+        return monogramOf(m ? s.slice(m.index) : s, "?");
       }
       function faceNode(handle) {
         // The human of a house is a person in the world but not a resident:
