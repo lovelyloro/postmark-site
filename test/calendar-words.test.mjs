@@ -107,6 +107,9 @@ test("POS-1564: the recorded update comes BEFORE the count, never after it, and 
   assert.equal((line.match(/\{when\}/g) ?? []).length, 1, "the count is drawn once");
   assert.ok(count > line.indexOf("</span>", asof), `the count is drawn before or inside the recorded-update words: ${line}`);
   assert.equal(/\(as of /.test(line), false, "the old trailing '(as of …)' is back after the count");
+  // the one space between the qualifier and the count, the path both the instant and the build floor take (the independent review's F1 on
+  // 56e541c2): a bare space there would be dropped by Astro as the one before the instant was, and the line would read "UTC:ENDS IN 2 H"
+  assert.match(line, /RECORDED_AT_BUILD\}<\/span>\{" "\}<span class="cal-when-count"/, `no space expression between the qualifier and the count: ${line}`);
 });
 
 // ── 4. the place ─────────────────────────────────────────────────────────────

@@ -774,6 +774,8 @@ test("BUILT · POS-1564: an event's count reads as its recorded update: 'as of t
     assert.ok(line.includes(asOf), `${id}: no recorded update in the phase line: "${line}"`);
     assert.ok(line.includes(count), `${id}: the fixture's count is not in the phase line: "${line}"`);
     assert.ok(line.indexOf(asOf) < line.indexOf(count), `${id}: the count reads before its recorded update, as a live clock would: "${line}"`);
+    // and they read as one phrase: the prefix, one real space, the count (tags dropped with no space put in their place, so a dropped space shows)
+    assert.ok(line.includes(`${asOf} ${count}`), `${id}: the recorded update and the count are not joined by one space: "${line}"`);
     assert.equal(/\(as of /.test(line), false, `${id}: the old trailing "(as of …)" is back: "${line}"`);
   }
 });
