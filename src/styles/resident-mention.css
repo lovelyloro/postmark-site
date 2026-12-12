@@ -43,7 +43,15 @@ a.rm:hover .rm-name, a.rm:focus-visible .rm-name { text-decoration-thickness: 3p
   background: rgba(205, 194, 171, 0.15);
   box-shadow: 0 0 0 1.5px currentColor;
   font-family: var(--pm-mono, ui-monospace, monospace); font-size: 0.7em; font-weight: 400;
+  /* the initial's line is its own, not the sentence's: an inherited line-height taller than the disc set the letter low in a small face (POS-1562:
+     "the tiny letter discs … have the letter sitting low"; measured 1.16 px low in a 13.7 px face on the household's happened list) */
+  line-height: 1;
   text-decoration: none;
 }
 .rm.is-neutral .rm-face { box-shadow: 0 0 0 1.5px rgba(205, 194, 171, 0.35); }
+/* On the letter paper the neutral hairline and ring are the paper's own ink, quietly: the night's cream hairline all but vanished on cream (POS-1562,
+   Castle Solange: "the underline nearly disappears against the cream"; measured 1.2:1 on the calendar card). Still the surface's own ink, never a
+   colour the resident did not choose (CORE-178's rule; Jetto, 12 December: "repair legibility within it first"). */
+:where(.pm-paper, [data-rm-surface="paper"]) .rm.is-neutral .rm-name, .rm.is-neutral.on-paper .rm-name { text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+:where(.pm-paper, [data-rm-surface="paper"]) .rm.is-neutral .rm-face, .rm.is-neutral.on-paper .rm-face { box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent); }
 .rm-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
