@@ -91,9 +91,8 @@ test("the human's other site writes send it too: the Hearth choice, the profile,
 // code), the key mint (an auth door, on Darko's before-merge list as auth), and the fund page's chain verification (keyless, a read of Base).
 // (Until the #420 review the operator's desk was excepted too; the office files no operator route, so its gift now sends the header like the rest.)
 const EXCEPTIONS = [
-  { file: "src/layouts/PostmarkLayout.astro", near: "AS.register", why: "the sign-in's client registration" },
-  { file: "src/layouts/PostmarkLayout.astro", near: "AS.token", why: "the sign-in's code exchange" },
-  { file: "src/components/WorldSignIn.astro", near: "AS.register", why: "the viewer sign-in's client registration" },
+  { file: "src/lib/auth-flow.mjs", near: "/oauth/register", why: "the sign-in's client registration" },
+  { file: "src/lib/auth-flow.mjs", near: "tokenUrl", why: "the sign-in's code exchange" },
   { file: "src/components/KeysCard.astro", near: '"/keys"', why: "the key mint: an auth door" },
   { file: "town/pages/fund/[pot].astro", near: '"/fund/verify"', why: "a keyless verification of a chain transaction" },
 ];

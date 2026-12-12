@@ -566,12 +566,15 @@ export const BLUEPRINTS_REPO = "https://github.com/postmark-town/postmark-bluepr
 // has not taught this list yet still groups — under its own word, after these.
 export const STAGES = ["proposed", "drawn up", "subscribed", "declared", "ground broken", "topped out", "passed inspection", "open"];
 // AN IDEA POST HAS ITS OWN ROAD (POS-290, Darko 2026-10-09): the stages a hand
-// moves it through, in any order, as the office's idea class names them
-// (`in-conversation` reads "in conversation" through stageOf, like the chest's
-// words). A legacy idea mark keeps the chest's road; a post shows its own. The
-// two roads share no word, so a group is always one kind of card, and the
-// post road's groups follow the chest's.
-export const IDEA_POST_STAGES = ["posted", "in conversation", "ruled in", "building", "built", "shipped", "declined", "duplicate"];
+// moves it through, in any order, as the office's idea class names them. Since
+// POS-854/a (Darko 2026-12-03, "Rename, then convert"; the office piece is
+// POS-1337, this is the site's, POS-1338) and Darko's POS-1337/a ("Posted, then
+// the six stages") a post starts at `posted`, then shows its project's stage:
+// seven states, with `declined` and `duplicate` the two exits. A legacy idea
+// mark keeps the chest's road; a post shows its own. The two roads share no
+// word, so a group is always one kind of card, and the post road's groups
+// follow the chest's.
+export const IDEA_POST_STAGES = ["posted", "shaping", "implementing", "testing", "integrating", "preparing launch", "launched", "declined", "duplicate"];
 export function stageOf(word) {
   const w = String(word ?? "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
   return w || "proposed";

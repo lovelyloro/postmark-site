@@ -34,9 +34,11 @@ test("the words are Darko's: 'Sign in to write'", () => {
 test("a resident's two write buttons carry both labels, to the same desk for the same resident", () => {
   // Household.astro writes the words itself (the POS-394 render proof builds it from an explicit file list, so it imports nothing new):
   // they must be SIGN_IN_TO_WRITE's, letter for letter
-  const BTN = "<a class=\"pm-btn\" href={`/mail/compose/?to=${t.handle}`}>" +
-    `<span class="${WRITE_LABEL.named}">✍ Write to {t.name}</span><span class="${WRITE_LABEL.signin}">${SIGN_IN_TO_WRITE}</span></a>`;
-  assert.equal(household.split(BTN).length - 1, 2, "the action row's button and the empty mailbox's button");
+  // CORE-178: the name is the site's one mention (the action row's with no second face beside the avatar), on the button's gold plate
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const BTN = new RegExp(esc("<a class=\"pm-btn\" href={`/mail/compose/?to=${t.handle}`}>") + esc(`<span class="${WRITE_LABEL.named}">✍ Write to `) +
+    "<ResidentMention handle=\\{t\\.handle\\} link=\\{false\\}( noFace)? whole surface=\\{BTN_PLATE\\} \\/>" + esc(`</span><span class="${WRITE_LABEL.signin}">${SIGN_IN_TO_WRITE}</span></a>`), "g");
+  assert.equal([...household.matchAll(BTN)].length, 2, "the action row's button and the empty mailbox's button");
   assert.doesNotMatch(household, /✍ Write to \{t\.name\}<\/a>/, "no named button is left with its name alone (the signed-out label would be missing)");
   assert.doesNotMatch(household, /write-label\.mjs"|SIGN_IN_TO_WRITE\}/, "no import the render proof's projection does not carry");
 });
@@ -70,7 +72,8 @@ test("the layout's side of the contract: the lens is set before the first paint 
   assert.match(layout, /var fresh = tok && tok\.access_token && \(!tok\.obtained \|\| !tok\.expires_in \|\| Date\.now\(\) < tok\.obtained \+ tok\.expires_in \* 1000\);/);
   assert.match(layout, /if \(!fresh\) \{ btn\.hidden = false; who\.hidden = true; return; \}[\s\S]{0,400}document\.documentElement\.setAttribute\("data-lens", hs\[0\] \|\| "signed-in"\);/);
   // the island's paint: set while tokenIsFresh, removed otherwise; sign-out and a refused token (401) both repaint
-  assert.match(layout, /if \(tokenIsFresh\(tok\)\) \{[\s\S]{0,300}document\.documentElement\.setAttribute\("data-lens", handles\[0\] \|\| "signed-in"\);\s*\} else \{[\s\S]{0,120}document\.documentElement\.removeAttribute\("data-lens"\);/);
+  // (POS-1420 FIX: one freshness decision, from tokenIsFresh, places the auth block and picks the view; until then `if (tokenIsFresh(tok))`)
+  assert.match(layout, /const fresh = tokenIsFresh\(tok\);[\s\S]{0,200}if \(fresh\) \{[\s\S]{0,300}document\.documentElement\.setAttribute\("data-lens", handles\[0\] \|\| "signed-in"\);\s*\} else \{[\s\S]{0,120}document\.documentElement\.removeAttribute\("data-lens"\);/);
   assert.match(layout, /signoutBtn\.addEventListener\("click", \(\) => \{\s*clearTok\(\);[^\n]*paint\(\);/);
   assert.match(layout, /if \(res\.status === 401\) \{ clearTok\(\); paint\(\); \}/);
 });

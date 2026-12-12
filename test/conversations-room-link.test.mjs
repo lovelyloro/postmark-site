@@ -37,7 +37,9 @@ const between = (s, a, b, from = 0) => { const i = s.indexOf(a, from); const j =
 const MAIN = between(PAGE_SRC, '<main class="pm-wrap convo">', "</main>");
 const INLINE = between(PAGE_SRC, "<script is:inline>", "</script>");
 const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf("</script>", PAGE_SRC.indexOf("<script is:inline>")));
-const STYLE = between(PAGE_SRC, "<style is:global>", "</style>");
+// the page's styles: its own sheet, after the room card and pane theme it imports (src/styles/conversation-host.css, CORE-177, carried onto week 52;
+// test/conversations-circles.test.mjs loads them the same way)
+const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
 const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>harness</title></head><body class="pm convo">
 <main class="pm-wrap convo">${MAIN}</main>
 <script>window.__pmHumanNames = {};</script>

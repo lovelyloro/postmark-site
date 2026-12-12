@@ -31,10 +31,13 @@
 import { KEYS, tokenIsFresh } from "../auth.mjs";
 import { readHouse, readHearthExtras, readHearthBundle, readHungWindows, officeOrigin } from "../household-dashboard/reads.mjs";
 import { paintV2 } from "./paint-v2.mjs";
+import { inkOnActualSurface } from "../resident-mention-surface.mjs";
 import { hearthApi, runEntryScript, emit } from "./script.mjs";
 import { paintHouse, paintReadingMark, writeLook } from "../household-dashboard/paint.mjs";
 import { readingOf } from "../household-dashboard/fold.mjs";
 import { paintExtras, startCountdown } from "./paint.mjs";
+import { paintDoorstep } from "./paint-doorstep.mjs";
+import { houseYouOf } from "./doorstep.mjs";
 import { mountBehaviors } from "./behaviors.mjs";
 import { whichDesign } from "./which-design.mjs";
 import { notYours, meAnswered } from "./not-yours.mjs";
@@ -80,9 +83,21 @@ export function mountHearth(root, { loadScript } = {}) {
     catch { return []; }
   };
   const mine = () => (token() ? held().filter((h) => handles.includes(h)) : []);
+  // THE SIGN-IN'S WHOLE SCOPE (UI-59 FIX 3): the reads are fresh for the full held list the layout stored from /me, not for its cut to this build's
+  // roster. The office serves rows for residents newer than the build (doorstep.mjs § doorstepFrom), so a sign-in that loses one of them has changed
+  // scope even though `mine()` has not: its old rows must close at once and be read again. A visitor's is "".
+  const scopeKey = () => (token() ? [...new Set(held().filter((h) => typeof h === "string"))].sort().join(",") : "");
 
+  // CORE-178 (Darko, 12:25 EST, a: "get everything to readable darkness"): a design's template sets this stage's glass and paper to any colour, so
+  // each resident mention is re-inked for the background actually under it, after every paint (resident-mention-surface.mjs); never a throw
+  const inkStage = () => { try { inkOnActualSurface(stage, { getStyle: (el) => window.getComputedStyle(el) }); } catch { /* a mention keeps its night or paper ink */ } };
+  inkStage();
   const phone = window.matchMedia("(max-width: 760px)");
-  const ctx = { handles, faces, slug, seatHref, residentHref: seatHref, storage, filter: { kind: "all", who: "all" }, expanded: false, feedSort: "newest" };
+  // `people` and `aliases`: the build's public roll (Hearth.astro), so a person the doorstep names near a resident is drawn with their build face and page
+  // where the build has one, and as plain words where it has not (hearth/doorstep.mjs § nearPerson); `aliases` also serves CORE-178's outside names.
+  // `pages`: the event and notice pages the build made, so a doorstep link leads only to a page that exists (doorstep.mjs § eventLink, noticeLink)
+  const ctx = { handles, faces, slug, seatHref, residentHref: seatHref, storage, filter: { kind: "all", who: "all" }, expanded: false, feedSort: "newest",
+    people: data.people ?? {}, aliases: data.aliases ?? {}, pages: data.pages ?? null };
 
   // v2: THE PUBLIC BUNDLE, THE HUNG WINDOWS AND THE HOUSE'S OWN SCRIPT. The bundle is read once, signed out (reads.mjs § readHearthBundle), and the
   // same answer paints the site's v2 slots and is handed to the entry's script. `scriptState` is what the script's getters read (hearthApi).
@@ -103,6 +118,7 @@ export function mountHearth(root, { loadScript } = {}) {
     ctx.owner = owner;
     stage.dataset.hearthView = owner ? "owner" : "public";
     paintV2(stage, { bundle, hung }, ctx);
+    inkStage();
     if (scriptState.owner !== owner) { scriptState.owner = owner; emit(listeners, "view", owner ? "owner" : "public"); }
   }
   function startScript(entry) {
@@ -114,7 +130,9 @@ export function mountHearth(root, { loadScript } = {}) {
     const hearth = hearthApi({ entryId: entry.id, stage, house, api: officeOrigin(), state: scriptState, listeners });
     runEntryScript(entry, hearth, { load: loadScript }).then((stop) => { if (seq === scriptSeq) stopScript = stop; else stop(); });
   }
-  let reads = null, extras = null, extrasAsked = false, readFor = "", stopCount = () => {};
+  // `readsFor` is the held scope the reads ON HAND were asked under (a visitor's is ""): the house's own parts are drawn only while it is the reader's
+  // scope now, so a sign-out or another sign-in never shows the last reader's private rows (UI-55 FIX 1; load() repaints at once, before its read)
+  let reads = null, readsFor = "", extras = null, extrasAsked = false, readFor = "", stopCount = () => {};
   // THE SAVED CHOICE (POS-962). `baked` is the build's own copy (Hearth.astro bakes house.hearth from households.json, the registry readSavedHearth reads): the first
   // draw starts from it, so a house with a saved choice does not flash the default. The browser read corrects a stale one. `mounted` is the dropdown, bound.
   const baked = root.dataset.hearthBaked || null;
@@ -142,34 +160,51 @@ export function mountHearth(root, { loadScript } = {}) {
     ctx.now = Date.now();
     ctx.phone = phone.matches;
     ctx.mine = mine();
-    ctx.owner = ctx.mine.length > 0;
+    // an owner's view needs the reader's sign-in to hold residents here AND the reads on hand to be that scope's own
+    ctx.owner = ctx.mine.length > 0 && readsFor === scopeKey();
     ctx.reading = readingOf(reads);       // what is still out: every painter says "still reading" for it, never "nothing" or "did not answer"
+    // UI-59: what waits on the house and its unread, ONE set of facts for the page: the office's own when the doorstep projection is this scope's (Needs you,
+    // the mail summary and the doorstep's You all say it), else null and the old parts keep the aggregate's fold (a design with no doorstep part asks nothing new)
+    ctx.you = houseYouOf(reads.doorstep, ctx);
     for (const b of root.querySelectorAll("[data-hd-signin]")) b.hidden = !document.querySelector("[data-auth-signin]") || !!token();
     // signed in, but not as anyone of this house: say so, rather than an unanswered question (the house slot's own line)
     // (not before /me has answered: a first sign-in's owner would see it flash, lib/hearth/not-yours.mjs)
-    for (const n of root.querySelectorAll("[data-hx-notyours]")) n.hidden = !notYours({ signedIn: !!token(), answered: meAnswered(sessionStorage), owner: ctx.owner });
+    for (const n of root.querySelectorAll("[data-hx-notyours]")) n.hidden = !notYours({ signedIn: !!token(), answered: meAnswered(sessionStorage), owner: ctx.mine.length > 0 });
     if (bar) paintReadingMark(bar, ctx.reading);
     mountPicker();
     paintHouse(stage, reads, ctx);
     paintExtras(stage, reads, extras, ctx);
+    paintDoorstep(stage, reads, ctx);   // UI-55: the doorstep's five parts, from the same house read (no read of their own)
     drawV2();
     stopCount();
     stopCount = startCountdown(stage, reads, ctx);
     // the page's one holo expansion shows when the stamps slot shows a holo count
     const wrap = stage.querySelector("[data-hd-n-holo-wrap]");
     if (holoNote) holoNote.hidden = !wrap || wrap.hidden;
+    inkStage();
   }
 
   // THE FIRST READ PAINTS AS IT ARRIVES (POS-984). The reads are one per resident, and on a busy box the slowest decides when a page that waits for all of them
   // shows anything, so the stage paints each time a resident's reads settle or a house-wide read lands (readHouse's onProgress). A resident whose read failed
   // is drawn as not read and never holds the others back. A read of a page that is already whole (a sign-in) is swapped in once, when it finishes, so
   // nothing that was on the page empties meanwhile; one that replaces a part-read page starts over, as the page has nothing complete to keep.
+  // THE DOORSTEP OPT-IN (UI-59 over POS-1311): the one house read asks for the house's doorstep projection only while the drawn design places a doorstep
+  // part, so a design without one costs the office nothing new. `readsDoorstep` is whether the reads on hand carry it; a design that comes to need it
+  // (the dropdown, the saved choice) asks the same read again, once, for the same scope.
+  const wantsDoorstep = () => !!stage.querySelector("[data-hx-dq]");
+  let readsDoorstep = false;
   let loadSeq = 0;
   async function load() {
     const own = mine();
-    const who = own.join(",");
-    if (reads && who === readFor) { draw(); return; }
+    const who = scopeKey();
+    const askDoorstep = wantsDoorstep();
+    if (reads && who === readFor && (readsDoorstep || !askDoorstep)) { draw(); return; }
+    const scopeChanged = who !== readFor;
     readFor = who;
+    // A SIGN-IN CHANGED (pm:lens: a sign-out, or another scope): repaint NOW, before the new read is awaited. The reads on hand are another scope's
+    // (`readsFor`), so this draw is the public view of them: every private part closes and empties at once, and the new scope's own rows come only
+    // with its own read (UI-55 FIX 1).
+    if (reads && scopeChanged) draw();
     const seq = ++loadSeq;
     const still = readingOf(reads);
     const progressive = !reads || still.residents.length > 0 || still.house.length > 0;
@@ -177,12 +212,18 @@ export function mountHearth(root, { loadScript } = {}) {
     if (!extras && !extrasAsked) { extrasAsked = true; readHearthExtras().then((x) => { extras = x; draw(); }); }
     // the house's canonical key (the registry's slug, data-hearth-key), which the one aggregate read asks by; the display slug is not it
     const done = await readHouse(handles, {
-      key, token: own.length ? token() : null, mine: own,
-      onProgress: progressive ? (snapshot) => { if (seq === loadSeq) { reads = snapshot; draw(); } } : null,
+      key, token: own.length ? token() : null, mine: own, doorstep: askDoorstep,
+      onProgress: progressive ? (snapshot) => { if (seq === loadSeq) { reads = snapshot; readsFor = who; readsDoorstep = askDoorstep; draw(); } } : null,
     });
-    if (seq !== loadSeq || progressive) return;   // a newer read has taken over (this one's answer is stale), or the last progress was this answer and is drawn
-    reads = done;
-    draw();
+    if (seq !== loadSeq) return;   // a newer read has taken over (this one's answer is stale)
+    if (!progressive) {            // (a progressive read's last progress was this answer, and is drawn)
+      reads = done;
+      readsFor = who;
+      readsDoorstep = askDoorstep;
+      draw();
+    }
+    // a design that came to place a doorstep part while this read was out asks again, once, for the same scope
+    if (wantsDoorstep() && !readsDoorstep) load();
   }
 
   function say(text) { if (note) { note.textContent = text ?? ""; note.hidden = !text; } }
@@ -207,6 +248,9 @@ export function mountHearth(root, { loadScript } = {}) {
     say(asked && asked !== entry.id ? `No Hearth entry is registered as “${asked.slice(0, 40)}”; showing ${entry.title}.` : "");
     ctx.expanded = false;
     draw();
+    // ANOTHER DESIGN, THE SAME READER: one that places a doorstep part, drawn over reads that do not carry it, asks for it (the same scope, so no repaint
+    // of the private parts is due; until it lands the doorstep's parts draw nothing)
+    if (reads && wantsDoorstep() && !readsDoorstep) load();
   }
 
   // the stage's controls are replaced with each entry, so they are heard from the stage itself

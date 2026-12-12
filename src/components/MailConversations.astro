@@ -4,6 +4,9 @@
 // this renders page `page` of it, MAIL_PAGE_SIZE at a time, between two pagers.
 // Every page is static, so the list reads the same with JavaScript off.
 import MailPager from "@/components/MailPager.astro";
+// each participant as the site names a resident (CORE-178, POS-1511): a span, since the whole card is the thread's one link, and inked for the
+// card's letter paper; a handle the roll has no resident for (a house's human) keeps the mention's plain-text fallback
+import ResidentMention from "@/components/ResidentMention.astro";
 import letters from "@/data/postmark/letters.json";
 import { fmtDate, excerpt, threadTitle } from "@/lib/pm.mjs";
 import { MAIL_PAGE_SIZE, mailPageCount, mailPageSlice, previewLines, subjectLabel } from "@/lib/mail.mjs";
@@ -32,7 +35,7 @@ const n = (x: number) => x.toLocaleString("en-US");
       <a class="pm-thread-card" href={`/mail/${t.key}/`}>
         <span class="t-title" title={threadTitle(t.key)}>{subjectLabel(threadTitle(t.key))}</span>
         <div class="t-meta">
-          {t.participants.join(" · ")} — {t.size} {t.size === 1 ? "letter" : "letters"},
+          {t.participants.map((p: string, i: number) => <>{i > 0 && " · "}<ResidentMention handle={p} link={false} surface="paper" /></>)} — {t.size} {t.size === 1 ? "letter" : "letters"},
           {" "}{fmtDate(t.firstDate)}{t.lastDate !== t.firstDate ? ` → ${fmtDate(t.lastDate)}` : ""}
         </div>
         {first && <div class="t-excerpt">{excerpt(previewLines(first.body).join(" "), 220)}</div>}

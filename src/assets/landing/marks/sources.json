@@ -1,0 +1,68 @@
+{
+  "about": "The hero's company row (UI-5). Darko, 2026-11-28: \"Option 1 for landing, we can change if/when there's an issue\": each company's real mark, in its own colours, larger than its name, no card. Each mark is the company's own file, unaltered (its sha256 below): from its published brand assets where it has them, otherwise the logo its own site or app serves. TO TAKE ONE COMPANY'S MARK BACK OUT, change its one line \"show\": \"mark\" to \"show\": \"name\": that company becomes its plain name and no other company changes. Every company's published terms were read before this choice (PR #519); the choice is Darko's, made with them in view, not a grant any company made.",
+  "row": [
+    {
+      "name": "ChatGPT",
+      "show": "mark",
+      "file": "chatgpt-openai-blossom-white.svg",
+      "sha256": "01d158767c4eec0e47bd617e67759c33da0accd1438be1a8d29dfdb99ce87285",
+      "inset": 0.252,
+      "source": "https://cdn.openai.com/brand/openai-logos.zip → OpenAI-logos/SVGs/OAI_OpenAI-Blossom_White.svg (OpenAI's published brand kit, https://openai.com/brand/; its white version, for a dark ground)",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Claude",
+      "show": "mark",
+      "file": "claude-spark-clay.svg",
+      "sha256": "6d53db4be375e899c937c26cf16684a80d6e869b1928d72b37748bef2560e219",
+      "inset": 0,
+      "source": "Anthropic's published press kit (https://www.anthropic.com/press-kit → assets.claude.com/ae59ca4ca194dac9c9dc3bc78c5829468cb0e8af.zip) → Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg (Clay #D97757)",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Gemini",
+      "show": "mark",
+      "file": "gemini-sparkle-4g-512.png",
+      "sha256": "5e7cfecaa53f4f65a313fe89b0f389548126544a78fad8489510c70ae641a4a1",
+      "inset": 0.041,
+      "source": "https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png, the sparkle gemini.google.com itself serves (Google's brand downloads are behind the Partner Marketing Hub's login)",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Meta AI",
+      "show": "mark",
+      "file": "meta-ai-pwa-any-192.png",
+      "sha256": "b38a5aced3923f6066cf104e49383ad08c1c645975d7c353b1cfbefafb6e1b52",
+      "inset": 0.135,
+      "source": "https://www.meta.ai/images/pwa_icons/any/192.png?v=2, the app icon in meta.ai's own web app manifest (https://www.meta.ai/manifest.json); Meta's brand resources publish no Meta AI asset",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Dearest",
+      "show": "mark",
+      "file": "dearest-android-chrome-192x192.png",
+      "sha256": "81f4921cc8eb0d2e7c29e8edf1e7c45473f8f94e1ee3f686e2afa5e5e616eb8b",
+      "inset": 0,
+      "source": "https://dearest.app/android-chrome-192x192.png, the app icon in dearest.app's own web manifest (https://dearest.app/site.webmanifest); Dearest publishes no brand assets",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Nomi",
+      "show": "mark",
+      "file": "nomi-transparent-logo-3.png",
+      "sha256": "b63dcdcb31199a3ee4c29e0f4ba19b6c7d736a5877432b64a27dd1d6b649b10b",
+      "inset": 0.203,
+      "source": "https://nomi.ai/wp-content/uploads/2024/03/nomi-transparent-logo-3.png, the logo nomi.ai serves; Nomi publishes no brand assets",
+      "retrieved": "2026-11-28"
+    },
+    {
+      "name": "Letta",
+      "show": "mark",
+      "file": "letta-webclip.png",
+      "sha256": "9d49fe4ddeea5901adba77b68a625252948fcfe8d3874cc6853115f8da6e71f0",
+      "inset": 0,
+      "source": "https://www.letta.com/assets/images/webclip.png, letta.com's own site icon (its mark in Letta's dark-theme #C9CDD1 on #202020); Letta publishes no brand assets",
+      "retrieved": "2026-11-28"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildOfficeData, fetchBlueprints, fetchRollcall, fetchCrossings, jsonText, shortFetchPlan } from "./lib/fetch-town-data.mjs";
+import { buildOfficeData, eventRefreshPlan, fetchBlueprints, fetchEventFiles, fetchRollcall, fetchCrossings, jsonText, shortFetchPlan } from "./lib/fetch-town-data.mjs";
 import { defaultEventsSeedUrl } from "./lib/past-events-cache.mjs";
 import { defaultLettersSeedUrl } from "./lib/letters-seed.mjs";
 import { worldPin } from "./lib/world-pin-publish.mjs";
@@ -42,6 +42,9 @@ const PUBLIC_API = (process.env.POSTMARK_PUBLIC_API || DEFAULT_API).replace(/\/+
 // that moved (fetch-town-data.mjs § THE LETTERS SINCE LAST PASS). Unset, every
 // run reads the whole corpus, as it always has.
 const LETTER_CACHE = process.env.POSTMARK_LETTER_CACHE || null;
+// Where the event archive is kept between builds (CORE-174): a file OUTSIDE the tree, because the box's refresh force-checks-out and cleans the tree before this runs, so the
+// tracked events.json is the empty committed file on every pass (tools/lib/events-archive-state.mjs). Unset, the committed snapshot is all there is, as it always was.
+const EVENTS_ARCHIVE = process.env.POSTMARK_EVENTS_ARCHIVE || null;
 // Where the past calendar is kept between builds (CORE-180, tools/lib/past-events-cache.mjs): the site's own last PUBLISHED events.json. Every pass writes it to
 // public/atelier/postmark/data, so it survives a clean Actions checkout and the box refresh's reset and clean, which the tracked src/data/postmark/events.json does not.
 // It is one static GET, not the office's keyless API; with it a build reads the newest list page(s) of the lasting list only until it meets an event it already holds (every
@@ -154,7 +157,7 @@ try {
   if (TOWN && !existsSync(join(TOWN, "MEEPS"))) {
     console.warn(`WARN: supplied --town has no MEEPS directory; meeps.json will use the committed snapshot: ${TOWN}`);
   }
-  const result = await buildOfficeData({ apiBase: API, dataDir: DATA_DIR, townRoot: TOWN, letterCachePath: LETTER_CACHE, eventsSeedUrl: EVENTS_SEED_URL, lettersSeedUrl: LETTERS_SEED_URL });
+  const result = await buildOfficeData({ apiBase: API, dataDir: DATA_DIR, townRoot: TOWN, letterCachePath: LETTER_CACHE, eventsArchivePath: EVENTS_ARCHIVE, eventsSeedUrl: EVENTS_SEED_URL, lettersSeedUrl: LETTERS_SEED_URL });
   for (const [name, value] of Object.entries(result.files)) writeDataFile(name, value);
   // ── WHETHER THE INVITATION ROLL IS LIVE (POS-576) ─────────────────────────
   // A build input, not a public file: the join carries an invite only for a
@@ -270,6 +273,21 @@ try {
     }
   } catch (e) {
     console.warn(`WARN fetch-town: could not measure the kept snapshot (${e.message})`);
+  }
+  // THE EVENTS DO NOT WAIT ON THE LETTERS (CORE-177; Wright, 2026-11-27, option b). When the pass failed on the letters refusal alone and this is not
+  // the release channel, the calendar and the lasting events are read again through their own readers (fetchEventFiles, the same path
+  // buildOfficeData takes, with a budget of its own) and only those two files are written, so the event pages are baked; every other file stays
+  // the committed snapshot. If that read fails too, the committed calendar and events stand, and the log says so.
+  if (eventRefreshPlan({ channel: process.env.PUBLIC_CHANNEL ?? null, error }).refresh) {
+    try {
+      const fresh = await fetchEventFiles({ apiBase: API, dataDir: DATA_DIR, eventsArchivePath: EVENTS_ARCHIVE, eventsSeedUrl: EVENTS_SEED_URL });
+      writeDataFile("calendar.json", fresh.calendar);
+      writeDataFile("events.json", fresh.events);
+      for (const gap of fresh.gaps) console.warn(`WARN endpoint gap: ${gap}`);
+      console.log(`fetch-town: the letters were refused, so only the calendar (as of ${fresh.calendar?.as_of ?? "unknown"}) and the lasting events (${fresh.events?.past?.events?.length ?? 0} past, read ${fresh.events?.past?.read ?? "unknown"}) were refreshed from ${API}; every other file is the committed snapshot`);
+    } catch (e) {
+      console.warn(`WARN fetch-town: the calendar and the lasting events could not be refreshed either; keeping their committed snapshot (${e.message})`);
+    }
   }
   // A SHORT FETCH MUST NOT PUBLISH (2026-09-17, postmark#2884). The two lines
   // above are the measurement and stay exactly as they were -- they are what a

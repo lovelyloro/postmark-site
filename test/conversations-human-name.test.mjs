@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { publicHumanProfile } from "../src/lib/human-profile.mjs";
+import { createRoomDrawing } from "../src/lib/room-drawing.mjs";
 
 const page = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8");
 const start = page.indexOf("var HUMAN_NAMES");
@@ -113,7 +114,10 @@ test("the speakers list and the circle reader take the newest caption read for a
 test("the page hands the circle reader a human-only identity, and the late-caption rename does not rebuild the list", () => {
   assert.match(page, /identityForSpeaker: identityForSpeaker,\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true/);
   assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,/);
-  assert.match(page, /typeof identityForSpeaker === "function" \? \{ identityForSpeaker \} : \{\}/);
+  // CORE-178 x week 50: the reader takes ONE hook, so the door composes this human hook (asked first, only when given) with the resident mention
+  // (resident-identity.test.mjs runs the composition); the human hook itself is handed in by reference
+  assert.match(page, /\(typeof identityForSpeaker === "function" \? identityForSpeaker : null,/);
+  assert.match(page, /\{ identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| /);
   const fn = page.slice(page.indexOf("function identityForSpeaker"), page.indexOf("function threadNode"));
   assert.match(fn, /\/\^human-of-\.\//, "only a house's human gets the hook");
   assert.doesNotMatch(fn, /el\("a"/, "no link inside the reader's controls");
@@ -122,11 +126,16 @@ test("the page hands the circle reader a human-only identity, and the late-capti
 });
 
 // Facet's review of #526 at 3fa7dad: a re-caption with unchanged counts must still redraw, and the reader's own answers must teach names.
-const SIG = page.slice(page.indexOf("      function roomSig(t)"), page.indexOf("      // ONE MESSAGE, drawn"));
+// (CORE-177, carried onto week 52: the room drawing, roomSig with it, is the shared src/lib/room-drawing.mjs, and the page hands it its own `humanOf` and
+// `captionOf`; so this runs the shared drawing's real roomSig with the page's own naming code, and pins that the page hands both over)
 function loadSig(names) {
-  const window = { __pmHumanNames: names };
-  return new Function("window", `var faces = null; function canReply() { return false; }\n${body}\n${SIG}\nreturn { roomSig };`)(window);
+  const { humanOf, captionOf } = load(names);
+  const drawing = createRoomDrawing({ doc: null, el: null, faceNode: null, personLink: null, dateTimeOf: null, humanOf, captionOf, canReply: () => false, facesKey: () => null });
+  return { roomSig: drawing.roomSig };
 }
+test("the page hands the shared drawing its own naming code (the captions that decide a redraw)", () => {
+  assert.match(page, /personLink: personLink, humanOf: humanOf,[^\n]*\n[^\n]*\n[^\n]*\n\s*captionOf: captionOf, agoOf: agoOf,/);
+});
 
 test("a room whose lines are re-captioned, with the same ids and counts, is a changed room and redraws", () => {
   const { roomSig } = loadSig(bake(HOUSES));

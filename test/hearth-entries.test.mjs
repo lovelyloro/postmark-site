@@ -151,22 +151,27 @@ test("private slots ship hidden and marked private, in the static page and in ev
     assert.match(tag, /\bhidden\b/, `${name} ships hidden`);
     assert.ok(open.length > 0);
   }
-  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["mail", "needs-you"]);
+  // UI-55 adds the doorstep's two private parts: who is near the house's residents, and where they are
+  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["here", "mail", "nearby", "needs-you"]);
   const css = read("src/components/hearth/hearth-host.css");
   assert.match(css, /\.hearth-stage\[data-hd-view="public"\] \[data-private\] \{ display: none !important; \}/, "a public view hides private parts and a template cannot unhide them");
   const paint = read("src/lib/hearth/paint.mjs");
-  assert.match(paint, /if \(!ctx\.owner\) \{ box\.hidden = true; return; \}/, "the mail slot is painted for the house's own sign-in only");
+  // UI-59: and emptied as it is hidden, as Needs you is on the Hearth, so no earlier reader's counts stay in the page
+  assert.match(paint, /if \(!ctx\.owner\) \{ listOf\(box, "\[data-hx-mail-list\]"\); box\.hidden = true; return; \}/, "the mail slot is painted for the house's own sign-in only");
+  assert.match(paint, /if \(!ctx\.owner\) \{ ul\.textContent = ""; box\.hidden = true; return; \}/, "the Hearth's Needs you is emptied for anyone else");
 });
 
 test("the stage reads with the reader's bearer only when the sign-in holds a resident of the house, on the one house read, and nowhere else", () => {
   const stage = read("src/lib/hearth/stage.mjs");
   // until 2026-11-10 this asserted the call ended at `mine: own }` (the stage awaited the whole read); it carries `onProgress` now (POS-984, test/household-reads-progress.test.mjs),
   // and the house's canonical `key` since CORE-113 (the one aggregate read asks by it, never by the display slug)
-  assert.match(stage, /readHouse\(handles, \{\s*key, token: own\.length \? token\(\) : null, mine: own,\s*onProgress: /);
+  // and the doorstep opt-in since UI-59 (POS-1311's `&doorstep=true`, only while the drawn design places a doorstep part)
+  assert.match(stage, /readHouse\(handles, \{\s*key, token: own\.length \? token\(\) : null, mine: own, doorstep: askDoorstep,\s*onProgress: /);
   assert.match(stage, /const key = root\.dataset\.hearthKey \|\| slug;/, "the key is the registry's, as the saved choice is read and PATCHed under it");
   assert.match(stage, /const mine = \(\) => \(token\(\) \? held\(\)\.filter\(\(h\) => handles\.includes\(h\)\) : \[\]\)/);
   const reads = read("src/lib/household-dashboard/reads.mjs");
-  assert.match(reads, /getJSON\(houseUrl\(api, key\), token && mine\.length \? token : null\)/);
+  // the one house read, with the doorstep opt-in (UI-59 over POS-1311) on the same URL and the same bearer rule
+  assert.match(reads, /getJSON\(\(doorstep \? doorstepUrl : houseUrl\)\(api, key\), token && mine\.length \? token : null\)/);
   assert.equal((reads.match(/getJSON\([^)]*token/g) ?? []).length, 1, "the bearer is handed to exactly one read");
   assert.ok(!/authorization|Bearer/i.test(reads.slice(reads.indexOf("export async function readHearthExtras"))), "the Hearth's own extra reads are public and carry no bearer");
 });

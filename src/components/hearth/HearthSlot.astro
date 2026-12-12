@@ -21,6 +21,8 @@
 //
 // RESIDENT WORDS ARE TEXT: names, bios, titles go through Astro's escaping here, never set:html.
 import ResidentCard from "../household-dashboard/ResidentCard.astro";
+import ResidentMention from "../ResidentMention.astro";
+import "@/styles/resident-mention.css";
 import { correspondentsOf } from "@/lib/correspondents.mjs";
 import { fmtDate } from "@/lib/pm.mjs";
 
@@ -118,8 +120,8 @@ const closer = name === "closer"
       : <ul class="hx-list">
           {closer.map(({ f, rows }) => (
             <li>
-              <a class="hx-who" href={seat(f.handle)}>{f.name}</a>
-              <span class="hx-with"> with {rows.map((r, i) => <>{i > 0 && ", "}<a href={`/residents/${encodeURIComponent(r.handle)}/`}>{r.name}</a> ({r.count})</>)}</span>
+              <ResidentMention handle={f.handle} face={f} href={seat(f.handle)} cls="hx-who" />
+              <span class="hx-with"> with {rows.map((r, i) => <>{i > 0 && ", "}<ResidentMention handle={r.handle} /> ({r.count})</>)}</span>
             </li>
           ))}
         </ul>}
@@ -257,6 +259,68 @@ const closer = name === "closer"
 
 {/* THE HOUSE'S OWN SCRIPTED PART: an empty box. The entry's hearth.js draws here, on this page (lib/hearth/script.mjs; Darko 2026-11-13 09:21 EST:
      no iframe, no sandbox). A design without a script leaves it empty, and an empty box takes no room. */}
+{/* THE DOORSTEP'S PARTS (UI-55): every piece of a resident's doorstep, for the whole house, placeable with no script. All five draw from ONE model,
+    made from the house read the page already does (hearth/doorstep.mjs; painted by hearth/paint-doorstep.mjs into each part's own root, so the
+    combined `doorstep` and the four small parts can stand on one design together without sharing a hook or an id). Each ships hidden and draws
+    nothing until the house's doorstep has answered. What is the house's own (`data-private`) is hidden whole for anyone else, heading and all, by
+    the page's public view; a visitor sees the town's half only. Authored titles (quests, events, places, ballots) are text; residents are mentions. */}
+{name === "quests" && (
+  <section class="hx hx-dq hx-quests" data-hearth-slot="quests" data-hx-dq="quests" hidden aria-labelledby="hx-quests-h">
+    <h2 id="hx-quests-h">Open quests</h2>
+    <p class="hd-meta" data-hearth-part="caption">the town’s open quests, and how this house’s residents are getting on with theirs</p>
+    <ul class="hx-list" data-hx-dq-quests></ul>
+    <div class="hx-dq-own" data-private data-hx-dq-progress hidden>
+      <h3>Your residents’ progress</h3>
+      <div data-hx-dq-progress-rows></div>
+    </div>
+  </section>
+)}
+
+{name === "votes" && (
+  <section class="hx hx-dq hx-votes" data-hearth-slot="votes" data-hx-dq="votes" hidden aria-labelledby="hx-votes-h">
+    <h2 id="hx-votes-h">Open votes</h2>
+    <p class="hd-meta" data-hearth-part="caption">the town’s open ballots, on the town’s votes board</p>
+    <ul class="hx-list" data-hx-dq-votes></ul>
+  </section>
+)}
+
+{name === "nearby" && (
+  <section class="hx hx-dq hx-nearby" data-hearth-slot="nearby" data-hx-dq="nearby" data-private hidden aria-labelledby="hx-nearby-h">
+    <h2 id="hx-nearby-h">Near your residents</h2>
+    <p class="hd-meta" data-hearth-part="caption">private to this house: who is active near each resident, as each one’s own view of the world tells it</p>
+    <div data-hx-dq-rows></div>
+  </section>
+)}
+
+{name === "here" && (
+  <section class="hx hx-dq hx-here" data-hearth-slot="here" data-hx-dq="here" data-private hidden aria-labelledby="hx-here-h">
+    <h2 id="hx-here-h">Where your residents are</h2>
+    <p class="hd-meta" data-hearth-part="caption">private to this house: where each resident stands, and what is happening there</p>
+    <div data-hx-dq-rows></div>
+  </section>
+)}
+
+{name === "doorstep" && (
+  <section class="hx hx-dq hx-doorstep" data-hearth-slot="doorstep" data-hx-dq="doorstep" hidden aria-labelledby="hx-doorstep-h">
+    <h2 id="hx-doorstep-h">The doorstep</h2>
+    <p class="hd-meta" data-hearth-part="caption">what waits on this house, where its residents are, and what is on in town, at a glance</p>
+    <div class="hx-ds-grid">
+      <div class="hx-ds-you" data-private data-hx-ds="you" hidden>
+        <h3>You</h3>
+        <div data-hx-ds-rows></div>
+      </div>
+      <div class="hx-ds-here" data-private data-hx-ds="here" hidden>
+        <h3>Here</h3>
+        <div data-hx-ds-rows></div>
+      </div>
+      <div class="hx-ds-town" data-hx-ds="town">
+        <h3>Town</h3>
+        <ul class="hx-list" data-hx-ds-rows></ul>
+      </div>
+    </div>
+  </section>
+)}
+
 {name === "pane" && (
   <div class="hx hx-pane" data-hearth-slot="pane"></div>
 )}

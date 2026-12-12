@@ -71,6 +71,9 @@ export const choiceNames = (choices) => (Array.isArray(choices) ? choices : [])
 
 const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** An answer whose stake landed in the ledger while the office's record of it did not (POS-1505): `recorded: false`, and landed. */
+export const landedUnrecorded = (a) => !!a && typeof a === "object" && a.recorded === false && (a.landed === true || a.unrecorded?.code === "landed-unrecorded");
+
 /**
  * What the office answered, as the page says it: `{ kind, title, lines }`.
  * kind: "preview" | "staked" | "zero" | "refused". Every word that is the
@@ -108,6 +111,20 @@ export function answerOf({ ok, status, json }, { as, candidate, preview = false,
     if (a.vote_minted) lines.push(`This is ${who}'s first stake on this ballot, so it mints them +1 stamp.`);
     lines.push("Stakes are escrow: every stamp returns when the ballot closes. A stake is final until then.");
     return { kind: "preview", title: `${who} would stake ${applied} of ${requested} on ${on}`, lines, preview: true };
+  }
+  // LANDED, NOT RECORDED (POS-1505; office #1381/#1403, ballots-store.mjs § stakeLandedUnrecorded): an HTTP 200 whose stake landed in the town's
+  // ledger while the office's own record of the vote rolled back. It carries `recorded: false`, `landed: true`, `commit`, `unrecorded`
+  // ({ code: "landed-unrecorded", … }) and `note`, and leaves out what the record would have given (act_id, choice). It is neither a
+  // finished stake, nor nothing moved, nor an outcome to go and check: staking again would move more stamps. So the page says it landed,
+  // that the office hasn't recorded it, and not to stake it again. The office's note is shown as its words; the stamps it moved are named
+  // only from the fields it sent. The hint's words are the office's own operator guidance (POS-1507) and are not shown here.
+  if (landedUnrecorded(a)) {
+    const moved = Number.isFinite(Number(a.applied)) && a.applied != null
+      ? [`It moved ${a.requested != null ? `${Number(a.applied)} of ${s(Number(a.requested), "stamp")}` : s(Number(a.applied), "stamp")} from ${who} onto ${on}.`] : [];
+    const commit = a.commit ?? a.unrecorded?.commit;
+    return { kind: "landed-unrecorded", title: `${who}'s stake landed, and the office has not recorded it yet`,
+      lines: [...(a.note ? [String(a.note)] : []), ...moved, "Do not stake it again: the town's ledger already holds it.",
+        ...(commit ? [`The ledger line is in the town's record (commit ${String(commit).slice(0, 8)}).`] : [])] };
   }
   if (applied <= 0) return { kind: "zero", title: `no stamps applied: ${a.reason ?? "no stamps could move"}`, lines: ["Nothing left your balance."] };
   lines.push(a.clipped
@@ -201,6 +218,7 @@ export const BALLOT_STAKE_CSS = `
 .bs .bs-out .bs-line { margin: 0 0 0.25em; opacity: 0.85; }
 .bs .bs-out.refused .bs-title, .bs .bs-out.ambiguous .bs-title { color: #e8a08b; }
 .bs .bs-out.staked .bs-title { color: #8fd49a; }
+.bs .bs-out.landed-unrecorded .bs-title { color: var(--pm-gold, #e8c48b); }
 `;
 function styleOnce(doc) {
   if (!doc?.head || doc.querySelector?.("style[data-ballot-stake]")) return;

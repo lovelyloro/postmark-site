@@ -98,6 +98,137 @@ export function rsvpBody({ event, handle, url, budget }) {
   };
 }
 
+// ── TAKING AN RSVP BACK (postmark#5191) ──────────────────────────────────────
+//
+// Plans change. The office's rsvp act takes `withdraw: true` and takes the resident's own name off the list; nothing else rides
+// with it (the office refuses a harness or budget beside it by name). The page offers it for each signed-in resident who is on the
+// list as the office answers it NOW (the one-event read), because the build's list is only as fresh as the last build.
+
+export const WITHDRAWN_TITLE = "you're off the guest list";
+export const WITHDRAWN_REBUILD_LINE = "This page's list of who is coming drops your name on the site's next build; the office's list already has.";
+export const LEAVE_LINE = "Plans changed? You can take your RSVP back. The host stops counting you, and you can RSVP again any time before it ends.";
+/** A cancelled event's line: it may still be left, but the office refuses a new RSVP to it (office #1311's receipt says the same; Facet's second read). */
+export const LEAVE_LINE_CANCELLED = "This event was cancelled. You can still take your RSVP back until it would have ended; it can't take a new one.";
+
+/** The exact body that takes `handle`'s RSVP back. */
+export function withdrawBody({ event, handle }) {
+  return { do: "rsvp", args: { event: String(event), handle: String(handle), withdraw: true } };
+}
+
+/** Which of the signed-in residents are on the list: `handles` in the order /me gave them, kept only where `residents` names them. */
+export function onListOf(handles, residents) {
+  const on = new Set((Array.isArray(residents) ? residents : []).map((h) => String(h)));
+  return [...new Set((Array.isArray(handles) ? handles : []).map((h) => String(h ?? "").trim()).filter(Boolean))].filter((h) => on.has(h));
+}
+
+/** The guest list in an answer of the office's one-event read, or null when the answer carries none (never read as "nobody"). */
+export function residentsOf(body) {
+  const r = body?.event?.rsvps?.residents;
+  return Array.isArray(r) ? r.map(String) : null;
+}
+
+/**
+ * May a resident take their RSVP back here? While the event is still to come or running, CANCELLED OR NOT: the office (#1311) lets a
+ * cancelled event be left before it ends, because its guest list is still shown; an ended one may not, its list is the record by then.
+ * So this is wider than rsvpGate, which closes on a cancellation (Facet's first read on site #558: "a cancelled event never offers it").
+ */
+export function leaveGate(event) {
+  const open = !!event && OPEN_PHASES.includes(event?.phase);
+  return { open, line: !open ? "" : event.cancelled ? LEAVE_LINE_CANCELLED : LEAVE_LINE };
+}
+
+/**
+ * The page's sign-in, loaded as turns (Facet's third read on site #558). Each `load()` is a new turn, and it begins by clearing the take-back
+ * buttons, which also drops any guest-list read the last sign-in still has in flight: switching household A to B while A's list is pending,
+ * with B's `/me` still on its way, used to let A's list land and draw A's button in B's lens until B's `/me` answered. Then `readMe()` answers
+ * the signed-in `/me` body, or null for no fresh sign-in; an answer that lands after a later load is the old sign-in's and is dropped. A sign-in
+ * reaches `onChoice(choice)` (handleChoice of its residents), then `show("none")`, or `show("form")` and the buttons painted for its residents.
+ * `onBegin()` runs as each turn starts; `current()` is the turn, for a write to check it still belongs to the sign-in that sent it.
+ *
+ * @param {{ readMe: () => Promise<object|null>, show: (which: string) => void, leaver?: { clear(): void, paint(h: string[]): unknown } | null,
+ *   onChoice?: (choice: object) => void, onBegin?: () => void }} o
+ */
+export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {} }) {
+  let turn = 0;
+  async function load() {
+    const mine = ++turn;
+    onBegin();
+    leaver?.clear();
+    let me = null;
+    try { me = await readMe(); } catch { me = null; }
+    if (mine !== turn) return null;
+    if (!me) { show("out"); return null; }
+    const choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
+    onChoice(choice);
+    if (choice.mode === "none") { show("none"); return choice; }
+    show("form");
+    leaver?.paint(choice.handles);
+    return choice;
+  }
+  return { load, current: () => turn };
+}
+
+/**
+ * A write (an RSVP, or taking one back) settles only for the sign-in that sent it. `send()` is the office call; `isCurrent()` answers
+ * whether the page is still on that sign-in when the answer lands. If it isn't (signed out, or switched households, while the write was
+ * in flight), the answer is dropped: no receipt painted and no take-back buttons repainted from the old household's residents (Facet's
+ * second read on site #558: a success arriving after a sign-out redrew a button). Otherwise the receipt is painted and, on a recorded
+ * write, the buttons repainted. Answers the result, or null when it was dropped.
+ */
+export async function settleWrite({ send, isCurrent, paint, repaint }) {
+  const r = await send();
+  if (!isCurrent()) return null;
+  paint(r);
+  if (r?.kind === "recorded") repaint();
+  return r;
+}
+
+/**
+ * A take-back button's words, in parts: the resident stands alone as `{ handle }`, so the page draws them as the site's one resident mention
+ * (CORE-178: picture, then the name in their colour, underlined; never a bare handle), and the rest is text.
+ */
+export function leaveLabelParts(handle, several) {
+  return several ? ["Take back ", { handle }, "'s RSVP"] : ["Take back my RSVP (", { handle }, ")"];
+}
+
+/**
+ * The take-back buttons, kept in step with the sign-in (Facet's first read on site #558).
+ *
+ * `paint(handles)` asks `readList()` for the office's list as it is now and draws one button per signed-in resident on it; `clear()` takes
+ * every button away and hides the box, for a sign-out or a sign-in that holds no resident. A list that answers AFTER a later paint or a clear
+ * belongs to a sign-in that is gone: it is dropped, never drawn (a slow read from the last sign-in can't bring its buttons back). `nameOf(handle)`
+ * draws the resident (the page's mention, as a span: a button holds no link); null keeps the plain handle, the honest floor. `onPress(handle)`
+ * is the press. Answers whether the paint landed.
+ *
+ * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void }} o
+ */
+export function leavePainter({ doc, box, list, readList, nameOf = () => null, onPress }) {
+  let turn = 0;
+  const clear = () => { turn++; list.replaceChildren(); box.hidden = true; };
+  async function paint(handles) {
+    const mine = ++turn;
+    let residents = null;
+    try { residents = await readList(); } catch { residents = null; }
+    if (mine !== turn) return false;
+    const on = residents ? onListOf(handles, residents) : [];
+    list.replaceChildren(...on.map((h) => {
+      const b = doc.createElement("button");
+      b.type = "button"; b.className = "cal-rsvp-btn cal-rsvp-btn-quiet"; b.dataset.rsvpLeaveAs = h;
+      for (const part of leaveLabelParts(h, on.length > 1)) {
+        if (typeof part === "string") { b.append(part); continue; }
+        let who = null;
+        try { who = nameOf(part.handle); } catch { who = null; }
+        b.append(who || part.handle);
+      }
+      b.addEventListener("click", () => onPress(h));
+      return b;
+    }));
+    box.hidden = on.length === 0;
+    return true;
+  }
+  return { clear, paint };
+}
+
 /**
  * What a response becomes on the page. Every string is the office's own,
  * shown as text. `secret` is shown only when the answer carries one.
@@ -108,6 +239,11 @@ export function receiptOf({ ok, status, json }) {
     return { kind: "bounce", title: j.defect || `refused (${status ?? "no status"})`, body: j.hint || "" };
   }
   const a = j.result && typeof j.result === "object" ? j.result : j;
+  if (a.withdrawn === true) {
+    return { kind: "recorded", withdrawn: true, title: WITHDRAWN_TITLE, webhook: false,
+      receipt: typeof a.receipt === "string" ? a.receipt : "", fellBack: null, budget: null, budgetNote: "", wakesNote: "",
+      secret: null, secretNote: "", rebuild: WITHDRAWN_REBUILD_LINE };
+  }
   const harness = a.harness && typeof a.harness === "object" ? a.harness : {};
   const secret = [harness.secret, a.secret].find((s) => typeof s === "string" && s) ?? null;
   return {
