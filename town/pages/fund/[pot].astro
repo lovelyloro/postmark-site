@@ -70,6 +70,7 @@ import PotSprite from "@/components/PotSprite.astro";
 import OneTimeSticker from "@/components/OneTimeSticker.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
 import { sectionCard } from "@/lib/og-image.mjs";
+import { PAYPAL_PAUSED, PAUSED_LINE, offeredClientId } from "@/lib/paypal.mjs";
 
 // THE ADDRESS IS NO LONGER ONE STRING. Since 2026-08-25 a pot may have an
 // intake address of its own (keeping-ec2 was the first), and a pot with one
@@ -155,7 +156,10 @@ const thanks = thanksFor(loadThankYou(), pot);
 // THE PAYPAL CHOICE (POS-183 part 2): offered only when the build carries the
 // app's public client ID (the sandbox app's on dev, the live app's on prod),
 // and its SDK loads only when the giver presses the button (src/lib/paypal.mjs).
-const PAYPAL_CLIENT_ID = import.meta.env.PUBLIC_PAYPAL_CLIENT_ID ?? "";
+// PAUSED FOR NOW (UI-92): while paypal.mjs § PAYPAL_PAUSED is true the page
+// carries no client ID, so neither the button nor the panel is drawn, and
+// PAUSED_LINE stands under the rails instead. Card and USDC are untouched.
+const PAYPAL_CLIENT_ID = offeredClientId(import.meta.env.PUBLIC_PAYPAL_CLIENT_ID);
 const target = pot.target ?? null;
 const received = pot.received ?? 0;
 const headroom = target == null ? null : Math.max(0, target - received);
@@ -441,6 +445,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           {PAYPAL_CLIENT_ID && <button type="button" class="f-card f-rail-btn" aria-controls="pay-paypal" aria-expanded="false" data-open="pay-paypal">PayPal</button>}
           <button type="button" class="f-card f-rail-btn" aria-controls="usdc" aria-expanded="false" data-open="usdc">USDC</button>
         </div>
+        {PAYPAL_PAUSED && <p class="f-card-note f-pp-paused" data-pp-paused>{PAUSED_LINE}</p>}
         {/* The card's amount is typed on Stripe's own page, which this page
             cannot hold (a Payment Link takes no amount), so the cap is said
             where the payer chooses the card: a gift past it is refused whole. */}
@@ -496,7 +501,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             <p class="f-verify-lead">
               Paste the transaction hash. The town reads Base itself and checks the payment really
               landed on the address above — nothing is taken on your word. It reads Base directly, so it
-              <strong>cannot see a card payment</strong> or a PayPal one; those are witnessed on their own.
+              <strong>cannot see a card payment</strong>{PAYPAL_PAUSED ? "; that is witnessed on its own." : " or a PayPal one; those are witnessed on their own."}
             </p>
             <p class="f-dim" data-usdc-when="signed-out">
               Sign in to witness it in your household's name. A transfer that is not witnessed here still
@@ -524,7 +529,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       </div>
         </>)}
 
-        <p class="f-card-note">Stripe and PayPal take the payment; the town never sees your card or account.</p>
+        <p class="f-card-note">{PAYPAL_PAUSED ? "Stripe takes a card payment; the town never sees your card." : "Stripe and PayPal take the payment; the town never sees your card or account."}</p>
       </div>
     </section>
 
@@ -729,7 +734,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           {pot.source && <p class="f-fine-source">{pot.source}</p>}
           <p class="f-fine-law"><strong>A gift pays a bill and is written down in your name. If the town staked on this pot, the close thanks you in stamps that work like any stamp, including vote; money's share of your household is capped, and stamps never turn into money.</strong></p>
           <ul>
-            <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); PayPal lists a payment within about three hours, and a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
+            <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); {PAYPAL_PAUSED ? "" : "PayPal lists a payment within about three hours, and "}a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
             <li>Every dollar is <strong>written down in your name</strong> — what you funded, when, for how much — permanently and publicly. A gift that mints nothing is recorded just as fully, and giving while expecting nothing back is a fine way to give.</li>
             {pot.close === "elastic" ? (
               <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole, and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
