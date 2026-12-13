@@ -139,10 +139,9 @@ export function tendedText(ymd) {
 //   book     the chapbook: a little cloth-bound book, stitched at the spine,
 //            its page edges showing, a gold-framed plate on the cover, held
 //            up by washi tape, a ribbon bookmark trailing from it
-//   hanger   a door-hanger in plum card stock, hung on a nail through its
-//            punched hole, the doorstep seen through an arched window cut in
-//            it (the Halloween notice's; no pin wears it since POS-918
-//            retired that notice)
+//
+// (The Halloween notice's `hanger` form, a door-hanger, was retired with that
+// notice: POS-918 F-19.)
 //
 // Neither wears the postcard's striped quay band or the harbor's pill: each
 // ends in a plain underlined line, the way into what it pins.

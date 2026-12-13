@@ -333,12 +333,10 @@ const views = JSON.stringify({
 
             {/* 7 · THE PINNED ITEMS (Darko, POS-566): objects of their own,
                 as the board is a collage of different things. The chapbook is a
-                little cloth-bound book, a plate on its cover; a pin of the
-                hanger form is a door-hanger hung through its hole, a window cut
-                in it (no pin wears it since the Halloween notice was retired,
-                POS-918). Each picture is civic-art.mjs BOARD_ART maps on the
-                quay. The chapbook leaves the town; a pin with a notice opens it
-                in place (bulletin-board.mjs, BOARD_PINS and pinLink). */}
+                little cloth-bound book, a plate on its cover, its picture a
+                civic-art.mjs BOARD_ART map on the quay. The chapbook leaves the
+                town; a pin with a notice opens it in place (bulletin-board.mjs,
+                BOARD_PINS and pinLink). */}
             <ul class="pins" aria-label="Pinned on the board">
               {pins.map((p, i) => {
                 const picture = p.pictures.map((rects) => (
@@ -352,8 +350,7 @@ const views = JSON.stringify({
                        href={p.link.href} data-pin={p.key} data-note-open={p.link.note ?? undefined}
                        target={p.link.leaves ? "_blank" : undefined} rel={p.link.leaves ? "noopener" : undefined}
                        aria-label={p.link.leaves ? `${p.title}${p.by ? `, by ${p.by}` : ""} (opens in a new tab)` : undefined}>
-                      {p.form === "book"
-                        ? (
+                      {p.form === "book" && (
                           <>
                             <span class="washi" aria-hidden="true"></span>
                             <span class="book-spine" aria-hidden="true"></span>
@@ -368,17 +365,6 @@ const views = JSON.stringify({
                             {p.sprite && <span class="book-credit">{p.sprite.credit}</span>}
                             {p.words && <span class="book-line" set:html={emph(p.words)} />}
                             <span class="book-foot">{p.foot}</span>
-                          </>
-                        )
-                        : (
-                          <>
-                            <span class="hanger-hole" aria-hidden="true"><span class="nail"></span></span>
-                            <span class="pic pin-pic hanger-window" aria-hidden="true">{picture}</span>
-                            {p.kind && <span class="hanger-kick">{p.kind}</span>}
-                            <span class="hanger-title">{p.title}</span>
-                            {p.steps.length > 0 && <ol class="hanger-steps">{p.steps.map((s) => <li set:html={emph(s)} />)}</ol>}
-                            {p.after && <span class="hanger-line" set:html={emph(p.after)} />}
-                            <span class="hanger-foot">{p.foot}</span>
                           </>
                         )}
                     </a>
@@ -1096,7 +1082,6 @@ const views = JSON.stringify({
     }
     .pins > li { flex: 0 1 auto; }
     .pin-book { width: min(100%, 19.5em); }
-    .pin-hanger { width: min(100%, 16em); margin-top: 1.2em; }
     .pin-pic { display: flex; justify-content: center; align-items: flex-end; padding: 1.2em 0.5em 0; }
     .pin-pic .px { width: 96px; max-width: 46%; height: auto; display: block; image-rendering: pixelated; }
 
@@ -1168,49 +1153,6 @@ const views = JSON.stringify({
     .book-foot {
       align-self: center; margin-top: 0.5em;
       font-style: italic; font-size: 0.86rem; color: var(--pm-gold);
-      text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
-    }
-
-    /* HALLOWEEN: a door-hanger in plum card stock, hung through its punched
-       hole on a red pin, rounded at the head, and the doorstep seen through an
-       arched window cut into it, the dusk glowing low behind the house */
-    .hanger {
-      padding: 3.4em 1.05em 1.2em; border-radius: 48% 48% 8px 8px / 6.5em 6.5em 8px 8px;
-      background: linear-gradient(180deg, #65517f, #433554 46%, #3a2d48);
-      color: #efe3c8;
-      box-shadow: inset 0 0 0 2px rgba(201, 130, 61, 0.55), 0 12px 24px rgba(0, 0, 0, 0.55);
-    }
-    .hanger-hole {
-      position: absolute; top: 0.9em; left: 50%; margin-left: -0.85em; width: 1.7em; height: 1.7em; border-radius: 50%;
-      background: radial-gradient(circle at 50% 40%, #443c30, #2d271f);
-      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7), 0 0 0 2px rgba(201, 130, 61, 0.55);
-    }
-    /* hung on a nail, driven through the hole into the cork: an iron head */
-    .nail {
-      position: absolute; top: 0.3em; left: 50%; margin-left: -0.45em; width: 0.9em; height: 0.9em; border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #d6e7ef, #9fb0c9 40%, #465577 80%);
-      box-shadow: 0 2px 2px rgba(0, 0, 0, 0.7);
-    }
-    .hanger-window {
-      border-radius: 50% 50% 3px 3px / 3.4em 3.4em 3px 3px;
-      padding-top: 2.2em;
-      background:
-        radial-gradient(ellipse at 50% 100%, rgba(201, 130, 61, 0.6), transparent 64%),
-        linear-gradient(180deg, var(--pm-harbor-2) 0%, #433554 60%, #6d4220 100%);
-      box-shadow: inset 0 0 0 3px #2a2036, 0 0 0 2px rgba(201, 130, 61, 0.5);
-    }
-    .hanger-kick {
-      margin-top: 0.75em; text-align: center;
-      font-family: var(--pm-mono); font-size: 0.58rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
-      color: #c9823d;
-    }
-    .hanger-title { text-align: center; font-weight: 700; font-size: 1.15rem; line-height: 1.2; color: var(--pm-gold-bright); }
-    .hanger-steps { margin: 0.2em 0 0; padding-left: 1.2em; font-size: 0.82rem; line-height: 1.45; }
-    .hanger-steps :global(strong), .hanger-line :global(strong) { color: var(--pm-gold-bright); }
-    .hanger-line { font-size: 0.82rem; line-height: 1.45; font-style: italic; color: #d8c7ef; }
-    .hanger-foot {
-      align-self: center; margin-top: 0.45em;
-      font-style: italic; font-size: 0.88rem; color: #c9823d;
       text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
     }
 
@@ -1333,7 +1275,7 @@ const views = JSON.stringify({
         gap: 2.4em; padding: 2.2em 0.9em 2.4em; border-width: 8px; border-bottom-width: 0;
       }
       .pins { flex-direction: column; align-items: center; gap: 2.6em; }
-      .pin-hanger, .pin-album { margin-top: 0; }
+      .pin-album { margin-top: 0; }
       .piece, .piece:hover, .piece:focus-visible { transform: none; }
       .notes { height: 15em; }
       .hand-name { font-size: 0.5rem; }

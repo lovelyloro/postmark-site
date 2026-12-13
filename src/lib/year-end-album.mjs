@@ -13,7 +13,7 @@
 // whose start or end is missing or not an instant, shows no book and leaves no gap where one would be. Its two ways in are the event's
 // permanent page and that page's gallery (`#gallery`, the gallery section's address, CORE-174), both from calendar.mjs's eventHref, the
 // one place an event's address is made. A page built inside the window and read after the event's end drops the book itself
-// (albumGuardScript), as the Halloween hanger does.
+// (albumGuardScript).
 
 import { allEventViews, eventHref } from "./calendar.mjs";
 

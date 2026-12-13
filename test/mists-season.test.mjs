@@ -98,3 +98,14 @@ test("the site's skin: none at 243, the whole of it from 244 (no ramp)", async (
     assert.ok(src.includes("skinStrength(mists)") && !/mists\.t\b|SKIN_MAX/.test(src), `${c} wears the whole skin, unramped`);
   }
 });
+
+// WLD-142 (Darko 2026-10-31 23:01 EDT: "keep the mist as is"): HeroFog's own two guards, moved unchanged from the
+// retired halloween-down.test.mjs (POS-918 F-19), where they sat in "WLD-142 (1): the hero ghost-button palette
+// rule is the skin, not the fog". The skin's half of that test went with the skin.
+test("WLD-142 (1): the fog holds no ghost-button rule, and keeps its black text-shadow", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/<!--[\s\S]*?-->/g, "");
+  assert.doesNotMatch(strip(read("src/components/HeroFog.astro")), /pm-btn\.ghost/, "the fog holds no ghost-button rule");
+  assert.match(strip(read("src/components/HeroFog.astro")), /text-shadow/, "the black text-shadow (contrast over the fog) stays with the fog");
+});

@@ -501,14 +501,14 @@ test("the pinned cards' pictures are well-formed maps, inked only in hexes the s
     assert.ok(worn.includes(hex.toLowerCase()), `the board's ink "${ch}" (${hex}) is a hex the site does not wear`);
   }
   const used = new Set();
-  // every map in the table (until 2026-12-13 the maps BOARD_PINS named; since POS-918 retired the
-  // Halloween pin, its door and pumpkin are named by no pin and are still in the table)
+  // every map in the table: the pins' and the year-end album's (until 2026-12-13 the maps BOARD_PINS
+  // named, which were the chapbook's lamp-flower and the Halloween pin's door and pumpkin, retired by POS-918)
   for (const name of Object.keys(BOARD_ART)) {
     assert.deepEqual(checkSprite(name, BOARD_ART[name]), [], `${name} is not a 24×24 map`);
     for (const r of paintArt(name)) used.add(r.fill);
   }
   for (const [ch, hex] of Object.entries(BOARD_INK)) assert.ok(used.has(hex), `the board's ink "${ch}" is declared and never painted`);
-  // a pumpkin is nobody's face: the pictures stay out of SPRITES
+  // a picture is nobody's face: the pictures stay out of SPRITES
   for (const name of Object.keys(BOARD_ART)) assert.equal(Object.hasOwn(SPRITES, name), false, `${name} is in SPRITES`);
   assert.throws(() => paintArt("no-such-picture"), /no board picture named/);
 });

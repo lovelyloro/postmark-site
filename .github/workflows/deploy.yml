@@ -227,14 +227,14 @@ jobs:
       # before settlement/S45 existed, and the keeper's pin-bump lane runs on
       # site main, which a release build never looks at. Blessing S45 changed
       # nothing prod served. The pin becomes rebuild-time DATA instead: the
-      # scheduled build resolves the world's newest settlement/S<n> tag itself,
-      # every 30 minutes. Data at crossing pace, code at release pace — the same
-      # split the town-data overlay above already makes.
+      # release lane resolves the world's newest settlement/S<n> tag itself (and
+      # the box's 30-minute refresh does the same, WORLD-PIN.md). Data at
+      # crossing pace, code at release pace — the same split the town-data
+      # overlay above already makes.
       #
       # THIRD TENSE, NAMED: the resolver itself comes from main, like the
-      # workflow file it is called from (Actions reads deploy.yml off the
-      # default branch on a schedule run, while `git checkout $TAG` above moved
-      # the tree to the tag). Deploy machinery travels with the lane, not with
+      # workflow file it is called from (a push to main runs deploy.yml from
+      # main, while `git checkout $TAG` above moved the tree to the tag). Deploy machinery travels with the lane, not with
       # the release. Without this, main's workflow would call a script the
       # standing tag has never heard of.
       - name: Take the world-pin resolver from main (deploy machinery, not site code)
