@@ -23,7 +23,8 @@ import { whichDesign } from "../src/lib/hearth/which-design.mjs";
 import { createPicker } from "../src/lib/hearth/picker.mjs";
 import { isChosenDesign } from "../src/lib/hearth/script.mjs";
 import { DEFAULT_ENTRY, SLOTS, LIMITS } from "../src/lib/hearth/slots.mjs";
-import { previewHrefs, FOUNDERS_HOUSE } from "../src/lib/hearth/ballot-links.mjs";
+import { previewHrefs, seeItHref, FOUNDERS_HOUSE, HEARTH_BALLOT_TOPIC } from "../src/lib/hearth/ballot-links.mjs";
+import { panelHtml } from "../src/lib/ballot-panel.mjs";
 import { buildHouses } from "../src/lib/houses.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -123,19 +124,50 @@ test("UI-84 · the reusable default says nothing true only of The Hoard; every f
   assert.ok(DEFAULT_HEARTH_ROW.line.length <= LIMITS.line && DEFAULT_HEARTH_ROW.title.length <= LIMITS.title, "its words fit the picker whole");
 });
 
-test("UI-84 · a ballot's 'see it' shows Postmark's default on the founders' house, as before the close; The Hoard's own design on The Hoard's house", () => {
+test("UI-84 · the closed ballot's candidate `default` is Postmark's OLD design: no live preview of the winner under its name; the office's own link stands", () => {
   const RESIDENTS = ["wren", "maria-invented"].map((handle) => ({ handle }));
   const REGISTRY = { households: { [FOUNDERS_HOUSE]: { residents: ["wren"] }, "the-hoard": { name: "The Hoard", residents: ["maria-invented"] } } };
   const { houseOf, bySlug } = buildHouses(RESIDENTS, REGISTRY);
   const lookups = { houses: [...bySlug.values()], houseOf: (h) => houseOf.get(h) };
   const map = previewHrefs(entries, lookups);
-  assert.equal(byId("default").author, "the-hoard", "the default's credit is its author's");
-  assert.equal(map.default, `/households/${FOUNDERS_HOUSE}/?entry=default`, "but it is seen where Postmark's default always was");
-  assert.equal(map["the-hoard"], "/households/the-hoard/?entry=the-hoard", "The Hoard's own entry, on its own house");
+  assert.equal(byId("default").author, "the-hoard", "the build's default is Findagain, The Hoard's design");
+  assert.ok(!Object.hasOwn(map, "default"), "so the ballot's `default`, Postmark's old design, gets no live preview: it would draw the winner");
+  assert.equal(seeItHref(map, HEARTH_BALLOT_TOPIC, "default"), null, "no 'see it' preview for it");
+  assert.equal(map["the-hoard"], "/households/the-hoard/?entry=the-hoard", "the winner's own entry, on its own house, drawing its own design");
   assert.equal(map.ledger, `/households/${FOUNDERS_HOUSE}/?entry=ledger`, "Postmark's other designs, unchanged");
-  // a build without The Hoard's house still previews the default (the build's own ballot test needs two designs with a house)
-  const { houseOf: h2, bySlug: b2 } = buildHouses([{ handle: "wren" }], { households: { [FOUNDERS_HOUSE]: { residents: ["wren"] } } });
-  assert.deepEqual(Object.keys(previewHrefs(entries, { houses: [...b2.values()], houseOf: (h) => h2.get(h) })).sort(), ["default", "ledger"]);
+  // where the build's default IS Postmark's own design (before this train), its preview is as it was: the rule is the scene, not the id
+  const { entries: before } = prepareEntries(ROWS);
+  assert.equal(previewHrefs(before, lookups).default, `/households/${FOUNDERS_HOUSE}/?entry=default`);
+  // /votes/ (which lists the closed ballot) keeps the office's own https link for that candidate: the page's existing fallback when there is no preview
+  // (its inline script, pinned as text). The civic panel lists OPEN ballots only (a closed one is "in the Ballot Box"), but it reads the same map:
+  // rendered here as a listing, the candidate keeps its caption and tally and gets no link
+  assert.match(read("town/pages/votes/index.astro"), /var see = seeItHref\(previews, t\.topic, c\.candidate\);\s*var href = see \|\| safeHref\(c\.link\);/);
+  const ballot = { topics: [{ topic: HEARTH_BALLOT_TOPIC, title: "Postmark's default Hearth", status: "staking", candidates: [
+    { candidate: "the-hoard", credit: "the-hoard", staked: 73, link: "https://github.com/postmark-town/postmark/tree/main/PROJECTS/household-hearths/the-hoard" },
+    { candidate: "default", credit: "postmark", staked: 12, link: "https://github.com/postmark-town/postmark/tree/main/PROJECTS/household-hearths/default" }] }] };
+  const titles = { default: "Postmark's default", "the-hoard": "Findagain — a hearth you can walk through with your ears" };
+  const html = panelHtml(ballot, { previews: map, titles });
+  // the panel escapes its words (an apostrophe is &#39;): each design's row is its own <li>
+  const rows = html.split('<li class="bp-design">').slice(1).map((r) => r.slice(0, r.indexOf("</li>")));
+  const row = (id) => rows.find((r) => r.includes(id === "default" ? "Postmark&#39;s default" : "Findagain")) ?? "";
+  assert.match(row("default"), /Postmark&#39;s default, by postmark/, "its caption is its own");
+  assert.match(row("default"), /12 stamps/, "and its tally");
+  assert.doesNotMatch(row("default"), /<a /, "with no link to a scene it is not");
+  assert.match(row("the-hoard"), /data-hearth-preview="the-hoard">see it →<\/a>/, "the winner keeps its own live preview");
+});
+
+test("UI-84 · the cream Needs-you note's heading takes the paper's ink in the default, not the lamplight (1.03:1 on cream)", () => {
+  const css = prepareEntry(DEFAULT_HEARTH_ROW).css;
+  const general = css.indexOf('.u-findagain h2{color:var(--hx-warm)');
+  const paper = css.indexOf('.u-findagain [data-hearth-slot="needs-you"] h2{color:var(--hx-paper-ink)}');
+  assert.ok(general > 0, "the design's headings are lamplight");
+  assert.ok(paper > general, "and the note's heading, named by its slot (the sanitizer's form of <hearth-needs-you>), is the paper's ink, after it");
+  // the colours the design sets for the paper: its ink on it reads; the lamplight on it did not
+  const v = (name) => new RegExp(`--${name}:(#[0-9a-f]{6})`).exec(css)[1];
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  assert.ok(ratio(v("hx-paper-ink"), v("hx-paper")) >= 4.5, `paper ink on paper: ${ratio(v("hx-paper-ink"), v("hx-paper")).toFixed(2)}:1`);
+  assert.ok(ratio(v("hx-warm"), v("hx-paper")) < 1.1, "the lamplight on the paper was the fault (about 1.03:1)");
 });
 
 test("UI-84 · the full doorstep with no script: the whole doorstep part, drawn by the site, and nothing the design runs itself", () => {

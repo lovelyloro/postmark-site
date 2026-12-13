@@ -164,6 +164,10 @@ const CSS = `/* Findagain — The Hoard's Hearth stylesheet, as Postmark's defau
 
 /* Headings carry the house: a listener navigates by these alone. */
 .findagain h2 { color: var(--hx-warm); font-size: 1.35em; line-height: 1.25; margin: 0 0 0.35em; }
+/* The Needs-you note is the house's cream paper (--hx-paper): its heading takes the paper's ink, not the lamplight, which on cream read 1.03:1.
+   The rule above, scoped under the stage, outweighs the site's own paper heading, so the note's slot is named here (the sanitizer reads the
+   slot's tag as the slot itself). */
+.findagain hearth-needs-you h2 { color: var(--hx-paper-ink); }
 .welcome { font-size: 1.05em; line-height: 1.5; margin: 0 0 1em; }
 .room-note { color: var(--hx-ink); opacity: 0.85; line-height: 1.45; margin: 0 0 1em; }
 .standard p { opacity: 0.85; line-height: 1.5; }

@@ -8,7 +8,8 @@
 // It serves the built site (dist-town/; the built-pages CI job builds it first), drives headless Chrome over CDP (Node's global WebSocket; a throwaway
 // profile, no sync, no extensions) and answers the office ITSELF through CDP's Fetch domain with INVENTED replies: the ballot read, /me and the household
 // door. Every other office call is refused. The live office is never touched, nobody really signs in (a made-up token is put in the page's storage), and
-// nothing is staked. The houses and the registered designs are the build's own (a design's page is the build's), named only through the build's map.
+// nothing is staked. The houses and the registered designs are the build's own (a design's page is the build's), named only through the build's map;
+// where the build maps only one design, one invented design is added to the pages it serves (UI-84; INVENTED below), so two can be switched between.
 //
 // WHAT IT PROVES that the node tests cannot: on /votes/ and the civic panel a Hearth design's "see it", clicked with a real mouse, opens THAT design on its
 // author's house (the brief's first falsifier), and nothing else links; on another house's page a signed-in visitor (not of that house) has "Back this
@@ -25,6 +26,7 @@ import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HEARTH_BALLOT_TOPIC } from "../src/lib/hearth/ballot-links.mjs";
+import { prepareEntry } from "../src/lib/hearth/entries.mjs";
 import { findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -40,7 +42,7 @@ function serveDist() {
     try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
     if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
     res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
-    res.end(readFileSync(file));
+    res.end(extname(file) === ".html" && INVENTED ? withInvented(readFileSync(file, "utf8")) : readFileSync(file));
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
@@ -104,12 +106,30 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
 
 // THE BUILD'S OWN DESIGNS AND HOUSES. The map is the one the build wrote (the /votes/ page carries it); two designs are needed to switch between, and a
 // house other than the founders' to back them from as a visitor.
-const MAP = (() => {
+const BUILT_MAP = (() => {
   if (SKIP) return {};
   const html = readFileSync(join(DIST, "votes", "index.html"), "utf8");
   const raw = /data-hearth-previews="([^"]*)"/.exec(html)?.[1] ?? "{}";
   return JSON.parse(raw.replace(/&quot;/g, '"').replace(/&#34;/g, '"').replace(/&amp;/g, "&"));
 })();
+// ONE INVENTED DESIGN, ONLY WHERE THE BUILD HAS ONE (UI-84). Since the Hearth ballot closed, Postmark's default is Findagain, so the ballot's candidate
+// `default` (Postmark's old design) has no live preview (ballot-links.mjs § previewHrefs); a build whose registered designs are only `default` and one
+// other (the committed snapshot: `default`, `ledger`) then maps ONE design. Rather than map the default to a scene it is not, the server adds one
+// invented Postmark design, seen on the same house as the build's own design: in the boards' preview map (/votes/, /town/), the household pages'
+// entries and the dropdown. It is made by the site's own intake (entries.mjs § prepareEntry). A build with two designs of its own gets nothing added.
+const INVENTED = !SKIP && Object.keys(BUILT_MAP).length === 1 ? "invented-design" : null;
+const INVENTED_ENTRY = INVENTED ? prepareEntry({ id: INVENTED, title: "An invented design (test only)", author: "postmark", line: "an invented design for this test only",
+  html: "<div class=\"invented\"><hearth-house></hearth-house><hearth-residents></hearth-residents></div>", css: "" }) : null;
+const MAP = INVENTED ? { ...BUILT_MAP, [INVENTED]: Object.values(BUILT_MAP)[0].replace(/\?entry=.*$/, `?entry=${INVENTED}`) } : BUILT_MAP;
+const ENTRIES_JSON = /(<script type="application\/json" data-hearth-entries>)([\s\S]*?)(<\/script>)/;
+const scriptJson = (v) => JSON.stringify(v).split("<").join("\\u003c");
+function withInvented(html) {
+  return html
+    .replace(/data-hearth-previews="([^"]*)"/g, () => `data-hearth-previews="${JSON.stringify(MAP).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`)
+    .replace(ENTRIES_JSON, (_, a, b, c) => a + scriptJson([...JSON.parse(b), { id: INVENTED, title: INVENTED_ENTRY.title, author: "postmark", line: INVENTED_ENTRY.line,
+      css: INVENTED_ENTRY.css, html: INVENTED_ENTRY.html, script: null }]) + c)
+    .replace(/(<select data-hearth-pick[^>]*>[\s\S]*?)(<\/select>)/, (_, a, c) => `${a}<option value="${INVENTED}">${INVENTED_ENTRY.title}</option>${c}`);
+}
 const DESIGNS = Object.keys(MAP);
 const [A, B] = DESIGNS;
 const VISITED = SKIP ? null : readdirSync(join(DIST, "households"), { withFileTypes: true })
