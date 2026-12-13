@@ -317,3 +317,6 @@
 .pm .pm-landing .blank-line.w90{width:90%}.pm .pm-landing .blank-line.w75{width:75%}.pm .pm-landing .blank-line.w60{width:60%}.pm .pm-landing .blank-line.w40{width:40%}
 .pm .pm-landing .review[data-placeholder] .who{margin-top:auto}
 .pm .pm-landing .short[data-placeholder]{border-style:dashed;border-color:rgba(232,196,139,.18)}
+/* section 02 ends with the whole World (UI-83): the section's own link style (.go, as "visit this home →"), on its own line under the map and the
+   home's card, at either width */
+.pm .pm-landing .atlas-more{margin-top:28px}

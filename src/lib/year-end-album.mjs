@@ -18,9 +18,11 @@
 import { allEventViews, eventHref } from "./calendar.mjs";
 
 export const YEAR_END_ALBUM = Object.freeze({
-  // Rei's event, as the Office names it (`host/slug`): confirmed by Rei, 2026-11-24 01:36Z (Wright, CORE-173). She posts it under this
-  // id when the builds are ready; until the Office carries it, the board has no book.
-  id: "rei/a-little-light-at-years-end",
+  // Rei's event, as the Office MINTED it (`host/slug`, the slug made from the title, so "Year's" became "year-s"): read back from
+  // GET https://postmark.town/api/calendar at 2026-12-13T04:10Z, one event in `coming`, doors and start 2026-12-13T05:00Z, end
+  // 2027-01-07T04:59Z (UI-80). Until UI-80 this named `rei/a-little-light-at-years-end`, the id agreed in words on 2026-11-24 before the
+  // event existed (CORE-173); the Office never minted it, so no book showed (Rei, 13 December: "I recommend using its actual ID").
+  id: "rei/a-little-light-at-year-s-end",
   // the book's picture: civic-art.mjs BOARD_ART, the album table on the quay
   art: Object.freeze(["albumtable"]),
 });

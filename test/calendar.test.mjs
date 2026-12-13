@@ -22,6 +22,7 @@ import {
   GROUPS, groupsOf, eventsOf, eventParams, eventHref, legacyEventHref, placeOf, residentHref, whenLine, durationWords, utcText,
   dayKey, monthKey, monthsOf, monthGrid, monthHref, referenceInstant, shiftMonth, utcClock,
 } from "../src/lib/calendar.mjs";
+import { linkedText } from "../src/lib/text-links.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (...p) => readFileSync(join(ROOT, ...p), "utf8");
@@ -123,15 +124,22 @@ test("the baked time is the UTC reading and says so; the reader's zone is the is
   assert.equal(utcText("not a time"), "not a time");
 });
 
-test("resident words render as text: no calendar page or card writes set:html", () => {
+test("resident words render as text: no calendar page or card writes set:html, but the invitation's one linkedText", () => {
   // Astro escapes {expr}; the one way a title or invitation reaches the page
   // as markup is set:html. This is the arm CI can run; the built-page arm below
   // reads what the build actually wrote.
+  // Until 2026-12-13 this asserted no set:html at all. UI-85 (Darko, 2026-12-13: "the link to the atelier in the rei's event doesn't
+  // work") makes an invitation's https addresses links, through text-links.mjs, which escapes the whole text first (its own tests,
+  // test/text-links.test.mjs). So CalendarCard may write exactly that one set:html, on exactly that call, and nothing else may.
+  const ALLOWED = { "src/components/CalendarCard.astro": ["set:html={linkedText(e.invitation)}"] };
   for (const f of ["town/pages/calendar/index.astro", "town/pages/calendar/[host]/[slug].astro", "town/pages/calendar/[month].astro",
     "town/pages/events/index.astro", "town/pages/events/[host]/[slug].astro", "src/components/SparkCard.astro",
     "src/components/CalendarCard.astro", "src/components/CalendarMonth.astro", "src/components/CalendarPanel.astro"]) {
     // The attribute, not the word: a comment naming it is not a use of it.
-    assert.equal(/\sset:html\s*=/.test(read(f)), false, `${f} writes set:html`);
+    const src = read(f);
+    const allowed = ALLOWED[f] ?? [];
+    assert.equal((src.match(/\sset:html\s*=/g) ?? []).length, allowed.length, `${f} writes set:html other than the invitation's linkedText`);
+    for (const use of allowed) assert.ok(src.includes(use), `${f}: its one set:html is not ${use}`);
   }
 });
 
@@ -181,8 +189,11 @@ test("BUILT: resident words arrive escaped on the calendar and on the event page
       // Astro also escapes quotes; compare on the angle brackets, which are
       // the markup that matters.
       const plain = html.replace(/&#39;|&quot;|&#34;/g, (m) => (m === "&#39;" ? "'" : '"'));
+      // UI-85: the invitation is on the page as text-links.mjs draws it (escaped whole, each https address a link)
+      // (until 2026-12-13 the invitation was compared as plain escaped text, like the title below)
+      if (e.invitation) assert.ok(html.includes(linkedText(e.invitation)), `${where}: the invitation is not on the page as linkedText draws it`);
+      if (e.title) assert.ok(plain.includes(escapeHtml(e.title)), `${where}: "${e.title.slice(0, 40)}" is not on the page as text`);
       for (const words of [e.title, e.invitation].filter(Boolean)) {
-        assert.ok(plain.includes(escapeHtml(words)), `${where}: "${words.slice(0, 40)}" is not on the page as text`);
         // Outside attribute values: inside a quoted attribute (the layout's
         // og:title carries the event's title) a "<" is text, and only the
         // quote could end it, which Astro escapes.

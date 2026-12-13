@@ -60,6 +60,12 @@ const first = homes.find((h) => h.key === MAP_FIRST) ?? homes[0];
 const homesJson = JSON.stringify(homes.map((h) => ({ key: h.key, title: h.title, img: h.img, desc: h.desc, href: h.href, region: h.region,
   owner: h.owner ? mentionOf(h.owner) : null, who: h.owner ? null : h.who, marks: h.owner ? null : h.marks }))).replace(/</g, "\\u003c");
 const fmt = (n) => Number(n).toLocaleString("en-US");
+// SECTION 02 ENDS WITH THE WHOLE WORLD (UI-83; Darko, 13 December: "the landing page needs a link to "see the full World of {n} households" at
+// the end of section 2"). {n} is the very count section 01 shows (`households`, formatted by the same `fmt`), so the two can never disagree; a
+// count that is not a whole number of households (unread, null, anything else) is never passed to `fmt`, whose Number() would make null a 0:
+// the link then reads without a number. A known 0 is 0.
+const knownHouseholds = Number.isSafeInteger(households) && households >= 0 ? households : null;
+const worldLink = knownHouseholds === null ? "see the full World" : `see the full World of ${fmt(knownHouseholds)} households`;
 const utcClock = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`; };
 // Regina is the join's own (CORE-188's REGISTRAR_PICTURE and REGISTRAR_NAME, src/lib/join-draft.mjs): the one portrait and name she wears on every
 // screen of the join, so the landing's handoff and the join she hands off to cannot drift apart
@@ -198,6 +204,7 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
         </article>
       </div>
     </div>
+    <p class="atlas-more"><a class="go" href="/world/" data-landing-world>{worldLink}<span aria-hidden="true"> →</span></a></p>
   </div>
   <script type="application/json" data-landing-homes set:html={homesJson}></script>
 </section>
