@@ -123,6 +123,8 @@ export const SOURCES = Object.freeze([
   // UI-59: the Hearth's doorstep parts (stage.mjs and paint.mjs import their model and painter); the site's one resident mention and the build's roll
   // that names the people near a resident are CORE-178's entries, listed once (below)
   "src/lib/hearth/doorstep.mjs", "src/lib/hearth/paint-doorstep.mjs", "src/lib/calendar.mjs",
+  // UI-84: Postmark's default Hearth is Findagain; registry.mjs hands the build's rows through default-hearth.mjs § withDefaultHearth
+  "src/lib/hearth/default-hearth.mjs",
   // UI-59 FIX 2: the event and notice page sets Hearth.astro bakes, so a doorstep link leads only to a page the build made
   "src/lib/bulletin-notice.mjs", "src/lib/bulletin-cards.mjs",
   "town/components/Household.astro", "town/pages/households/[slug].astro", "town/pages/residents/[handle].astro",
