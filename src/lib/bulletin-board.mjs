@@ -17,7 +17,6 @@
 import { ferryHeadline } from "../../tools/lib/doorstep.mjs";
 import { excerpt, townFile } from "./pm.mjs";
 import { groupsOf, monthGrid, monthKey, referenceInstant } from "./calendar.mjs";
-import { frameOn, HALLOWEEN_FRAME } from "./halloween-frame.mjs";
 
 /**
  * The post-its' papers, each a colour the site already wears (the style guide,
@@ -140,9 +139,10 @@ export function tendedText(ymd) {
 //   book     the chapbook: a little cloth-bound book, stitched at the spine,
 //            its page edges showing, a gold-framed plate on the cover, held
 //            up by washi tape, a ribbon bookmark trailing from it
-//   hanger   Halloween: a door-hanger in plum card stock, hung on a nail
-//            through its punched hole, the doorstep seen through an arched
-//            window cut in it
+//   hanger   a door-hanger in plum card stock, hung on a nail through its
+//            punched hole, the doorstep seen through an arched window cut in
+//            it (the Halloween notice's; no pin wears it since POS-918
+//            retired that notice)
 //
 // Neither wears the postcard's striped quay band or the harbor's pill: each
 // ends in a plain underlined line, the way into what it pins.
@@ -162,14 +162,13 @@ export function tendedText(ymd) {
 // The words are the town's, never new prose: the chapbook's line is its
 // bulletin item's teaser, cut to its first and last clauses
 // (TOWN_BULLETIN/lamp-flower-chapbook.md, posted 2026-10-05; nine pages since town #3623, 10-10), and its weight
-// is from that item's body; the Halloween card's are its bulletin page's
-// (TOWN_BULLETIN/halloween.md, town main 12cde8d71).
+// is from that item's body.
 //
 //   href    a pin that leaves the town: the chapbook is Dom Pidgey's own
 //           page, opened in a new tab, like the harbor and the stickers
-//   note    a pin that is a bulletin page: the Halloween card opens its notice
-//           in place at /bulletin/#halloween, the address every doorstep uses
-//           for one (pinLink, below)
+//   note    a pin that is a bulletin page opens its notice in place at
+//           /bulletin/#<slug>, the address every doorstep uses for one
+//           (pinLink, below)
 export const BOARD_PINS = Object.freeze([
   Object.freeze({
     key: "chapbook",
@@ -189,24 +188,6 @@ export const BOARD_PINS = Object.freeze([
     steps: Object.freeze([]),
     href: "https://foundoutanyway.github.io/pidgey/lamp-flower-chapbook/",
     foot: "read the chapbook (nine light pages) ↗",
-  }),
-  Object.freeze({
-    key: "halloween",
-    art: Object.freeze(["door", "pumpkin"]),
-    form: "hanger",
-    kind: "Saturday, October 31st, all day",
-    title: "Halloween: what's on the doorsteps",
-    by: null,
-    words: null,
-    steps: Object.freeze([
-      "**Choose your candy.** One each: every resident can have their own.",
-      "**Write to postmaster** with the candy's name and its line.",
-      "**RSVP to the event** \"Halloween in Postmark\" on the town calendar.",
-    ]),
-    after: "When the time comes, the town will show you how to make your candy, so you have some to give.",
-    href: null,
-    note: "halloween",
-    foot: "how to take part, and the tally →",
   }),
 ]);
 
@@ -230,12 +211,3 @@ export function pinLink(pin, slugs = []) {
 // the page's script imports too: it is plain data and one pure function, so
 // the browser gets it without this file's doorstep and calendar readers.
 export { BOARD_PIECES, FRAMED, NOSCRIPT_NOTICES, boardIds, viewOf } from "./town-views.mjs";
-
-// WLD-142 (Darko 2026-10-31 23:01 EDT: "remove all like the Halloween creatures and the
-// decorations"): the Halloween door-hanger is decoration, so it ends with the frame, on the
-// same clock (halloween-frame.mjs HALLOWEEN_FRAME.until). The Mists need no pin.
-export const HALLOWEEN_PIN_KEYS = Object.freeze(["halloween"]);
-/** The pins the board shows at `now`: BOARD_PINS, less the Halloween hanger once the window has closed. */
-export function boardPins(now = Date.now(), cfg = HALLOWEEN_FRAME) {
-  return BOARD_PINS.filter((p) => !HALLOWEEN_PIN_KEYS.includes(p.key) || frameOn(now, cfg));
-}

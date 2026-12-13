@@ -66,45 +66,17 @@ test("the home page's line: the bell rings once from 244, twice from 282, and th
   for (let n = 284; n < 300; n++) assert.equal(at(n), verbs.seasonLine(mistsAt(n, SKELETON.mists), n), `at ${n}, the ladder as told`);
 });
 
-// THE MOTIFS SPRINKLED AROUND THE SITE (Darko 2026-10-11 11:03: "maybe the site
-// hints are *too* subtle"): nothing at 243, every one at 244; decorative only,
-// still under reduced motion, and motifs only (no palette, no words).
-test("the sprinkled motifs: absent at 243, present at 244, decorative and still under reduced motion", async () => {
-  const { homeCrowsHTML, navBatHTML, motifHTML, SPOTS, PERCHES } = await import("../src/lib/halloween-sprinkle.mjs");
-  const before = siteMists({ crossing: 243, skeleton: SKELETON }), during = siteMists({ crossing: 244, skeleton: SKELETON });
-  assert.equal(before, null);
-  const all = (m) => ({ home: homeCrowsHTML(m), header: navBatHTML(m), ...Object.fromEntries(Object.keys(SPOTS).map((k) => [k, motifHTML(k, m)])) });
-  assert.deepEqual(Object.keys(SPOTS).sort(), ["bulletin", "jar", "resident", "world"]);
-  for (const [k, html] of Object.entries(all(before))) assert.equal(html, "", `${k} at 243`);
-  assert.equal(motifHTML("nowhere", during), "", "an unknown spot is nothing");
-  const on = all(during);
-  for (const [k, html] of Object.entries(on)) {
-    assert.ok(html.length > 0, `${k} at 244`);
-    assert.match(html, /pointer-events: none/, `${k} takes no pointer`);
-    if (/<(span|div)\b/.test(html)) assert.match(html, /<(span|div) [^>]*aria-hidden="true"/, `${k} is hidden from the reader`);
-    if (/animation:/.test(html)) assert.match(html, /@media \(prefers-reduced-motion: reduce\)/, `${k} stops under reduced motion`);
-    assert.doesNotMatch(html, /--pm-|siteSkinCSS/i, `${k}: motifs only`);
-  }
-  // the World page's lite mode (WLD-43): the viewer marks <html> with wv-lite, and the bat holds still
-  assert.match(on.world, /html\.wv-lite \.wv-worldline::after \{ animation: none; \}/, "the World page's bat holds still in lite mode");
-  assert.equal((on.home.match(/class="pm-hw-crow"/g) ?? []).length, 3, "three crows on the hero's rooftops");
-  assert.equal(PERCHES.length, 3);
-  assert.match(on.header, /Math\.random\(\)>0\.34/, "the bat crosses on about one load in three");
-  assert.match(on.header, /prefers-reduced-motion: reduce\)"\)\.matches/, "and never under reduced motion");
-  // the bat's strip is the header's top padding: it never reaches the nav's line (26 px and up)
-  const strip = Number(on.header.match(/\.pm-hw-bats \{[^}]*height: (\d+)px/)[1]);
-  assert.ok(strip <= 26 && /\.pm-hw-bats \{[^}]*overflow: hidden/.test(on.header), "the bat flies above the nav's line");
-});
-
-test("the sprinkled motifs are placed: one per page, through the season's components", async () => {
-  const { readFileSync } = await import("node:fs");
-  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-  assert.match(read("src/layouts/PostmarkLayout.astro"), /<HalloweenBat \/>/);
-  assert.match(read("town/pages/index.astro"), /<HalloweenHome \/>/);
-  for (const [file, spot] of [["town/pages/bulletin/index.astro", "bulletin"], ["town/pages/world.astro", "world"],
-    ["town/components/Household.astro", "resident"], ["town/pages/meeps/index.astro", "jar"]]) {
-    assert.equal((read(file).match(/<HalloweenMotif spot="([a-z]+)" \/>/g) ?? []).join(), `<HalloweenMotif spot="${spot}" />`, file);
-  }
+// The Halloween decoration's two tests here (the sprinkled motifs, and where they were placed) were retired with
+// it on 2026-12-13 (POS-918 F-19); they are in test/_archived/. Their Mists-only control is below.
+// THE PINNED WORLD'S MISTS (moved from halloween-down.test.mjs when it was retired): the Mists stand at crossing 288 on
+// the pinned skeleton and are withdrawn from 289 (WLD-147). This reads the real pinned skeleton, not the fixture above.
+test("the pinned world: the Mists stand at crossing 288 and are withdrawn at and from 289 (WLD-147)", async () => {
+  const { pinnedSkeleton } = await import("../src/lib/mists-season.mjs");
+  const pinned = pinnedSkeleton();
+  assert.ok(pinned?.mists, "a skeleton with a Mists schedule");
+  assert.ok(siteMists({ crossing: 288, skeleton: pinned }), "the Mists stand at 288");
+  assert.equal(pinned.mists.withdrawn_from, 289, "the skeleton names the crossing the Mists are withdrawn from");
+  for (const crossing of [289, 300]) assert.equal(siteMists({ crossing, skeleton: pinned }), null, `no Mists at ${crossing}`);
 });
 
 // THE WHOLE SKIN FROM 244 (Darko 2026-10-11 11:04: "let's kick things off with a
@@ -120,10 +92,9 @@ test("the site's skin: none at 243, the whole of it from 244 (no ramp)", async (
   for (const want of [`--pm-night: ${v.base}`, `--pm-harbor: ${v.panel}`, `--pm-gold: ${v.orange}`, `--pm-paper: ${v.paper}`, `--pm-ink: ${v.paperInk}`, `--pm-wax: ${v.blood}`]) assert.ok(css.includes(want), want);
   for (const want of [`--night: ${v.base}`, `--panel: ${v.panel}`, `--paper: ${v.ink}`, `--amber: ${v.orange}`]) assert.ok(frame.includes(want), want);
   const { readFileSync } = await import("node:fs");
-  for (const c of ["HalloweenSkin", "HalloweenWorldFrame", "HeroFog"]) {
+  // until 2026-12-13 (POS-918 F-19) this also read HalloweenSkin and HalloweenWorldFrame, now retired
+  for (const c of ["HeroFog"]) {
     const src = readFileSync(new URL(`../src/components/${c}.astro`, import.meta.url), "utf8");
     assert.ok(src.includes("skinStrength(mists)") && !/mists\.t\b|SKIN_MAX/.test(src), `${c} wears the whole skin, unramped`);
   }
-  const skin = readFileSync(new URL("../src/components/HalloweenSkin.astro", import.meta.url), "utf8");
-  assert.ok(!skin.includes("pm-hw-bat"), "one bat on a page: HalloweenBat's, above the nav's line");
 });

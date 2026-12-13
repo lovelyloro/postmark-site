@@ -31,7 +31,6 @@ import { meetResidents } from "@/lib/meet-residents.mjs";
 import { cardImageOf } from "@/lib/home-face.mjs";
 import { homePictureOf } from "@/lib/home-picture.mjs";
 import { householdHref, YOUR_HOUSEHOLD } from "@/lib/home.mjs";
-import HalloweenHome from "@/components/HalloweenHome.astro";
 import SeasonLine from "@/components/SeasonLine.astro";
 import HeroFog from "@/components/HeroFog.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
@@ -211,7 +210,7 @@ const landing = {
         <img class="hero-art" data-hero-art src="/hero/postmark-night-1800.jpg"
           alt="Postmark at night — a harbor town of lamplit mail-houses stacked above the water, letters adrift like fireflies, the ferry at its dock under a crescent moon" />
         <img class="hero-art hero-art-b" data-hero-art-b alt="" aria-hidden="true" />
-        <div class="hero-veil"></div><HeroFog part="fog" /><HalloweenHome />
+        <div class="hero-veil"></div><HeroFog part="fog" />
         <div class="pm-fireflies" aria-hidden="true">
           {flies.map((f) => (
             <span style={`left:${f.l}%; animation-delay:${f.d}s; animation-duration:${f.t}s; font-size:${f.s}px; --dx:${f.dx}px;`}>✉</span>

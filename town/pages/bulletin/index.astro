@@ -9,9 +9,9 @@
 // BOARD_PIECES): the calendar, Ferry's Daily, a cluster of post-its, the meeps
 // and the civic quarter's postcard. And the town's social links are stickers
 // slapped on the cork, read from src/lib/door-line.mjs's SOCIALS. Under the
-// pieces, two pinned items (Darko, POS-566): Dom Pidgey's chapbook and the
-// Halloween notice (bulletin-board.mjs, BOARD_PINS). And, while its event is
-// on, the year's-end album book (year-end-album.mjs).
+// pieces, the pinned items (Darko, POS-566): Dom Pidgey's chapbook
+// (bulletin-board.mjs, BOARD_PINS). And, while its event is on, the year's-end
+// album book (year-end-album.mjs).
 //
 // THE BOARD SLIDES, NOTHING POPS (Keemin, 2026-09-27): "I'm also generally
 // not a fan of the whole pop-up window. could we try containing everything in
@@ -50,7 +50,7 @@ import { bulletinCards, bulletinPostings, isPinned, subBoard } from "@/lib/bulle
 import { postingsWithoutCard } from "@/lib/bulletin-doors.mjs";
 import { noticeKind, noticePath, QUEST_NOTICE, QUEST_STANDINGS } from "@/lib/bulletin-notice.mjs";
 import NoticeBody from "@/components/NoticeBody.astro";
-import { BOARD_PIECES, BOARD_PINS, HALLOWEEN_PIN_KEYS, boardPins, FRAMED, NOSCRIPT_NOTICES, dailyFront, pinLink, pinnedMonth, postitLook, tendedText } from "@/lib/bulletin-board.mjs";
+import { BOARD_PIECES, BOARD_PINS, FRAMED, NOSCRIPT_NOTICES, dailyFront, pinLink, pinnedMonth, postitLook, tendedText } from "@/lib/bulletin-board.mjs";
 import { WEEKDAYS, utcText } from "@/lib/calendar.mjs";
 import { LANES } from "@/lib/civic.mjs";
 import { MEEPS, displayName, profileOf } from "@/lib/meeps-quarter.mjs";
@@ -60,8 +60,6 @@ import { iconSvg } from "@/lib/pixel-icons.mjs";
 import { SOCIALS } from "@/lib/door-line.mjs";
 import { HARBOR } from "@/lib/nav.mjs";
 import households from "@/data/postmark/households.json";
-import HalloweenMotif from "@/components/HalloweenMotif.astro";
-import { hwGuardScript } from "@/lib/mists-season.mjs";
 import eventsData from "@/data/postmark/events.json";
 import { albumGuardScript, yearEndAlbum } from "@/lib/year-end-album.mjs";
 
@@ -75,7 +73,7 @@ const sticks = subBoard(bulletin);
 // wall gives each a door (POS-855, bulletin-doors.mjs).
 const doors = postingsWithoutCard(bulletin);
 // the pinned items on the board itself, each with where its click goes
-const pins = boardPins().map((p) => ({ ...p, link: pinLink(p, postings.map((x) => x.slug)), pictures: p.art.map((a) => paintArt(a)) }));
+const pins = BOARD_PINS.map((p) => ({ ...p, link: pinLink(p, postings.map((x) => x.slug)), pictures: p.art.map((a) => paintArt(a)) }));
 const PIN_TILTS = [-2, 2.6];
 // the year's-end album book (CORE-173): only for the event the build itself read, inside that event's own window (year-end-album.mjs)
 const album = yearEndAlbum(calendar, eventsData);
@@ -174,7 +172,7 @@ const views = JSON.stringify({
         {/* ── THE BOARD ─────────────────────────────────────────────────── */}
         <div class="pane pane-board" data-pane="board">
           <section class="board" aria-label="The board">
-            <span class="plaque" aria-hidden="true">Postmark · posted at the office</span><HalloweenMotif spot="bulletin" />
+            <span class="plaque" aria-hidden="true">Postmark · posted at the office</span>
 
             {/* 1 · THE CALENDAR, dark like /calendar/; today ringed like a cancelled stamp */}
             <a class="piece cal" href={piece.calendar.page} data-pinned="calendar" data-open={piece.calendar.hash}>
@@ -333,12 +331,13 @@ const views = JSON.stringify({
               <span class="beyond">beyond the town · 1f4ee.town ↗</span>
             </a>
 
-            {/* 7 · THE PINNED ITEMS (Darko, POS-566): two objects of their own,
+            {/* 7 · THE PINNED ITEMS (Darko, POS-566): objects of their own,
                 as the board is a collage of different things. The chapbook is a
-                little cloth-bound book, a plate on its cover; Halloween is a
-                door-hanger hung through its hole, a window cut in it. Each
-                picture is two civic-art.mjs BOARD_ART maps on the quay. The
-                chapbook leaves the town; the Halloween hanger opens its notice
+                little cloth-bound book, a plate on its cover; a pin of the
+                hanger form is a door-hanger hung through its hole, a window cut
+                in it (no pin wears it since the Halloween notice was retired,
+                POS-918). Each picture is civic-art.mjs BOARD_ART maps on the
+                quay. The chapbook leaves the town; a pin with a notice opens it
                 in place (bulletin-board.mjs, BOARD_PINS and pinLink). */}
             <ul class="pins" aria-label="Pinned on the board">
               {pins.map((p, i) => {
@@ -348,7 +347,7 @@ const views = JSON.stringify({
                   </svg>
                 ));
                 return (
-                  <li class={`pin-${p.form}`} data-pm-hwf={HALLOWEEN_PIN_KEYS.includes(p.key) ? "" : undefined}>
+                  <li class={`pin-${p.form}`}>
                     <a class={`piece ${p.form}`} style={`--tilt: ${PIN_TILTS[i % PIN_TILTS.length]}deg`}
                        href={p.link.href} data-pin={p.key} data-note-open={p.link.note ?? undefined}
                        target={p.link.leaves ? "_blank" : undefined} rel={p.link.leaves ? "noopener" : undefined}
@@ -413,7 +412,6 @@ const views = JSON.stringify({
                 </li>
               )}
             </ul>
-            {pins.some((p) => HALLOWEEN_PIN_KEYS.includes(p.key)) && <Fragment set:html={hwGuardScript()} />}
             {album && <Fragment set:html={albumGuardScript(album.until)} />}
 
             {/* THE STICKERS: the town's socials, slapped on the cork. Plain external

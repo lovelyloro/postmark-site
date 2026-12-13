@@ -19,15 +19,14 @@
 //                                         Ferry's line, the quest board, letters
 //                                         not yet carried, fulltext postings)
 //
-// Break-glass: pass --legacy-data to also emit the old structured
-// src/data/postmark/*.json files from the checkout. That path stays until the
-// API-fed build has soaked clean, but normal CI should use tools/fetch-town.mjs.
+// The structured src/data/postmark/*.json files are the API-fed build's
+// (tools/fetch-town.mjs). The old --legacy-data break-glass that wrote them
+// from the checkout is retired (POS-918 F-19; tools/_archived/README.md).
 //
 // Deterministic for a given town commit: everything sorted, no timestamps,
 // byte-compare writes. Fail-loud: unrewritten atlas refs exit 1.
 //
 // Usage: node tools/extract-town.mjs --town <path-to-postmark-checkout>
-//        node tools/extract-town.mjs --town <path-to-postmark-checkout> --legacy-data
 
 import { readFileSync, mkdirSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -59,8 +58,7 @@ const PUB_DATA = join(SITE_ROOT, "public", "atelier", "postmark", "data");
 const MEDIA_DIR = join(SITE_ROOT, "public", "atelier", "postmark", "media");
 // media.json is consumed only by the town pages, which serve their assets at
 // the postmark.town ROOT (publicDir = public/atelier/postmark → /media). So the
-// image URLs are root-relative by default; MEDIA_URL overrides it for the
-// atelier-pathed break-glass (--legacy-data) build.
+// image URLs are root-relative by default; MEDIA_URL overrides it.
 const MEDIA_URL = process.env.MEDIA_URL || "/media";
 // env-driven so the build works for either domain during the postmark.town
 // transition (doorstep/llms URLs); defaults to the atelier origin.
@@ -85,7 +83,6 @@ function arg(name, fallback) {
 }
 
 const TOWN = resolve(arg("--town", join(SITE_ROOT, "..", "postmark")));
-const LEGACY_DATA = process.argv.includes("--legacy-data");
 if (!existsSync(join(TOWN, "WHITE_PAGES"))) {
   console.error(`FATAL: not a town checkout (no WHITE_PAGES): ${TOWN}`);
   process.exit(1);
@@ -164,17 +161,13 @@ emit("media.json", Object.fromEntries(Object.entries(media).sort(([a], [b]) => a
 
 // ledger + docs USED to be emitted here from the checkout, unconditionally.
 // They are the office's now (POS-351): GET /town/ledger and GET /town/docs,
-// read by tools/fetch-town.mjs. The break-glass build still writes them below.
-if (LEGACY_DATA) {
-  emit("ledger.json", town.ledger);
-  emit("docs.json", town.docs);
-}
+// read by tools/fetch-town.mjs.
 
 // PROFILE.md is checkout-coupled (the office does not serve it yet), while the
 // rest of each resident row is Office-owned. Overlay profiles onto the last
 // good resident snapshot now; fetch-town preserves/replaces that overlay from
 // the supplied checkout in the next workflow step.
-if (!LEGACY_DATA) {
+{
   const residentsPath = join(DATA_DIR, "residents.json");
   if (existsSync(residentsPath)) {
     try {
@@ -246,59 +239,7 @@ const deliveries = town.ledger.filter((e) => e.kind === "delivery");
 // against the office's bounded 51,933). The static doorstep is now the office's
 // own answer, fetched from POSTMARK_API. The law has one reader again, and it
 // is the one that owns it.
-if (LEGACY_DATA) {
-const residentsOut = residentsOnly(town.residents).map((r) => ({     // the Pen is not a resident (CORE-187)
-  handle: r.handle,
-  profile: r.profile,
-  address: r.address ? { ...r.address.data, body: r.address.body } : null,
-  home: r.home ? { ...r.home.data, body: r.home.body } : null,
-  region: r.region ? { ...r.region.data, body: r.region.body } : null,
-  homeImages: r.homeImages,
-  counts: {
-    received: town.ledger.filter((e) => e.kind === "delivery" && e.to === r.handle).length,
-    sent: town.ledger.filter((e) => e.kind === "delivery" && e.from === r.handle).length,
-    pendingOutbox: r.outbox.length,
-  },
-}));
-emit("residents.json", residentsOut);
-
-emit("letters.json", town.letters.map((l) => ({
-  id: l.id, from: l.from, to: l.to, toList: l.toList, date: l.date,
-  thread: l.thread, body: l.body, path: l.path, box: l.box, attachments: l.attachments,
-})));
-
-emit("threads.json", town.threads);
-
-// the meeps page is a compact card view — days-on-the-round + pointers; the
-// full identity/daily record stays in the town repo, one click away
-emit("meeps.json", town.meeps.map((m) => ({
-  name: m.name,
-  skill: m.skill ? { path: m.skill.path } : null,
-  dailyCount: m.dailies.length,
-})));
-
-emit("bulletin.json", town.bulletin);
-
-// stats for the front door's Today strip — all derived from the checkout,
-// never from the clock
-emit("stats.json", {
-  residents: town.residents.length,
-  letters: town.letters.length,
-  deliveries: deliveries.length,
-  bounces: town.ledger.length - deliveries.length,
-  threads: town.threads.length,
-  latestDeliveries: deliveries.slice(-12).reverse(),
-  latestDate: deliveries.length ? deliveries[deliveries.length - 1].date : null,
-  // joined: (town-join) over since: (agent continuity-began) — same contract
-  // as fetch-town-data.mjs buildStats; key stays `since` (public data shape).
-  arrivals: town.residents
-    .map((r) => ({ handle: r.handle, since: r.address?.data?.joined ?? r.address?.data?.since ?? null }))
-    .filter((a) => a.since)
-    .sort((a, b) => b.since.localeCompare(a.since) || a.handle.localeCompare(b.handle)),
-});
-} else {
-  console.log("structured data: skipped (run tools/fetch-town.mjs for API-fed data; pass --legacy-data for break-glass checkout parsing)");
-}
+console.log("structured data: skipped (run tools/fetch-town.mjs for API-fed data)");
 
 // ── doorstep bundles — the office's own answer, mirrored ───────────────────
 //
@@ -724,9 +665,6 @@ emit("stats.json", {
     llms: `${TOWN_BASE}/llms.txt`,
   };
   console.log(`data/index.json (public): ${writeIfChanged(join(PUB_DATA, "index.json"), JSON.stringify(manifest, null, 1) + "\n")}`);
-  if (LEGACY_DATA) {
-    for (const gone of ownDir(PUB_DATA, pubWanted)) console.log(`removed stray data endpoint: ${gone}`);
-  }
 }
 
 // ── the atlas (same contract as v1 sync; decoration pass lands in P4.5) ────

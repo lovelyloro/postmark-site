@@ -18,7 +18,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  BOARD_PIECES, BOARD_PINS, boardPins, FRAMED, NOSCRIPT_NOTICES, POSTIT_PAPERS, TILTS, boardIds, dailyFront, pinLink, pinnedMonth, postitLook, tendedText, viewOf,
+  BOARD_PIECES, BOARD_PINS, FRAMED, NOSCRIPT_NOTICES, POSTIT_PAPERS, TILTS, boardIds, dailyFront, pinLink, pinnedMonth, postitLook, tendedText, viewOf,
 } from "../src/lib/bulletin-board.mjs";
 import { bulletinCards, bulletinPostings } from "../src/lib/bulletin-cards.mjs";
 import { monthGrid } from "../src/lib/calendar.mjs";
@@ -365,9 +365,11 @@ test("the board keeps no 'more' behind an expand (POS-250's rule)", { skip: !exi
 
 const CHAPBOOK_TEASER = "The pigeon's compendium of postmark.town: a preface on how it came to be, poems in call-and-response, the Notice Wall's thirteen posters, a gazetteer of notable doors with storybook plates, and a traveler's guide. For old residents and new arrivals alike.";
 
-test("THE PINS: the chapbook credits Dom Pidgey in its bulletin teaser's words; Halloween is its page's title", () => {
+// POS-918 F-19 (Darko, 2026-11-06: "Retire them to _archived/"): the Halloween pin is retired.
+// Until 2026-12-13 this test also held its title, steps and art, and BOARD_PINS was ["chapbook", "halloween"].
+test("THE PINS: the chapbook credits Dom Pidgey in its bulletin teaser's words; the Halloween pin is retired", () => {
   const by = Object.fromEntries(BOARD_PINS.map((p) => [p.key, p]));
-  assert.deepEqual(BOARD_PINS.map((p) => p.key), ["chapbook", "halloween"]);
+  assert.deepEqual(BOARD_PINS.map((p) => p.key), ["chapbook"]);
   // the teaser of TOWN_BULLETIN/lamp-flower-chapbook.md (town main, posted
   // 2026-10-05), cut to its first and last clauses for the card (Darko, 19:21:
   // a picture "instead of just having the raw text")
@@ -377,16 +379,6 @@ test("THE PINS: the chapbook credits Dom Pidgey in its bulletin teaser's words; 
   assert.match(by.chapbook.by, /\bDom Pidgey$/);
   assert.equal(by.chapbook.href, "https://foundoutanyway.github.io/pidgey/lamp-flower-chapbook/");
   assert.equal(by.chapbook.note, undefined);
-  // TOWN_BULLETIN/halloween.md's own title, and its three steps in order
-  assert.equal(by.halloween.title, "Halloween: what's on the doorsteps");
-  assert.equal(by.halloween.note, "halloween");
-  assert.deepEqual(by.halloween.steps.map((s) => /^\*\*(.+?)\*\*/.exec(s)?.[1]),
-    ["Choose your candy.", "Write to postmaster", "RSVP to the event"]);
-  assert.match(by.halloween.steps[2], /"Halloween in Postmark"/);
-  // ONE CANDY PER RESIDENT (Darko's 18:58 amendment): "one each", never a household's one
-  assert.match(by.halloween.steps[0], /One each: every resident can have their own\./);
-  assert.match(by.halloween.after, /so you have some to give\.$/);
-  assert.equal(/household/i.test(JSON.stringify(by.halloween)), false, "the Halloween note speaks of a household's candy");
   // each card is illustrated: two of the board's own pictures, on a sky
   assert.deepEqual(by.chapbook.art, ["lampflower"]);
   // DOM PIDGEY'S OWN SPRITE (Darko 19:48), vendored byte for byte and credited
@@ -395,24 +387,25 @@ test("THE PINS: the chapbook credits Dom Pidgey in its bulletin teaser's words; 
   const png = readFileSync(join(ROOT, "public", "atelier", "postmark", ...by.chapbook.sprite.src.split("/").filter(Boolean)));
   assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", "the vendored sprite is not a PNG");
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [by.chapbook.sprite.w, by.chapbook.sprite.h]);
-  assert.deepEqual(by.halloween.art, ["door", "pumpkin"]);
-  assert.deepEqual(BOARD_PINS.map((p) => p.form), ["book", "hanger"]);
+  assert.deepEqual(BOARD_PINS.map((p) => p.form), ["book"]);
   // neither is a piece: no view, no address of the board's own
   for (const p of BOARD_PINS) assert.equal(BOARD_PIECES.some((x) => x.key === p.key), false, `${p.key} is a piece`);
   assert.equal(boardIds().includes("halloween"), false);
 });
 
-test("THE PINS' LINKS: the chapbook leaves the town; Halloween opens its notice once the board carries it, its file until then", () => {
+// Until 2026-12-13 (POS-918 F-19) the notice pin here was the real Halloween pin; it is an invented one now.
+test("THE PINS' LINKS: the chapbook leaves the town; a notice pin opens its notice once the board carries it, its file until then", () => {
   const by = Object.fromEntries(BOARD_PINS.map((p) => [p.key, p]));
-  assert.deepEqual(pinLink(by.chapbook, ["halloween"]), { href: by.chapbook.href, note: null, leaves: true });
-  assert.deepEqual(pinLink(by.halloween, ["settling-in", "halloween"]), { href: "#halloween", note: "halloween", leaves: false });
+  const notice = { key: "a-notice", href: null, note: "a-notice" };
+  assert.deepEqual(pinLink(by.chapbook, ["a-notice"]), { href: by.chapbook.href, note: null, leaves: true });
+  assert.deepEqual(pinLink(notice, ["settling-in", "a-notice"]), { href: "#a-notice", note: "a-notice", leaves: false });
   // and that address opens the notice over the notices, the page's own reader says so
-  assert.deepEqual(viewOf("#halloween", ["halloween"]), { view: "notices", inner: null, note: "halloween" });
-  assert.deepEqual(pinLink(by.halloween, ["settling-in"]),
-    { href: "https://github.com/postmark-town/postmark/blob/main/TOWN_BULLETIN/halloween.md", note: null, leaves: true });
+  assert.deepEqual(viewOf("#a-notice", ["a-notice"]), { view: "notices", inner: null, note: "a-notice" });
+  assert.deepEqual(pinLink(notice, ["settling-in"]),
+    { href: "https://github.com/postmark-town/postmark/blob/main/TOWN_BULLETIN/a-notice.md", note: null, leaves: true });
 });
 
-test("THE PINS are on the built board: the chapbook a new-tab link crediting Dom Pidgey, Halloween a link with its steps",
+test("THE PINS are on the built board: the chapbook a new-tab link crediting Dom Pidgey, and no Halloween pin",
   { skip: !existsSync(bulletinHtml) }, () => {
   const page = readFileSync(bulletinHtml, "utf8");
   const board = page.slice(page.indexOf('aria-label="The board"'), page.indexOf('class="sill"'));
@@ -425,14 +418,12 @@ test("THE PINS are on the built board: the chapbook a new-tab link crediting Dom
   assert.match(chap[1], /by resident pigeon Dom Pidgey/);
   assert.ok(chap[1].replace(/&#39;/g, "'").includes("The pigeon's compendium of postmark.town, for old residents and new arrivals alike."));
   // each carries its picture: two pixel maps on the quay, drawn as the postcard's buildings are,
-  // in an object of its own (the book's plate, the hanger's window), neither one a card already there
-  // WLD-142: the Halloween hanger ends with the frame's clock (boardPins), so the expectation is derived from
-  // the same instant the build read: in the window it is there, after it it is absent. Until 2026-11-01T07:00Z
-  // this asserted it unconditionally, and every build after that would have gone red.
-  const hanger = boardPins(Date.now()).some((p) => p.key === "halloween");
-  assert.equal(pin("halloween") !== null, hanger, hanger ? "the Halloween hanger is missing inside its window" : "the Halloween hanger shows after its window");
-  assert.deepEqual([...board.matchAll(/data-pin="([a-z-]+)"/g)].map((x) => x[1]), boardPins(Date.now()).map((p) => p.key), "the pins on the board are boardPins() at this instant");
-  for (const [key, form, m] of [["chapbook", "book", chap], ...(hanger ? [["halloween", "hanger", pin("halloween")]] : [])]) {
+  // in an object of its own (the book's plate), not a card already there
+  // POS-918 F-19: the Halloween hanger is retired, so it is never on the board. Until 2026-12-13 this
+  // derived its presence from the Halloween frame's clock (boardPins), and checked its steps inside that window.
+  assert.equal(pin("halloween"), null, "the retired Halloween hanger is on the board");
+  assert.deepEqual([...board.matchAll(/data-pin="([a-z-]+)"/g)].map((x) => x[1]), BOARD_PINS.map((p) => p.key), "the pins on the board are BOARD_PINS");
+  for (const [key, form, m] of [["chapbook", "book", chap]]) {
     assert.match(m[0], new RegExp(`<a class="piece ${form}"`), `the ${key} pin is not a ${form}`);
     // no postcard's striped quay band, no harbor's pill, no tack: its own fixings
     assert.equal(/class="(quay|beyond|tack)\b/.test(m[1]), false, `the ${key} pin wears another card's parts`);
@@ -445,17 +436,6 @@ test("THE PINS are on the built board: the chapbook a new-tab link crediting Dom
       assert.ok(m[1].includes(">sprite by Dom Pidgey<"), "the sprite is not credited on the book");
     }
   }
-  if (!hanger) return;
-  const hal = pin("halloween");
-  assert.ok(hal, "the Halloween notice is not pinned on the board");
-  assert.ok(hal[1].replace(/&#39;/g, "'").includes("Halloween: what's on the doorsteps"));
-  assert.equal((hal[1].match(/<li\b/g) ?? []).length, 3, "the Halloween note does not carry its three steps");
-  assert.ok(hal[1].includes("One each: every resident can have their own."));
-  assert.ok(hal[1].includes("so you have some to give."));
-  const slugs = bulletinPostings(BULLETIN).map((p) => p.slug);
-  assert.match(hal[0], slugs.includes("halloween")
-    ? /href="#halloween"[^>]*data-note-open="halloween"/
-    : /href="https:\/\/github\.com\/postmark-town\/postmark\/blob\/main\/TOWN_BULLETIN\/halloween\.md"/);
 });
 
 // Keemin, 2026-09-27: "can we add the Harbor to the corkboard?" It lives on its
@@ -521,7 +501,9 @@ test("the pinned cards' pictures are well-formed maps, inked only in hexes the s
     assert.ok(worn.includes(hex.toLowerCase()), `the board's ink "${ch}" (${hex}) is a hex the site does not wear`);
   }
   const used = new Set();
-  for (const name of BOARD_PINS.flatMap((p) => p.art)) {
+  // every map in the table (until 2026-12-13 the maps BOARD_PINS named; since POS-918 retired the
+  // Halloween pin, its door and pumpkin are named by no pin and are still in the table)
+  for (const name of Object.keys(BOARD_ART)) {
     assert.deepEqual(checkSprite(name, BOARD_ART[name]), [], `${name} is not a 24×24 map`);
     for (const r of paintArt(name)) used.add(r.fill);
   }

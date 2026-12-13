@@ -14,9 +14,6 @@ import { railPageLists } from "@/lib/rail-pages.mjs";
 import ChipRow from "@/components/ChipRow.astro";
 import DoorLine from "@/components/DoorLine.astro";
 import LikenessPrompt from "@/components/LikenessPrompt.astro";
-import HalloweenSkin from "@/components/HalloweenSkin.astro";
-import HalloweenBat from "@/components/HalloweenBat.astro";
-import HalloweenFrame from "@/components/HalloweenFrame.astro";
 import { sectionCard, LARGE } from "@/lib/og-image.mjs";
 
 const {
@@ -27,10 +24,6 @@ const {
   // is the banner until the section's card is drawn.
   image = undefined, card = LARGE,
   canonical,
-  // THE HALLOWEEN FRAME wears wherever the skin does (Darko 2026-10-26): every page on this
-  // layout. A page whose own canvas fills the screen can set this false; none does today
-  // (the World page is not on this layout and draws its own HalloweenWorldFrame). Off on the full-width tool pages: replay, ops/graph, conversations.
-  halloweenFrame = true,
   // A page that is SERVED FROM ANOTHER DOMAIN sets this to the town's origin, so
   // its chrome keeps pointing at the town instead of at its own host. Only the
   // harbor does (it lives at 1f4ee.town now, on a vhost that mirrors this same
@@ -78,7 +71,7 @@ const row = rowFor(active, { ownChips, flags: navFlags(import.meta.env) });
 // members, and the Town's board pieces); a seat with none gets no list and no control. `here` is this page's own row.
 const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(import.meta.env) });
 ---
-<BaseLayout title={title} description={description} image={image ?? sectionCard(active)} card={card} chrome="none" bgm={false} noindex={noindex} canonical={canonical}><HalloweenSkin slot="head" /><slot name="head" slot="head" />
+<BaseLayout title={title} description={description} image={image ?? sectionCard(active)} card={card} chrome="none" bgm={false} noindex={noindex} canonical={canonical}><slot name="head" slot="head" />
   <script is:inline>
     // Tutorial event bus — installed during parse so any page island can emit
     // before the tracker resolves identity. The tracker below takes over this
@@ -432,11 +425,9 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
         color: #241505; border-color: rgba(36, 21, 5, 0.42);
       }
     </style>
-    {halloweenFrame && <HalloweenFrame part="top" />}
     <slot />
-    {halloweenFrame && <HalloweenFrame part="foot" />}
     <LikenessPrompt />
-    <DoorLine door={door} /><HalloweenSkin part="wolf" /><HalloweenBat />
+    <DoorLine door={door} />
     {import.meta.env.PUBLIC_CHANNEL === "snapshot" && (
       <div style="position:fixed;left:12px;bottom:12px;z-index:9999;font:600 11px/1 monospace;letter-spacing:.08em;background:#7c2d12;color:#fed7aa;padding:5px 9px;border-radius:6px;opacity:.92;pointer-events:none;">
         SNAPSHOT · {(import.meta.env.PUBLIC_BUILD_SHA ?? "local").slice(0, 8)}
