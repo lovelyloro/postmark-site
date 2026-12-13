@@ -193,19 +193,28 @@ test("UI-87 · the Address face holds a WHOLE legacy-length directory line at 32
   }
 });
 
+// a built resident page whose VISIBLE Address face has another VISIBLE card in its own row (each member's row has its own card script, and
+// a one-card row has nothing to open): the first by handle, tried in the browser
+const OTHER = `(() => {
+  const face = [...document.querySelectorAll('.rpage button.bcard[data-kind="Address"]')].find((b) => b.getClientRects().length && getComputedStyle(b).visibility !== "hidden");
+  const b = [...(face?.closest("[data-cards]")?.querySelectorAll('button.bcard[data-card-open]:not([data-card-open="address"])') ?? [])].find((c) => c.getClientRects().length && getComputedStyle(c).visibility !== "hidden");
+  if (!b) return null; b.setAttribute("data-ui87-other", ""); return "[data-ui87-other]"; })()`;
+
 test("UI-87 · opening another card still folds the Address face into its circle, and closing it brings the whole line back (real clicks, 320)", { skip: SKIP }, async () => {
   await setup();
-  const path = residentPage();
-  const p = await openPage(browser, base, path, 320);
+  let p = null, other = null, tried = 0;
+  for (const h of readdirSync(join(DIST, "residents")).sort()) {
+    if (!existsSync(join(DIST, "residents", h, "index.html")) || !/data-card-open="address"/.test(readFileSync(join(DIST, "residents", h, "index.html"), "utf8"))) continue;
+    if (++tried > 12) break;
+    p = await openPage(browser, base, `/residents/${h}/`, 320);
+    other = await p.evalJs(OTHER);
+    if (other) break;
+    await p.close(); p = null;
+  }
+  assert.ok(p && other, "a built resident page whose visible Address face has another visible card to open");
   try {
     const before = await p.evalJs(`${FIT}(${JSON.stringify(LEGACY)})`);
     assert.ok(before.txt.scrollHeight <= before.txt.clientHeight + 1, "the whole line, before");
-    // another card in the VISIBLE face's own row (each member's row has its own card script; a hidden member's cards do nothing here)
-    const other = await p.evalJs(`(() => {
-      const face = [...document.querySelectorAll('.rpage button.bcard[data-kind="Address"]')].find((b) => b.getClientRects().length && getComputedStyle(b).visibility !== "hidden");
-      const b = face?.closest("[data-cards]")?.querySelector('button.bcard[data-card-open="window"], button.bcard[data-card-open="home"]');
-      if (!b) return null; b.setAttribute("data-ui87-other", ""); return "[data-ui87-other]"; })()`);
-    assert.ok(other, "another card to open");
     await p.click(other);
     await p.evalJs(`new Promise((r) => setTimeout(r, 450))`);
     const open = await p.evalJs(`${FIT}(null)`);
