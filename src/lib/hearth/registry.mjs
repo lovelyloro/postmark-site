@@ -8,8 +8,10 @@
 import rows from "../../data/postmark/hearths.json";
 import { prepareEntries, pickEntry } from "./entries.mjs";
 import { DEFAULT_ENTRY } from "./slots.mjs";
+import { withDefaultHearth } from "./default-hearth.mjs";
 
-export const { entries, rejected } = prepareEntries(rows);
+// Postmark's default is Findagain (UI-84, default-hearth.mjs): the one place the build's default row is swapped, so every caller meets it
+export const { entries, rejected } = prepareEntries(withDefaultHearth(rows));
 for (const r of rejected) console.warn(`hearth: entry "${r.id}" is not drawn: ${r.error}`);
 for (const e of entries) {
   if (e.problems.length) console.warn(`hearth: entry "${e.id}" had parts removed by the sanitizer: ${e.problems.join(", ")}`);
