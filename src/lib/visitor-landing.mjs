@@ -79,7 +79,9 @@ export function lettersInWeek(ledger, { now = Date.now() } = {}) {
   const today = new Date(now).toISOString().slice(0, 10);
   const yesterday = new Date(now - DAY_MS).toISOString().slice(0, 10);
   const fresh = to === today || to === yesterday;
-  return { count, from, to, fresh, label: fresh ? "letters in the last 7 days" : `letters in the 7 days to ${dayMonth(to)}` };
+  // one letter is "1 letter" (POS-1440, the Mirror Shard House's E1: "1 letters in the last 7 days")
+  const noun = count === 1 ? "letter" : "letters";
+  return { count, from, to, fresh, label: fresh ? `${noun} in the last 7 days` : `${noun} in the 7 days to ${dayMonth(to)}` };
 }
 
 /** The ledger's newest `n` deliveries, newest first: `{ id, from, to, date }` with the date as "26 Nov". */

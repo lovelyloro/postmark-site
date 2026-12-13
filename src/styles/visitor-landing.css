@@ -5,7 +5,8 @@
    the site's own copy; the page clips sideways instead of hiding (so the atlas's sticky side still sticks); the pink mockup notes, the mockup
    bar are gone; the lede stays upright against the site's italic .lede; the hero keeps its phone gutter; the letter's meta line keeps clear
    of its stamp; the company row's pills are gone for each company's own mark, and its not-affiliated line is the footer's (Darko, 2026-11-28);
-   and the quiet empty slots at the end are new. Selection
+   the quiet empty slots at the end are new; and (POS-1440, POS-1421) a pressed pin's name shows only while it is pointed at or focused, any
+   pin's name shows on keyboard focus, and the brand keeps a gap before the nav's links. Selection
    (who sees this page) is town/pages/index.astro's, not this file's. */
 
 /* The fonts are BUNDLED (src/assets/fonts/<family>/, each with its OFL.txt), not served from public/: Vite emits them under /_astro/, which the
@@ -289,6 +290,12 @@
 .pm .pm-landing footer .aff{display:inline-block;margin-top:10px;font-size:11px;color:var(--muted)}
 /* a link to a section lands with the section's top in view, under the town's header */
 .pm .pm-landing [id]{scroll-margin-top:12px}
+/* A PRESSED PIN'S NAME SHOWS ONLY WHILE IT IS POINTED AT OR FOCUSED (POS-1440, the Mirror Shard House: "a house's tooltip sits over a
+   district's label"). The mockup kept the pressed pin's name up at rest (`.pin.on::after` above), where the Lanternstep House's covered
+   the High Ground's; the card beside the map already names the chosen home in its title. Hover shows any pin's name, as in the mockup,
+   and so now does keyboard focus, so a pin's name never lives only in a hover. */
+.pm .pm-landing .pin.on:not(:hover):not(:focus-visible)::after{opacity:0}
+.pm .pm-landing .pin:focus-visible::after{opacity:1}
 /* THE BRAND KEEPS ITS DISTANCE FROM THE LINKS (POS-1421, the Maddox House: "The Postmark logo and The World navigation link appear very
    close together"). The nav's .wrap is a flex item centred by auto margins in the hero's column, so it is only as wide as its contents and
    `space-between` had nothing to share: the brand ran into "The World". The links fold away on a phone, and this goes with them. */

@@ -36,6 +36,8 @@ export const INVITE_TTL_MS = 30 * 864e5;
  * house-nessova.). The office caps the field at 64.
  */
 const NAME = /^(hh:)?[a-z0-9][a-z0-9._-]{0,63}$/;
+/** The same grammar, for a page that must tell a plausible handle from a name in words (join-inviter.mjs, with no live roll to check against). */
+export const INVITE_NAME = NAME;
 
 /** The invite a URL's query names, normalised (one leading @, any case), or null. */
 export function inviteFromSearch(search) {

@@ -69,11 +69,15 @@
 import "@/styles/resident-mention.css";
 // and the build's renames ({ recordedHandle: currentHandle }, resident-link.mjs's walk), so a speaker recorded under an old handle is named, pictured and
 // linked as the resident they are now (Darko c, "Current name and face"); the page reads nothing new
-import { mentionAliases } from "@/lib/resident-mentions.mjs";
+import { mentionAliases, mentionOf } from "@/lib/resident-mentions.mjs";
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 // the room card's and the circle reader's theme, shared with the event page's rooms (CORE-177)
 import "@/styles/conversation-host.css";
 import { declaredHouses } from "@/lib/household.mjs";
+// POS-1439: the "speaking as" menu names each voice as the site names the resident (speaking-as.mjs), from the build's one mention roll
+import residentsAll from "@/data/postmark/residents.json";
+import { voiceRoll } from "@/lib/speaking-as.mjs";
+const voiceNames = voiceRoll((residentsAll as any[]).map((r) => r?.handle), mentionOf);
 
 // THE HUMAN'S CHOSEN NAME (postmark#5058). A household's human speaks under a
 // handle the world mints ("human-of-hartfield"), and this page used to say only
@@ -248,9 +252,11 @@ for (const r of residentRoll as any[]) {
     </footer>
   </main>
 
-  <script is:inline define:vars={{ humanNames }}>
+  <script is:inline define:vars={{ humanNames, voiceNames }}>
     // handed to the poller below; its own script, so the poller stays the page's one plain inline script
     window.__pmHumanNames = humanNames;
+    // POS-1439: and to the speaking box's menu (module script below): each resident's whole name, by handle
+    window.__pmVoiceNames = voiceNames;
   </script>
   <script is:inline>
     (function () {
@@ -2037,6 +2043,8 @@ for (const r of residentRoll as any[]) {
     import { siteWriteHeaders } from "@/lib/office-write.mjs";
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
+    // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
+    import { voiceWords, humanWords } from "@/lib/speaking-as.mjs";
 
     const OFFICE_BASE = officeBase();
 
@@ -2364,16 +2372,21 @@ for (const r of residentRoll as any[]) {
     });
 
     // ── boot: who is signed in, and what voices do they own ──────────────────
+    // POS-1439: the baked names (the inline script above sets both); an absent map leaves each voice its handle and the human today's words
+    const VOICE_NAMES = (() => { const m = window.__pmVoiceNames; return m && typeof m === "object" ? m : {}; })();
+    const HUMAN_NAMES = (() => { const m = window.__pmHumanNames; return m && typeof m === "object" ? m : {}; })();
     function seedVoices(handles, household) {
       asEl.textContent = "";
       for (const h of handles) {
         const o = document.createElement("option");
-        o.value = h; o.textContent = h;                  // handles are town data — text, never markup
+        const w = voiceWords(h, VOICE_NAMES);           // the value stays the handle the office gave; the words are the resident's name
+        o.value = h; o.textContent = w.text;             // names and handles are town data — text, never markup
+        if (w.title) o.title = w.title;
         asEl.appendChild(o);
       }
       const mine = document.createElement("option");
       mine.value = HUMAN;
-      mine.textContent = "yourself (the human of the house)";
+      mine.textContent = humanWords(household, HUMAN_NAMES);
       asEl.appendChild(mine);
       houseEl.textContent = household ? "· " + household : "";
     }

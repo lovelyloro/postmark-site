@@ -17,7 +17,9 @@
 //     and Terms; the town's header and footer stand down for them and stay for a signed-in reader;
 //   · THE LETTER: its FROM · TO · date line never runs under the stamp, at 375 and 1440;
 //   · THE COMPANY ROW (Darko, 2026-11-28, Option 1): each company's real mark, unaltered, larger than its name, no card; the not-affiliated line is the footer's;
-//   · at 375 and 1440 nothing scrolls sideways.
+//   · at 375 and 1440 nothing scrolls sideways;
+//   · THE TESTERS' WEEK-50 FINDINGS (POS-1440, POS-1421): no district's name on the map is painted under the river or under a pin's name at
+//     rest, in the page's own face or its fallback; "visit this home" opens the home's own door (#home); the brand keeps a gap before "The World".
 // WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
 
 import test, { after } from "node:test";
@@ -55,7 +57,7 @@ const SIGNED_IN = `localStorage.setItem("pm.oauth.token", JSON.stringify({ acces
  *  (POS-1420) answers the layout's own sign-in road with INVENTED stand-ins, no credential and no login: the office's client registration
  *  (POST /api/oauth/register) gets an invented client id, and the authorize page (GET /api/oauth/authorize) a one-line stand-in page; `asked`
  *  keeps every request the page made, so a test reads what the unchanged sign-in handler asked for. */
-async function openPage(b, base, path, { width, height = 900, touch = false, signedIn = false, oauth = false } = {}) {
+async function openPage(b, base, path, { width, height = 900, touch = false, signedIn = false, oauth = false, noFonts = false } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -74,7 +76,8 @@ async function openPage(b, base, path, { width, height = 900, touch = false, sig
       body: Buffer.from(body).toString("base64") }).catch(() => {});
     if (oauth && u.startsWith(base + "/api/oauth/register")) return fulfil("application/json", JSON.stringify({ client_id: "invented-pos1420-client" }));
     if (oauth && u.startsWith(base + "/api/oauth/authorize")) return fulfil("text/html", "<!doctype html><title>stand-in</title><p>invented authorize stand-in (POS-1420 test)</p>");
-    const local = u.startsWith(base + "/") && !new URL(u).pathname.startsWith("/api/");
+    // `noFonts` (POS-1440): the bundled faces are refused too, so the page draws in its fallback faces, as a reader sees it before they arrive
+    const local = u.startsWith(base + "/") && !new URL(u).pathname.startsWith("/api/") && !(noFonts && /\.woff2$/.test(new URL(u).pathname));
     (local ? S("Fetch.continueRequest", { requestId: m.params.requestId }) : S("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "BlockedByClient" })).catch(() => {});
   });
   const loaded = new Promise((ok) => { const l = (m) => { if (m.sessionId === sessionId && m.method === "Page.loadEventFired") { b.listeners.splice(b.listeners.indexOf(l), 1); ok(); } }; b.listeners.push(l); });
@@ -440,9 +443,84 @@ test("THE MENTIONS: a pin's redraw names the new home's owner with the same ment
   await p.close();
 });
 
+// ── POS-1440 · THE MAP'S NAMES (the Mirror Shard House, 7 December: "a house's tooltip sits over a district's label, and two labels are cut
+// short: "he Town Centre" and "the Doubled Coa""; done when: "the map's district labels show whole, with no tooltip over them, at desktop and
+// phone widths"). Each name on the map, sampled on a grid over its own glyph box in the drawing's units, against every shape painted AFTER
+// it (a path, circle or ellipse that is not a blur glow; the grain and vignette washes are rects over the whole drawing and are not shapes),
+// each sample mapped into that shape's own coordinates (the compass rose sits in a translated group); and the box of every pin's name that is
+// shown at rest. Read in the page's own face and with the bundled faces refused: the river hid the names' ends only when they are set wider
+// than Cormorant, which is the fallback face, before Cormorant arrives (font-display: swap) or if it never does.
+const MAP_NAMES = `(() => {
+  const map = document.querySelector(".pm-landing .atlas-map"), svg = map.querySelector("svg");
+  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const shapes = [...svg.querySelectorAll("path,circle,ellipse")].filter((s) => !s.closest("defs") && !s.closest("[filter]") && !s.hasAttribute("filter"));
+  const px = (v) => parseFloat(v) || 0;
+  const tips = [...map.querySelectorAll(".pin")].map((p) => { const b = p.getBoundingClientRect(), pc = getComputedStyle(p), s = getComputedStyle(p, "::after");
+    const shown = s.display !== "none" && s.content !== "none" && px(s.opacity) > 0;
+    const w = px(s.width) + px(s.paddingLeft) + px(s.paddingRight) + px(s.borderLeftWidth) + px(s.borderRightWidth);
+    const h = px(s.height) + px(s.paddingTop) + px(s.paddingBottom) + px(s.borderTopWidth) + px(s.borderBottomWidth);
+    const cx = b.left + px(pc.borderLeftWidth) + px(s.left), top = b.top + px(pc.borderTopWidth) + px(s.top);
+    return { key: p.dataset.home, on: p.classList.contains("on"), box: shown && w > 0 ? { left: cx - w / 2, right: cx + w / 2, top, bottom: top + h } : null }; });
+  const names = [...svg.querySelectorAll("text.m-label")].map((t) => {
+    const bb = t.getBBox(), tm = t.getScreenCTM(), later = shapes.filter((s) => t.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING), under = {};
+    for (let i = 0; i <= 40; i++) for (let j = 1; j < 5; j++) {
+      const sp = new DOMPoint(bb.x + (bb.width * i) / 40, bb.y + (bb.height * j) / 5).matrixTransform(tm);
+      for (const s of later) {
+        const q = sp.matrixTransform(s.getScreenCTM().inverse()), pt = svg.createSVGPoint(); pt.x = q.x; pt.y = q.y;
+        const stroked = (s.getAttribute("stroke") ?? "none") !== "none", filled = (s.getAttribute("fill") ?? "black") !== "none";
+        if ((stroked && s.isPointInStroke(pt)) || (filled && s.isPointInFill(pt))) { const k = s.tagName + " " + (s.getAttribute("stroke") ?? s.getAttribute("fill")); (under[k] ??= []).push(i); }
+      }
+    }
+    const r = t.getBoundingClientRect();
+    return { name: t.textContent, width: r.width, under: Object.entries(under).map(([k, cols]) => k + " over columns " + Math.min(...cols) + "-" + Math.max(...cols) + " of 40"),
+      tips: tips.filter((p) => p.box && meets(p.box, r)).map((p) => p.key) };
+  });
+  const cormorant = [...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Cormorant Garamond" && f.status === "loaded").length;
+  return { names, tips, cormorant };
+})()`;
+
+test("POS-1440 · THE MAP'S NAMES: no district's name is painted under the river or under a pin's name at rest, in its own face or the fallback, at 375, 1024 and 1440", { skip: SKIP }, async () => {
+  await setup();
+  const widths = {};
+  for (const noFonts of [false, true]) {
+    for (const [width, touch] of [[375, true], [1024, false], [1440, false]]) {
+      const p = await openPage(browser, base, "/", { width, touch, noFonts });
+      await p.evalJs(`document.fonts.ready.then(() => true)`);
+      const m = await p.evalJs(MAP_NAMES);
+      const face = noFonts ? "the fallback face" : "its own face";
+      // the condition took: the bundled face drew the names, or was refused
+      if (noFonts) assert.equal(m.cormorant, 0, `the bundled faces were refused at ${width}`); else assert.ok(m.cormorant > 0, `Cormorant drew the names at ${width}`);
+      assert.ok(m.names.length >= 10 && m.names.some((n) => n.name === "the Town Centre") && m.names.some((n) => n.name === "the Doubled Coast"), "the districts' names are drawn");
+      for (const n of m.names) {
+        assert.deepEqual(n.under, [], `"${n.name}" is whole, not painted under the water, in ${face} at ${width}`);
+        assert.deepEqual(n.tips, [], `"${n.name}" has no pin's name over it at rest, in ${face} at ${width}`);
+      }
+      // at rest the pressed pin keeps its name down: the card beside the map names the chosen home
+      assert.deepEqual(m.tips.filter((t) => t.box).map((t) => t.key), [], `no pin's name is up at rest at ${width}`);
+      widths[`${noFonts}-${width}`] = m.names.find((n) => n.name === "the Town Centre").width;
+      await p.close();
+    }
+  }
+  // the fallback really is a different setting of the names (the condition the river cut them in), not the same widths again
+  assert.ok(Math.abs(widths["true-1440"] - widths["false-1440"]) > 2, `the fallback face sets the names at another width (${widths["false-1440"].toFixed(1)} vs ${widths["true-1440"].toFixed(1)})`);
+});
+
+test("POS-1440 · a pin's name still shows while the pin is focused from the keyboard, and goes when focus leaves", { skip: SKIP }, async () => {
+  await setup();
+  const p = await openPage(browser, base, "/", { width: 1440 });
+  const op = (k) => `getComputedStyle(document.querySelector('.pin[data-home="${k}"]'), "::after").opacity`;
+  const first = await p.evalJs(`document.querySelector(".pin.on").dataset.home`);
+  await p.evalJs(`document.querySelector("[data-landing-how]").focus()`);
+  let reached = null;
+  for (let i = 0; i < 80 && reached === null; i++) { await p.press("Tab"); reached = await p.evalJs(`document.activeElement?.matches(".pin") ? document.activeElement.dataset.home : null`); }
+  assert.ok(reached, "Tab reaches a pin");
+  await p.until(`${op(reached)} === "1"`, "the focused pin's name to show");
+  for (let i = 0; i < 12 && (await p.evalJs(`document.activeElement?.matches(".pin") ?? false`)); i++) await p.press("Tab");
+  await p.until(`${op(reached)} === "0" && ${op(first)} === "0"`, "the names to go down once focus has left the pins");
+});
+
 // ── POS-1421 (the Maddox House, 7 December, items 1 and 2; Facet's read of 7 December: '"Visit this home" should use the existing `#home` door
-// rather than stop at the profile'; the logo and The World "appear very close together on the desktop visitor landing page"). Site #587's own
-// browser tests (79f57d9c, on week 50), carried verbatim with its repairs, which week 53 did not hold.
+// rather than stop at the profile'; the logo and The World "appear very close together on the desktop visitor landing page")
 test("POS-1421 · 'visit this home' opens the home's own door, /residents/<owner>/#home, at rest and after a pin is pressed, and that page holds the Home to open", { skip: SKIP }, async () => {
   await setup();
   const p = await openPage(browser, base, "/", { width: 1440 });

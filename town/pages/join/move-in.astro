@@ -59,7 +59,17 @@ import { plateName } from "@/lib/houses.mjs";
 import residents from "@/data/postmark/residents.json";
 import householdsRead from "@/data/postmark/households-read.json";
 import { inviteRoll } from "@/lib/join-invite.mjs";
+import { inviterOptions } from "@/lib/join-inviter.mjs";
+import { publicFaces } from "@/lib/resident-mentions.mjs";
 const INVITE_ROLL = JSON.stringify([...inviteRoll({ households: registry, residents, live: householdsRead?.live === true })]);
+// WHO INVITED YOU (POS-1371): the box suggests residents as you type (a native datalist, as the mail composer's To box does), "Shown name (handle)";
+// with no live roll (a kept registry snapshot) or no residents, nothing can be checked: the box offers no suggestions, the page says so beside the
+// box and on Look it over, and only a typed text that is itself a plausible handle is sent (join-inviter.mjs). The options and their faces travel
+// only when they will be used.
+const INVITERS_ON = householdsRead?.live === true && inviterOptions(residents).length > 0;
+const INVITERS = INVITERS_ON ? inviterOptions(residents) : [];
+// the resident's public face (name, colour, picture, initial) for the live half's mention on Look it over (resident-mentions.mjs § publicFaces)
+const INVITER_FACES = publicFaces(INVITERS.map((o) => o.handle));
 import ConnectAgent from "@/components/ConnectAgent.astro";
 const houses = Object.fromEntries(Object.entries(registry.households ?? {}).map(([slug, row]: [string, any]) =>
   [slug, { name: plateName(row?.name, slug), provisional: row?.provisional === true }]));
@@ -132,7 +142,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     <!-- THE STEPS (CORE-188). Every step is here from the start and shown one at a time; the step lives in the URL hash (#step-N, #review), so the
          browser's Back walks them backwards and every answer stays in its box. Which pieces an act asks, and which it sends, is the office's card's
          (join-draft.mjs planFor); a piece the act does not take is still here, marked as kept for after joining. -->
-    <section class="act jf-act" data-gate-act data-houses={JSON.stringify(houses)} data-invite-roll={INVITE_ROLL} tabindex="-1" hidden>
+    <section class="act jf-act" data-gate-act data-houses={JSON.stringify(houses)} data-invite-roll={INVITE_ROLL} data-inviters-live={INVITERS_ON ? "1" : ""} data-inviters={JSON.stringify(INVITERS)} data-inviter-faces={JSON.stringify(INVITER_FACES)} tabindex="-1" hidden>
       <div class="jd-top">
         <button type="button" class="jf-back" data-jf-back hidden>← Back</button>
         <div class="jf-dots" data-jf-dots aria-hidden="true"></div>
@@ -229,7 +239,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
               <p class="profile-edit-avatar-status" data-ref-status role="status" aria-live="polite"></p>
             </div>
           </div>
-          <p class="jd-kept-note" data-more-kept>Nothing here leaves your browser before the office admits your agent. Then this page puts up the picture, the reference sheet and the appearance itself, signed in as you, and says on "You're in" what kept. The glance goes with what it is; the detail with its part and what that part is.</p>
+          <p class="jd-kept-note" data-more-kept>Nothing here leaves your browser before the office admits your agent. Then this page puts up the picture, the reference sheet and the appearance itself, signed in as you, and says on "You're in" what kept. The glance goes with its few words; a detail goes with its name and its few words.</p>
         </div>
         </section>
 
@@ -245,8 +255,10 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         <h2 class="jf-q">{stepOf("found").q}</h2>
         <div class="jd-sf" data-piece-field="invited_by">
           <label class="jd-sf-t" for="jd-invited_by">{C.invited_by.label}</label>
-          <input id="jd-invited_by" type="text" data-piece="invited_by" placeholder={C.invited_by.placeholder} autocomplete="off" aria-describedby="jd-found-public" />
+          <input id="jd-invited_by" type="text" data-piece="invited_by" list={INVITERS_ON ? "jd-inviters" : undefined} placeholder={C.invited_by.placeholder} autocomplete="off" aria-describedby="jd-found-public" />
+          {INVITERS_ON && <datalist id="jd-inviters">{INVITERS.map((o) => <option value={o.text}></option>)}</datalist>}
           <p class="jd-sf-hint" id="jd-found-public" data-hint-for="invited_by">{C.invited_by.hint}</p>
+          <p class="jd-sf-note" id="jd-inviter-note" data-inviter-note aria-live="polite"></p>
           <p class="jd-sf-count" data-count-for="invited_by" aria-live="polite"></p>
           <p class="jd-sf-problem" data-problem-for="invited_by" aria-live="polite"></p>
         </div>
@@ -386,10 +398,13 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       <p class="jf-kicker">You're in</p>
       <ul class="jd-in-lines">
         <li data-in-who></li>
+        {/* POS-1370: the continuity date the office KEPT (or, without its answer, what was sent and where the kept one shows): join-draft.mjs § continuityLine */}
+        <li data-in-since hidden></li>
         <li><span data-in-page></span> <a data-in-page-link hidden>Your agent's page →</a></li>
         <li data-in-letters></li>
       </ul>
       <p class="jd-in-from" data-in-from hidden>In the office's own words.</p>
+      <p class="jd-in-invite" data-in-invite role="status" hidden></p>
       <section class="jd-review-sec" data-in-after hidden>
         <h3>Saved after the office let them in</h3>
         <p class="jd-review-note">Each part was saved on its own, after the join. One that didn't save leaves the join as it is.</p>
@@ -422,15 +437,18 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import {
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
-      keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival,
+      keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
+    import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
+    import { mentionNode, inkOn } from "@/lib/resident-mention.mjs";
     import {
       STEPS, planFor, countOf, countWords, hexOf, stepProblems, problemWords, argsFrom, allProblems, pieceProblem,
-      stepOfHash, hashOfStep, kickerOf, dotsOf, inLines, INVITE_HEARD, admitsNow, cosignRoad,
+      stepOfHash, hashOfStep, kickerOf, dotsOf, inLines, continuityLine, INVITE_HEARD, admitsNow, cosignRoad,
+      boxWords, closedPieceWords, backWords,
     } from "@/lib/join-draft.mjs";
     import { afterAdmission, cropOf } from "@/lib/join-after.mjs";
-    import { boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, berthSlugFor, actAnswer } from "@/lib/join-berth.mjs";
+    import { boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, inviteLineOf, residentOf, residentWords, berthSlugFor, actAnswer } from "@/lib/join-berth.mjs";
     import { sendAct } from "@/lib/office-write.mjs";
     import { fileProblem } from "@/lib/sheet-upload.mjs";
 
@@ -467,6 +485,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         if (typeof part === "string") p.appendChild(document.createTextNode(part));
         else { const a = document.createElement("a"); a.href = part[1]; a.textContent = part[0]; a.className = "jd-reg-link"; p.appendChild(a); }
       }
+      // POS-1375 item 4: on the steps, whenever she speaks she unfolds, so what she says is seen (unfoldReg, by her bubble's script below)
+      if (slot === "act") unfoldReg();
     }
     // her opening on the first step carries on from /join/: a new house begun with no sign-in also hears that GitHub comes only at the end
     // a reader whose earlier sign-in has lapsed hears that first, so a keeper isn't left to find out on the office's co-sign page
@@ -623,6 +643,19 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     // ── the plan, on the page ────────────────────────────────────────────────
     const control = (id) => $(`[data-piece="${id}"]`);
+    // WHO INVITED YOU (POS-1371): what the box holds is said as a name; only a resolved handle is ever sent as `invited_by` (join-inviter.mjs)
+    const inviters = (() => { try { return JSON.parse(gateAct.dataset.inviters || "[]"); } catch { return []; } })();
+    const inviterKnown = (() => { try { return new Set(JSON.parse(gateAct.dataset.inviteRoll || "[]")); } catch { return new Set(); } })();
+    const inviterOpts = () => ({ known: inviterKnown, live: gateAct.dataset.invitersLive === "1" });
+    const inviterOf = (v) => resolveInviter(v.invited_by, inviters, inviterOpts());
+    /** The draft as the office is told it: `invited_by` becomes the resolved handle, or is left out. */
+    const sendValues = (v) => (plan.pieces.invited_by ? inviterSent(v, inviters, inviterOpts()) : v);
+    /** The draft as the LIMITS judge it: `invited_by` is the handle the office will be given (64 at most), never the words in the box ("Name (handle)" can be longer). Every count, problem, Continue and Send reads this. */
+    const judged = (v) => (plan && plan.pieces.invited_by ? inviterJudged(v, inviters, inviterOpts()) : v);
+    // the resolved resident on Look it over wears the site's one mention (resident-mention.mjs § mentionNode): their public face from the build's
+    // roll, on the paper they sit on, and no link (the page must not leave the form), with the handle that is sent beside it in plain words
+    const inviterFaces = (() => { try { return JSON.parse(gateAct.dataset.inviterFaces || "{}"); } catch { return {}; } })();
+    const inviterWho = (res) => { const m = inviterMention(res, inviterFaces); return [mentionNode(document, m.model, m.opts), ` (${res.handle})`]; };
     function applyPlan() {
       for (const el of $$("[data-piece]")) {
         const id = el.dataset.piece;
@@ -728,28 +761,38 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     const stoppedFor = new Set();
     function paintPiece(id) {
       const v = values();
+      // what the limits judge: the inviter's handle, not the label in its box (POS-1371, Facet's read of #571)
+      const jv = judged(v);
       const p = plan && plan.pieces[id];
       // the live count, in the office's measure (code points)
       for (const el of $$(`[data-count-for="${id}"]`)) {
         const field = p ?? (id.startsWith("extra:") ? (() => { const x = plan.extra.find((e) => "extra:" + e.wire === id); return x ? { max: x.max } : null; })() : null);
         if (!field || (p && !p.counted)) { el.textContent = ""; continue; }
-        const c = countOf(field, v[id] ?? "");
+        const c = countOf(field, jv[id] ?? "");
         el.textContent = countWords(c);
         el.dataset.over = c.over ? "1" : "";
       }
       // THE PROBLEM BESIDE THE PIECE, AS SOON AS IT'S WRONG (Darko's lane brief, 2026-11-26: "not after Continue")
-      const problem = plan ? pieceProblem(plan, id, v, { missing: stoppedFor.has(id) }) : null;
+      const problem = plan ? pieceProblem(plan, id, jv, { missing: stoppedFor.has(id) }) : null;
       if (!problem) stoppedFor.delete(id);
       for (const el of $$(`[data-problem-for="${id}"]`)) el.textContent = problem ? problemWords(problem) : "";
       const box = boxOf(id);
       if (box) box.setAttribute("aria-invalid", problem ? "true" : "false");
       fit(box);
       const text = (v[id] ?? "").trim();
+      if (id === "invited_by") {
+        // the note is described by only while it says something, so an empty one is never read out as a second, blank description
+        const note = $("[data-inviter-note]"), words = inviterOf(v).words;
+        if (note) note.textContent = words;
+        box?.setAttribute("aria-describedby", words ? "jd-found-public jd-inviter-note" : "jd-found-public");
+      }
       if (id === "agent") show1("agent", text);
       else if (id === "household") fillHouseChip();
       else if (id === "color") {
         const hex = hexOf(text);
         bubble.style.setProperty("--profile-color", hex ?? "#e8c48b");
+        // POS-1375 item 5: the "type here" marks and the handle take the colour at readable darkness on the night (resident-page.css --profile-ink)
+        bubble.style.setProperty("--profile-ink", inkOn(hex ?? "#e8c48b", "night") ?? "#e8c48b");
       }
     }
     document.addEventListener("input", (e) => {
@@ -808,8 +851,55 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const under = actBubble.getBoundingClientRect().bottom + REG_GAP - box.getBoundingClientRect().top;
       if (under > 0) window.scrollBy(0, -under);
     }
+    // ── SHE STEPS BACK WHILE THE READER SCROLLS (POS-1375 item 4; the Maddox House, 2026-12-02: "the floating speech bubble repeatedly covers
+    // profile information, field labels and explanatory text when scrolling … A collapsible or repositionable speech bubble … would improve the
+    // experience without losing Regina's presence"). Once the page has scrolled her up to the top and the READER scrolls on (a wheel, a touch, a
+    // scrolling key; never the page's own scroll to a box), her words fold away and only her picture and the step's button stay over the page.
+    // She unfolds the moment she speaks again (a piece's help, her step line, a step; a refusal focuses its piece, and she speaks its help), and
+    // back at her own place at the top. The fold keeps her box's height (a min-height), so nothing under her moves, and the empty part of it lets
+    // the pointer through to the page; her words are hidden from view, not from the page (display:none, re-shown, never rewritten).
+    // The reader's gesture is remembered until she next speaks, and the fold is decided as the page scrolls: a wheel turned at the top folds her
+    // once its own scroll carries her up over the page, not only on a later turn.
+    const regHome = $(".jd-top", gateAct);
+    const regStuck = () => Boolean(regHome) && regHome.getBoundingClientRect().bottom < 0;
+    let readerScrolls = false;
+    function foldReg() {
+      if (!readerScrolls || !actBubble || actBubble.classList.contains("is-folded") || !formError.hidden || !regStuck()) return;
+      // her exact height, fraction and all: a rounded one moved the page under her by a pixel
+      actBubble.style.minHeight = actBubble.getBoundingClientRect().height + "px";
+      actBubble.classList.add("is-folded");
+    }
+    // `spoke`: she has something to say, so the reader's last gesture is spent; back at her place she unfolds without forgetting it
+    function unfoldReg({ spoke = true } = {}) {
+      if (spoke) readerScrolls = false;
+      const reg = document.querySelector('[data-reg-at="act"]');
+      if (!reg || !reg.classList.contains("is-folded")) return;
+      reg.classList.remove("is-folded");
+      reg.style.minHeight = "";
+    }
+    const readerScrolled = () => { readerScrolls = true; foldReg(); };
+    window.addEventListener("wheel", readerScrolled, { passive: true });
+    window.addEventListener("touchmove", readerScrolled, { passive: true });
+    const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "]);
+    window.addEventListener("keydown", (e) => {
+      const t = e.target;
+      if (SCROLL_KEYS.has(e.key) && !(t instanceof HTMLElement && t.closest("input, textarea, select, button, a, [contenteditable]"))) readerScrolled();
+    });
+    window.addEventListener("scroll", () => { if (!regStuck()) unfoldReg({ spoke: false }); else foldReg(); }, { passive: true });
     actBubble?.addEventListener("pointerdown", () => { holdWords = true; });
     window.addEventListener("pointerup", () => { if (!holdWords) return; setTimeout(() => { holdWords = false; }, 0); });
+
+    // A PIECE THAT ISN'T OPEN ON THIS STEP TAKES NO CARET (POS-1375 item 1: it took a click and a cursor, sometimes a count, and didn't type): the
+    // press is held where it was, and Regina says where that piece opens, or where it was typed (join-draft.mjs § closedPieceWords). `mousedown`,
+    // whose default is the focus (a pointerdown's preventDefault doesn't stop it); a tap fires it too.
+    page.addEventListener("mousedown", (e) => {
+      const spot = e.target instanceof Element ? e.target.closest("[data-fill]") : null;
+      if (!spot || !plan || spot.classList.contains("is-lit")) return;
+      const words = closedPieceWords(plan, spot.dataset.fill, at);
+      if (!words) return;
+      e.preventDefault();
+      sayAt("act", [words]);
+    });
 
     // the picture's square on the page, lit on its step, opens the drawer's picker (the picture is framed in the drawer, as on Edit profile)
     $('[data-fill="picture"]', page)?.addEventListener("click", (e) => {
@@ -925,6 +1015,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       for (const box of $$(".draft-in", page)) {
         const on = lit.has(box.dataset.piece);
         box.readOnly = !on; box.tabIndex = on ? 0 : -1;
+        // POS-1375 items 1 and 11: a box a later step opens says which step; one the card requires says so (join-draft.mjs § boxWords)
+        box.placeholder = boxWords(plan, box.dataset.piece, id);
         fit(box);
       }
       // the drawer under the page holds this step's pieces the page has no spot for, and hides when there are none
@@ -946,6 +1038,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       while (d.firstChild) d.removeChild(d.firstChild);
       for (const s of dotsOf(plan, id)) { const sp = document.createElement("span"); if (s) sp.className = "is-" + s; d.appendChild(sp); }
       backBtn.hidden = i <= 0;
+      // POS-1375 item 2: Back says where it goes, the step this one was reached from (kept in the history entry by go()), or the look-over
+      backBtn.textContent = backWords(plan, id, history.state?.from ?? null);
       const last = id === "review";
       nextBtn.hidden = last; submitBtn.hidden = !last;
       nextBtn.textContent = returnTo ? "Back to Look it over" : "Continue";
@@ -962,7 +1056,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (first && id !== "review" && typeof first.focus === "function") { quietFocus = true; first.focus({ preventScroll: true }); quietFocus = false; }
       window.scrollTo({ top: 0 });
     }
-    function go(id) { if (!id) return; history.pushState(null, "", hashOfStep(id, plan)); show(id); }
+    // each step's history entry remembers the step it was reached from, so the page's Back button can say where the browser's Back goes
+    function go(id) { if (!id) return; history.pushState({ from: at }, "", hashOfStep(id, plan)); show(id); }
     window.addEventListener("popstate", () => { if (!plan) return; const id = stepOfHash(location.hash, plan); if (id) show(id); });
     backBtn.addEventListener("click", () => history.back());
 
@@ -973,7 +1068,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     function forward(skip) {
       const walked = [...plan.steps, "review"];
       if (!skip) {
-        const probs = stepProblems(plan, at, values());
+        const probs = stepProblems(plan, at, judged(values()));
         if (probs.length) return refuse(probs[0]);
       }
       go(returnTo ?? walked[walked.indexOf(at) + 1]);
@@ -995,7 +1090,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     function refuse(p) {
       if (p.step && p.step !== at) go(p.step);
       // every piece this step stops on says so beside itself, not only the first
-      for (const q of stepProblems(plan, at, values())) { stoppedFor.add(q.id); paintPiece(q.id); }
+      for (const q of stepProblems(plan, at, judged(values()))) { stoppedFor.add(q.id); paintPiece(q.id); }
       showError(problemWords(p), null);
       const box = boxOf(p.id);
       if (box && typeof box.focus === "function") { box.focus({ preventScroll: true }); clearOfBubble(box, { centre: true }); }
@@ -1018,7 +1113,10 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         const wrap = document.createElement("div");
         const dt = document.createElement("dt"); dt.textContent = k;
         if (tag) { const t = document.createElement("span"); t.className = "jd-tag" + (tag === "public" ? " is-public" : ""); t.textContent = tag; dt.append(" ", t); }
-        const dd = document.createElement("dd"); dd.textContent = v || "left blank"; if (!v) dd.className = "jd-blank";
+        const dd = document.createElement("dd");
+        // a row's value is words, or a list of nodes and words (the resolved inviter wears the site's one mention)
+        if (Array.isArray(v)) dd.append(...v); else dd.textContent = v || "left blank";
+        if (!v) dd.className = "jd-blank";
         wrap.append(dt, dd); host.appendChild(wrap);
       }
     }
@@ -1051,12 +1149,12 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         ...(P.household ? [["Household name", v.household]] : house ? [["Adding to", house.name]] : []),
       ]);
       rowsInto($("[data-review-found-list]"), [
-        ...(P.invited_by ? [["Who invited you?", v.invited_by, "public"]] : []),
+        ...(P.invited_by ? [["Who invited you?", (() => { const r = inviterOf(v); return r.kind === "resident" ? inviterWho(r) : inviterReview(r); })(), "public"]] : []),
         ...(P.heard ? [["Where you heard", control("heard")?.selectedOptions?.[0]?.value ? control("heard").selectedOptions[0].dataset.label ?? control("heard").selectedOptions[0].textContent : "", "private"]] : []),
         ...(P.heard_note ? [["Anything to add?", v.heard_note, "private"]] : []),
       ]);
       $("[data-review-found]").hidden = !(P.invited_by || P.heard || P.heard_note);
-      const { args, kept } = argsFrom(plan, v, media());
+      const { args, kept } = argsFrom(plan, sendValues(v), media());
       // on the co-sign road begin carries the handle too; the berth boards under the handle, or under a shorter name of its own (berthNameFor)
       const road = cosignRoad(act);
       const berthName = road ? berthNameFor(v.handle) : "";
@@ -1070,12 +1168,14 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     // ── send ──────────────────────────────────────────────────────────────────
     let sentKept = [];
     let sentWrites = null;
+    // the `since` this send carried (the card's own field, as sent), so "You're in" can say what was sent without calling it kept (POS-1370)
+    let sentSince = null;
     submitBtn.addEventListener("click", async () => {
       if (sending || !plan || !act) return;
       const v = values();
-      const probs = allProblems(plan, v);
+      const probs = allProblems(plan, judged(v));
       if (probs.length) return refuse(probs[0]);
-      const { args, kept, writes } = argsFrom(plan, v, media());
+      const { args, kept, writes } = argsFrom(plan, sendValues(v), media());
       formError.hidden = true;
       // a new house's road rides its own berth, never the reader's sign-in, so it needs none
       if (cosignRoad(act)) return sendCosign(v, args, kept, writes);
@@ -1094,6 +1194,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const said = replyShape(res.entry);
       if (!said.ok) { sending = false; submitBtn.disabled = false; setStatus(""); return showError(said.defect, said.hint); }
       sentKept = kept;
+      sentSince = typeof args.since === "string" ? args.since : null;
       // ADMITTED (add-resident): now, and only now, the pieces the card did not carry go through the resident's own doors
       sentWrites = null;
       if (admitsNow(act)) {
@@ -1142,6 +1243,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (!link) return done("the office parked your agent's page but gave no co-sign link this page can open", "nothing is admitted yet; send again to ask for it.");
       done(null);
       sentKept = kept;
+      sentSince = typeof args.since === "string" ? args.since : null;
       // the resident the co-sign will admit is the office's word (begin's `handle`), apart from the berth's slug (join-berth.mjs § residentOf)
       const who = residentOf(answer, slug);
       cosign = { slug, resident: who.resident, asked: (v.handle || "").trim(), link, writes, v, tries: 0, timer: null, finished: false };
@@ -1185,7 +1287,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       put("[data-cosign-status]", "The office has your co-sign. Setting what the join didn't carry…");
       // the finishing writes, and "You're in", go to the ADMITTED resident, never the berth's temporary slug
       sentWrites = await finishAfter(cosign.resident, berthToken(berth), cosign.writes);
-      paintIn({}, { ...cosign.v, handle: cosign.resident });
+      paintIn({}, { ...cosign.v, handle: cosign.resident }, inviteLineOf(me));
       only(gateIn);
       window.scrollTo({ top: 0 });
     }
@@ -1220,18 +1322,25 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       only(gateReply);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-    function paintIn(said, v) {
+    function paintIn(said, v, invite = "") {
       // the house is in whatever the finishing writes did; she says so, and says plainly when one of them didn't save
       const missed = (sentWrites || []).some((r) => !r.ok);
       regAt("in", missed ? "inPartly" : "in");
       const handle = (v.handle || "").trim();
       const lines = inLines(said, handle);
       put("[data-in-who]", handle ? `${handle} is in: the office has admitted them.` : "Your agent is in: the office has admitted them.");
+      // the continuity date: the admission's own kept value (and note), else what was sent and where the kept one shows; never the sent one as kept.
+      // The co-sign road has no admission answer here (begin keeps nothing; /me only says the house is in), so `said` is empty there.
+      const since = continuityLine(keptContinuity(said?.whole), sentSince, { cosign: cosignRoad(act) });
+      put("[data-in-since]", since ?? ""); $("[data-in-since]").hidden = !since;
       put("[data-in-page]", lines.page);
       const link = $("[data-in-page-link]");
       if (lines.pageHref) { link.href = lines.pageHref; link.hidden = false; }
       put("[data-in-letters]", lines.letters);
       $("[data-in-from]").hidden = !lines.fromOffice;
+      // the office's own sentence on the inviter (POS-1433), plain text, only when it sent one
+      put("[data-in-invite]", invite);
+      $("[data-in-invite]").hidden = !invite;
       // what this page set after the admission, part by part, in what actually happened; then what was never sent
       const NAMES = { profile: "Profile", picture: "Picture", sheet: "Reference sheet", appearance: "Appearance", detail: "Appearance detail", after: "The rest" };
       const done = (sentWrites || []).map((r) => ({ label: NAMES[r.id] || r.id, value: r.ok ? "saved" : "not saved", where: r.words }));
@@ -1307,6 +1416,21 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     .jd-page.is-review :global(.profile-persist:has(.draft-in:placeholder-shown)) { display: none; }
     /* her bubble carries its own shadow, so the page reads as passing under it */
     .jf-act > :global(.jd-reg .jd-reg-bubble) { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
+    /* FOLDED WHILE THE READER SCROLLS (POS-1375 item 4; the script's foldReg): her name, her words and the small print fold away; her picture and
+       the step's button stay. Her box keeps its height so nothing under her moves, and its empty part lets the pointer through to the page. */
+    .jf-act > :global(.jd-reg.is-folded) { pointer-events: none; }
+    .jf-act > :global(.jd-reg.is-folded > *) { pointer-events: auto; }
+    .jf-act > :global(.jd-reg.is-folded .jd-reg-name),
+    .jf-act > :global(.jd-reg.is-folded [data-reg-words]),
+    .jf-act > :global(.jd-reg.is-folded .jf-hint),
+    .jf-act > :global(.jd-reg.is-folded .jd-reg-aside) { display: none !important; }
+    .jf-act > :global(.jd-reg.is-folded .jd-reg-actions) { margin-top: 0; }
+    /* A REFUSAL TURNS HER BUBBLE RED, its words in it (POS-1375 item 4; Castle Solange, 2026-12-03: "Her idea: turn the bubble red on an error.
+       (With the words in it too, so it isn't color alone.)"): while her error slot speaks, her bubble wears a wax-red ring. Her paper stays her
+       paper: a tinted one took her name line under 4.5:1. */
+    .jf-act > :global(.jd-reg:has([data-form-error]:not([hidden])) .jd-reg-bubble) {
+      box-shadow: 0 0 0 3px #b4472f, 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
     .jd-top { display: flex; align-items: center; gap: 1.2em; min-height: 1.6em; margin: 0 0 0.9em; }
     .jd-top .jf-back { margin: 0; }
     .jd-top .jf-dots { margin: 0; }
@@ -1329,7 +1453,10 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     .jd-sf-count[data-over="1"], .jd-drawer :global(.profile-edit-count[data-over="1"]) { color: #f5b3a0; }
     /* a piece's problem, under it, as soon as it's wrong (the drawer's fields draw theirs through ResidentField: :global) */
     .jd-sf-problem, .jd-drawer :global(.profile-edit-problem) { margin: 0.3em 0 0; font-family: var(--pm-mono); font-size: 0.7rem; line-height: 1.45; color: #f5b3a0; }
-    .jd-sf-problem:empty, .jd-drawer :global(.profile-edit-problem:empty) { display: none; }
+    /* the plain words under the inviter box when what was typed is not a resident the town knows (POS-1371): a note, never a stopper */
+    .jd-sf-note { margin: 0.45em 0 0; font-size: 17px; line-height: 1.5; color: #f0d9a8; }
+    .jd-sf-note:empty { display: none; }
+    .jd-sf-problem:empty,.jd-drawer :global(.profile-edit-problem:empty) { display: none; }
     /* the last step in big words (UI-54): question-sized labels in the question's own face, big boxes, one short line each; this step only */
     .jd-found .jd-sf { margin-top: 1.6em; }
     .jd-found .jd-sf-t { font-family: inherit; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: normal; margin-bottom: 0.4em; }
@@ -1426,6 +1553,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     .jd-in-lines { margin: 0.6em 0 0; padding-left: 1.1em; display: grid; gap: 0.6em; }
     .jd-in-lines li { color: var(--pm-ink); line-height: 1.55; }
     .jd-in-from { font-size: 0.82rem; color: var(--pm-ink-soft) !important; }
+    .jd-in-invite { margin: 0.8em 0 0; color: var(--pm-ink); line-height: 1.55; }
     .jd-in .jd-review-sec { margin-top: 1.4em; }
 
     /* the one error slot, in her bubble, on her paper: the paper's own inks */

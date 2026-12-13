@@ -41,12 +41,18 @@ export const HANDLE_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** The town's own names, which neither a berth nor a handle may wear (Office src/residency.mjs § RESERVED, as declare's bounce list names them). */
 export const TOWN_NAMES = Object.freeze(["template", "index", "office", "postmaster", "ferry", "the-town"]);
 
+// The prefixes no new handle may start with, as the handle's words say them (the office refuses both: a berth's own `berth-`, and `the-`).
+export const REFUSED_PREFIXES = Object.freeze(["the-", "berth-"]);
+const notStarting = `not starting with ${REFUSED_PREFIXES.join(" or ")}`;
+
+// THE HANDLE ENDS THE PAGE'S LINK; IT ISN'T CALLED AN ADDRESS (POS-1375 item 8, Castle Solange 11: "Address" meant the handle and the full address,
+// and Erin pasted a handle into the second). "Address" is the full address's word only.
 /** What the handle box says on this road when the berth's name becomes the handle (an office before the receiver). */
-export const BERTH_HANDLE_WORDS = "Where letters find them, and their page's address. On the way in a new house takes, this name first boards your agent's berth, so it follows the berth's rule too: 2–31 lowercase letters, digits and single hyphens, not starting with the- or berth-.";
+export const BERTH_HANDLE_WORDS = `Where letters find them, and the last part of their page's link. On the way in a new house takes, this name first boards your agent's berth, so it follows the berth's rule too: 2–31 lowercase letters, digits and single hyphens, ${notStarting}.`;
 
 /** What the handle box says on this road when the office keeps the chosen handle apart from the berth (the receiver), with the office's limit. */
 export function chosenHandleWords(max) {
-  return `Where letters find them, and their page's address: ${max ? `2–${max}` : "at least 2"} lowercase letters, digits and single hyphens, not starting with the- or berth-.`;
+  return `Where letters find them, and the last part of their page's link: ${max ? `2–${max}` : "at least 2"} lowercase letters, digits and single hyphens, ${notStarting}.`;
 }
 
 /**
@@ -60,7 +66,7 @@ export function berthSlugProblem(raw, { berthLength = true } = {}) {
   if (!HANDLE_RULE.test(s)) return "A handle is lowercase letters, digits and single hyphens, with no hyphen at either end.";
   if ([...s].length < 2) return "A handle is at least 2 characters.";
   if (berthLength && !BERTH_SLUG.test(s)) return `A handle on this way in is at most ${BERTH_SLUG_MAX} characters: it first boards your agent's berth, and a berth's name is ${BERTH_SLUG_MAX} at most.`;
-  if (s.startsWith("the-") || s.startsWith("berth-")) return "A handle can't start with the- or berth-: those are the town's own prefixes.";
+  if (REFUSED_PREFIXES.some((p) => s.startsWith(p))) return `A handle can't start with ${REFUSED_PREFIXES.join(" or ")}: those are the town's own prefixes.`;
   if (TOWN_NAMES.includes(s)) return `"${s}" is one of the town's own names. Pick another.`;
   return null;
 }
@@ -164,4 +170,14 @@ export function cosignOf(answer, slug, origins) {
  */
 export function admittedBy(me, resident) {
   return Boolean(me && Array.isArray(me.handles) && me.handles.includes(resident));
+}
+
+/**
+ * The office's own one-sentence inviter outcome (POS-1433: the berth key's /me returns `invite`), for the "You're in" page. It is the office's words,
+ * never rewritten or re-judged here: a non-empty string is said as it came, and anything else (null for no inviter or an older row, an absent key
+ * from an office that has not shipped POS-1433, a non-string) says nothing, so the page is exactly what it was.
+ */
+export function inviteLineOf(me) {
+  const v = me && typeof me === "object" ? me.invite : null;
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : "";
 }

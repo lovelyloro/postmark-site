@@ -15,7 +15,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, residentOf, residentWords, actAnswer } from "../src/lib/join-berth.mjs";
+import { BERTH_SLUG, BERTH_SLUG_MAX, berthSlugProblem, berthSlugFor, chosenHandleWords, boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, inviteLineOf, residentOf, residentWords, actAnswer } from "../src/lib/join-berth.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // the office's own reply shapes (test/fixtures/office-join-replies.json names each source line; derived from office train/2026-w49 3f2a5c47)
@@ -172,6 +172,16 @@ test("admission is the berth key's /me naming the handle; the berth's own standi
   assert.equal(admittedBy({ handles: ["quillon"] }, who.resident), false);
 });
 
+test("POS-1433: the final page's inviter line is the office's own sentence from /me, or nothing", () => {
+  const not = "Not recorded: the name you gave isn't a resident the town knows. Your join is unaffected.";
+  const rec = "Recorded publicly: invited by alden-glynn-kitts.";
+  assert.equal(inviteLineOf({ handles: ["quillon"], invite: not }), not, "a Not recorded sentence is said as given");
+  assert.equal(inviteLineOf({ handles: ["quillon"], invite: rec }), rec, "a Recorded publicly sentence is said as given");
+  assert.equal(inviteLineOf({ handles: ["quillon"], invite: `  ${rec}\n` }), rec, "only the edges are trimmed; the words are not rewritten");
+  for (const none of [{ handles: ["quillon"], invite: null }, { handles: ["quillon"] }, { handles: ["quillon"], invite: "" }, { handles: ["quillon"], invite: "   " }, { handles: ["quillon"], invite: { text: rec } }, { handles: ["quillon"], invite: 7 }, null, undefined])
+    assert.equal(inviteLineOf(none), "", `nothing is said for ${JSON.stringify(none)}`);
+});
+
 test("the page binds the co-sign to the office's resident: shown, checked for admission, and the finishing writes' target", () => {
   const page = readFileSync(new URL("../town/pages/join/move-in.astro", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
@@ -183,7 +193,8 @@ test("the page binds the co-sign to the office's resident: shown, checked for ad
   assert.match(script, /residentWords\(cosign\.asked, cosign\.resident\)/);
   assert.match(script, /if \(!admittedBy\(me, cosign\.resident\)\)/);
   assert.match(script, /sentWrites = await finishAfter\(cosign\.resident, berthToken\(berth\), cosign\.writes\);/);
-  assert.match(script, /paintIn\(\{\}, \{ \.\.\.cosign\.v, handle: cosign\.resident \}\)/, "You're in links the admitted resident's page");
+  // POS-1371: the /me answer's `invite` reaches the final page (until then paintIn({}, …) dropped /me); the rendered line is the browser test's
+  assert.match(script, /paintIn\(\{\}, \{ \.\.\.cosign\.v, handle: cosign\.resident \}, inviteLineOf\(me\)\)/, "You're in links the admitted resident's page, and is handed /me's invite");
   assert.doesNotMatch(script, /finishAfter\(cosign\.slug|admittedBy\(me, cosign\.slug/, "a finishing write or the admission still keyed to the berth's slug");
   // the berth boards under its own name: the handle where the office declares none (the 31 rule), its short name where it keeps them apart
   assert.match(script, /boardRequest\(officeBase\(\), slug\)/);
