@@ -128,7 +128,9 @@ function withInvented(html) {
     .replace(/data-hearth-previews="([^"]*)"/g, () => `data-hearth-previews="${JSON.stringify(MAP).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`)
     .replace(ENTRIES_JSON, (_, a, b, c) => a + scriptJson([...JSON.parse(b), { id: INVENTED, title: INVENTED_ENTRY.title, author: "postmark", line: INVENTED_ENTRY.line,
       css: INVENTED_ENTRY.css, html: INVENTED_ENTRY.html, script: null }]) + c)
-    .replace(/(<select data-hearth-pick[^>]*>[\s\S]*?)(<\/select>)/, (_, a, c) => `${a}<option value="${INVENTED}">${INVENTED_ENTRY.title}</option>${c}`);
+    .replace(/(<select data-hearth-pick[^>]*>[\s\S]*?)(<\/select>)/, (_, a, c) => `${a}<option value="${INVENTED}">${INVENTED_ENTRY.title}</option>${c}`)
+    // the dropdown's listbox draws its options on the server too (HearthPicker.astro), one <li> per design
+    .replace(/(<ul [^>]*data-hearth-lb-list[^>]*>[\s\S]*?)(<\/ul>)/, (_, a, c) => `${a}<li role="option" id="hearth-opt-${INVENTED}" data-value="${INVENTED}" data-title="${INVENTED_ENTRY.title}" aria-selected="false"> <span class="hearth-lb-name">${INVENTED_ENTRY.title}</span> </li>${c}`);
 }
 const DESIGNS = Object.keys(MAP);
 const [A, B] = DESIGNS;
