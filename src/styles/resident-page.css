@@ -304,6 +304,11 @@
     max-height: 16em; overflow: hidden;
     transition: max-height 0.35s ease, opacity 0.2s ease, padding 0.35s ease;
   }
+  /* UI-87: the ADDRESS face carries the resident's own directory line whole (src/lib/directory-line.mjs), and an older accepted line can be
+     long: on a narrow phone it needs more than the 16em the other faces keep, so this face's text, and its card with it, grows to the whole
+     line (the row is align-items: flex-start, so its neighbours keep their own height). No ceiling and no clipping here; the circles still
+     fold it away while a read is open (`.cards.has-open .bcard-txt`, above, outranks this). */
+  .rpage .bcard[data-kind="Address"] .bcard-txt { max-height: none; }
   .rpage .bcard-kind {
     font-family: var(--pm-mono); font-size: 0.72rem; letter-spacing: 0.14em;
     text-transform: uppercase; color: var(--pm-gold);
