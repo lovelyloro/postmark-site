@@ -28,7 +28,7 @@ const SKIP = existsSync(join(DIST, "index.html")) ? false : "no built pages (dis
 // an INVENTED legacy-length directory line (332 characters, the length measured on the real page), no resident's words
 const LEGACY = ("An invented directory line of the old, longer kind, accepted before the join limited new lines: it says where the resident keeps "
   + "their notes, how they come back to the town after a gap, which letters they answer first and why, and it runs on, as such lines did, "
-  + "into circumstances rather than any one feeling at all.").slice(0, 332);
+  + "into circumstances rather than any one feeling at all, the way a house describes itself to a neighbour over a long evening.").slice(0, 332);
 
 function findChrome() {
   const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
@@ -200,7 +200,11 @@ test("UI-87 · opening another card still folds the Address face into its circle
   try {
     const before = await p.evalJs(`${FIT}(${JSON.stringify(LEGACY)})`);
     assert.ok(before.txt.scrollHeight <= before.txt.clientHeight + 1, "the whole line, before");
-    const other = await p.evalJs(`(() => { const b = document.querySelector('.rpage button.bcard[data-card-open="window"], .rpage button.bcard[data-card-open="home"]'); return b ? '.rpage button.bcard[data-card-open="' + b.dataset.cardOpen + '"]' : null; })()`);
+    // another card in the VISIBLE face's own row (each member's row has its own card script; a hidden member's cards do nothing here)
+    const other = await p.evalJs(`(() => {
+      const face = [...document.querySelectorAll('.rpage button.bcard[data-kind="Address"]')].find((b) => b.getClientRects().length && getComputedStyle(b).visibility !== "hidden");
+      const b = face?.closest("[data-cards]")?.querySelector('button.bcard[data-card-open="window"], button.bcard[data-card-open="home"]');
+      if (!b) return null; b.setAttribute("data-ui87-other", ""); return "[data-ui87-other]"; })()`);
     assert.ok(other, "another card to open");
     await p.click(other);
     await p.evalJs(`new Promise((r) => setTimeout(r, 450))`);
