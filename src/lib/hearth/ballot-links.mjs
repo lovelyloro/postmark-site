@@ -14,6 +14,11 @@
 // So: a declared household's key is that house; a resident's handle is the declared house they live in; Postmark's own designs (author
 // `postmark`, the six on the ballot) are the founders' house, Starforge. Anything else (an undeclared house of one, a name nobody holds)
 // has NO link: never the house the reader happens to be on, never a guess.
+// WHEN A HANDLE AND A SLUG ARE THE SAME WORD. A resident's handle can be spelled exactly like another household's slug, and then an author
+// line of that word reads as the other household, which did not make the design. The town's HEARTH-SETUP.md puts each design in
+// `PROJECTS/household-hearths/<your-household-slug>/`, so a household's own design is seen on the house its folder (the entry's id) names,
+// when that house is declared, and the author line answers only when it does not. Postmark's own designs keep the founders' house whatever
+// their folder (entryHouse below).
 //
 // WHICH BALLOT. Only the Hearth ballot's choices are designs: its topic is `hearth-default` (the town's WHITE_PAGES/ballot-hearth-default.json,
 // "Postmark's default Hearth: which design should every new house open in?"). A choice on any other ballot that happens to share a design's
@@ -46,12 +51,26 @@ export function authorHouse(author, { houses = [], houseOf = () => null } = {}) 
   return lives?.declared && lives.slug ? lives : null;
 }
 
-/** `{ [design]: href }` for every registered entry whose author has a declared house. Built at build; nothing here is a reader's. */
+/**
+ * The declared house an entry is seen on, or null: Postmark's own designs on the founders' house; a household's design on the house its
+ * folder names, when that house is declared; otherwise the house its author line names (authorHouse).
+ */
+export function entryHouse(e, lookups = {}) {
+  const author = typeof e?.author === "string" ? e.author.trim() : "";
+  if (author && author !== POSTMARK_AUTHOR) {
+    const folder = String(e?.id ?? "");
+    const named = (lookups.houses ?? []).find((h) => h?.declared && h.slug === folder);
+    if (named) return named;
+  }
+  return authorHouse(e?.author, lookups);
+}
+
+/** `{ [design]: href }` for every registered entry with a declared house (entryHouse). Built at build; nothing here is a reader's. */
 export function previewHrefs(entries, lookups) {
   const out = {};
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || !ENTRY_ID.test(String(e.id ?? ""))) continue;
-    const href = houseHref(authorHouse(e.author, lookups));
+    const href = houseHref(entryHouse(e, lookups));
     if (href) out[e.id] = `${href}?entry=${encodeURIComponent(e.id)}`;
   }
   return out;

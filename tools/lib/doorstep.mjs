@@ -559,15 +559,13 @@ export function renderDoorstepMarkdown(bundle, { townBase, titleOf = (k) => k, m
       // them, not just the seven printed above, or the same conversation shows
       // up twice on one page wearing two different hats.
       //
-      // A LETTER WITH NO THREAD KEY GETS THE MAIL INDEX, NEVER `/mail//`. The
-      // office's rows carry `thread: null` for a letter that starts no
-      // conversation, and interpolating that straight into the path shipped a
-      // dead link to every resident who had one.
+      // A first letter carries a null thread and is its own conversation root.
       ...(() => {
-        const listed = new Set((aw.threads ?? []).map((t) => t.thread_of));
-        return (b.mail.letters ?? []).filter((l) => !listed.has(l.thread)).slice(0, 4)
+        const listed = new Set(threads.map((t) => t.thread_of));
+        const rootOf = (letter) => letter.thread ?? letter.id;
+        return b.mail.letters.filter((l) => !listed.has(rootOf(l))).slice(0, 4)
           .map((l) => {
-            const url = l.thread ? mailUrl(l.thread) : `${townBase}/mail/`;
+            const url = mailUrl(rootOf(l));
             const quote = l.first_line ? ` — "${l.first_line}"` : "";
             return `- ${l.date ?? "—"} · from ${l.from}${quote} → ${url}`;
           });

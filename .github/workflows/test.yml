@@ -91,8 +91,17 @@ jobs:
   # exactly as package-lock.json names it (`npm ci`, never an install over an
   # old node_modules), and the Town's main checked out beside the site, as the
   # `test` job does.
+  #
+  # A HANG FAILS IN MINUTES, NOT HOURS (POS-1526). On 10 December a browser
+  # test's failed Chrome launch kept its test process alive, and this job sat
+  # open for about three hours until it was cancelled (Site #593). Sized from
+  # the 40 newest green runs of this job (all on 2026-12-10): the job took
+  # 427 to 653 s (median 515 s, about 11 minutes at most), and the suite step
+  # 343 to 512 s (about 8.5 minutes at most). The suite step stops at 20
+  # minutes and the job at 25, about twice the slowest green run of each.
   built-pages:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -111,6 +120,7 @@ jobs:
         run: git clone --depth 1 https://github.com/postmark-town/postmark.git .postmark-checkout
       - name: The full suite, against the build
         shell: bash
+        timeout-minutes: 20
         run: npm test -- --test-reporter=tap 2>&1 | tee suite.tap
       # A built-page test skips without dist-town, and a skip is green. So a
       # job that built and still skips them has proven nothing, and says so.

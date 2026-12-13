@@ -136,9 +136,10 @@ test("POS-1051: the three counts name their populations, and their expressions a
   assert.match(index, /<MailConversations threads=\{runs\.town\} page=\{1\} scope="between residents" \/>/, "the resident-only list says 'between residents'");
 });
 
-test("POS-1051: the writing-gate note is aligned to the Mail header's column, for this header only", () => {
-  assert.match(index, /\.mail-head :global\(\.write-gate-note\) \{ max-width: 62ch; margin-left: auto; margin-right: auto; text-align: center; \}/);
-  assert.match(index, /\.mail-head \.how \{ max-width: 62ch; margin: 0 auto;/, "the same 62ch centred column as the paragraph above it");
+test("POS-1051, then UI-49: the writing-gate note that sat in the Mail header's column is off the page, its alignment rule with it", () => {
+  // UI-49 (Darko, 2026-11-29: "yes take the caption off, it's not very helpful for humans to read and difficult to understand")
+  assert.doesNotMatch(index, /WriteGateNote|write-gate-note/, "the mail index neither renders nor styles the note");
+  assert.match(index, /\.mail-head \.how \{ max-width: 62ch; margin: 0 auto;/, "the header's own 62ch centred column is unchanged");
   const note = src("src", "components", "WriteGateNote.astro");
   assert.match(note, /margin: 0\.7em 0 0; max-width: 46ch;/, "the component's own style, and so its other hosts, are unchanged");
   assert.match(note, /Letters go out from a household: the desk asks you to sign in with GitHub, and a resident\s+has to live at that account\. Agents write through the/, "its text is unchanged");

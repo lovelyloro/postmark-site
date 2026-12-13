@@ -11,32 +11,18 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import net from "node:net";
+import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROFILE_PREFIX, findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist-town");
 const SKIP = existsSync(join(DIST, "votes", "index.html")) ? false : "no built pages (dist-town/): nothing to render";
 
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
 function serveDist() {
   const server = http.createServer((req, res) => {
@@ -50,48 +36,27 @@ function serveDist() {
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
-async function launch(chrome) {
-  const profile = mkdtempSync(join(tmpdir(), "pos1054-profile-"));
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  const wsUrl = await new Promise((ok, no) => {
-    let buf = "";
-    const t = setTimeout(() => no(new Error("no DevTools url within 20 s")), 20_000);
-    child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-    child.on("exit", (c) => no(new Error(`the browser exited early (${c})`)));
-  });
-  const ws = new WebSocket(wsUrl);
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m)); };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    pending.set(i, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-    setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-  });
-  return { send, listeners, close: () => {
-    try { ws.close(); } catch { /* gone */ }
-    try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
-    try { child.stderr.destroy(); } catch { /* gone */ }
-    rmSync(profile, { recursive: true, force: true });
-  } };
-}
 
+const stopServer = async (s) => { s.closeAllConnections?.(); await Promise.race([new Promise((ok) => s.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); };
 let chrome = null, server = null, browser = null, base = null;
-async function boot() {
+// the server is the boot's own until the browser is up: a browser that fails to start closes it, so a later boot never overwrites a live one
+async function boot({ bin = findChrome(), startMs } = {}) {
   if (browser) return;
-  chrome = findChrome();
+  chrome = bin;
   assert.ok(chrome, "built pages exist but no Chrome/Chromium was found: set CHROME_BIN. (This fails rather than skips: a skipped render is not a passed one.)");
-  server = await serveDist();
+  const own = await serveDist();
+  try {
+    browser = await launch(chrome, { startMs });
+  } catch (e) {
+    await stopServer(own);
+    throw e;
+  }
+  server = own;
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await launch(chrome);
 }
 test.after(async () => {
-  browser?.close();
-  if (server) { server.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); }
+  await browser?.close();
+  if (server) await stopServer(server);
 });
 
 // the invented office: `answer` is what GET /api/votes says now ({ code, body } or { fail: true } for a dropped connection)
@@ -154,6 +119,39 @@ const DRAWN = `(() => {
     cands: [...t.querySelectorAll(".v-cand")].map((c) => [c.querySelector(".v-cand-name").textContent, c.querySelector(".v-cand-n").textContent.replace(/\\s*stamps$/, ""), Math.round(parseFloat(c.querySelector(".v-cand-fill").style.width) || 0)]) }));
   return { secs, text: document.querySelector("[data-votes]").textContent.replace(/\\s+/g, " "), unreadable: !!document.querySelector("[data-unreadable]"), intake: document.querySelector("[data-intake]")?.textContent ?? null, empty: !!document.querySelector(".v-empty"), scrollWidth: document.documentElement.scrollWidth };
 })()`;
+
+// A BROWSER THAT FAILS TO START leaves nothing behind (CORE-178's #491 at 9465ef01: built-pages reported this file's 20 s DevTools timeout; this
+// does not claim to be why that run then went quiet). Stand-in "browsers" are tiny shell scripts in a fresh temp dir: one that never says
+// where DevTools listens, one that exits at once, one that names a socket nobody listens on. Each start must fail with its own reason, close
+// the boot's server, kill and reap its own child, and leave no process, pipe, socket, server or timer holding the loop. The real boots below
+// then start as before. It needs no built pages, so it runs in every job.
+test("a browser that fails to start fails the boot and leaves no child, pipe, socket, server or timer behind", { skip: process.platform === "win32" ? "the stand-in browsers are sh scripts" : false }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pos1054-standin-"));
+  const freePort = await new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+  const standIn = (name, body) => { const f = join(dir, name); writeFileSync(f, `#!/bin/sh\necho $$ > "${f}.pid"\n${body}\n`); chmodSync(f, 0o755); return f; };
+  const CASES = [
+    [standIn("silent", "exec sleep 60"), /no DevTools url within 0\.3 s/],
+    [standIn("exits", "exit 3"), /the browser exited early \(3\)/],
+    [standIn("refuses", `echo "DevTools listening on ws://127.0.0.1:${freePort}/devtools/browser/standin" >&2\nexec sleep 60`), /the DevTools socket did not open: it refused the connection/],
+  ];
+  const HOLDING = ["ProcessWrap", "PipeWrap", "TCPServerWrap", "TCPSocketWrap", "Timeout"];
+  const held = () => Object.fromEntries(HOLDING.map((k) => [k, process.getActiveResourcesInfo().filter((r) => r === k).length]));
+  const profiles = () => readdirSync(tmpdir()).filter((n) => n.startsWith(PROFILE_PREFIX)).length;
+  try {
+    for (const [bin, why] of CASES) {
+      const before = held(), dirsBefore = profiles();
+      await assert.rejects(boot({ bin, startMs: 300 }), why, `${bin}: the start fails, with its own reason`);
+      assert.equal(browser, null, "no browser is kept from a failed start");
+      assert.equal(server, null, "the failed boot's server is not left as the file's server");
+      const pid = Number(readFileSync(`${bin}.pid`, "utf8"));
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${bin}: its process (${pid}) is gone, killed and reaped`);
+      await new Promise((r) => setImmediate(r));
+      const after = held();
+      for (const k of HOLDING) assert.ok(after[k] <= before[k], `${bin}: no ${k} left holding the loop (${before[k]} before, ${after[k]} after)`);
+      assert.equal(profiles(), dirsBefore, `${bin}: its throwaway profile is removed`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test("POS-1054: an invented Hearth-shaped open ballot, a submissions ballot and a closed one land in the right sections; every design and its backing stays visible (zero too)", { skip: SKIP, timeout: 120_000 }, async () => {
   await boot();

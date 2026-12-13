@@ -88,7 +88,7 @@ function office({ registry = null } = {}) {
     ["/bulletin", []],
     ["/calendar", { as_of: "2026-07-02T00:00:00.000Z", now: [], coming: [], ended: [], total: 0 }],
     ["/posts", { as_of: "2026-07-02T00:00:00.000Z", class: "quest", finished: ["closed"], total: 0, posts: [] }],
-    ["/posts?class=idea", { as_of: "2026-07-02T00:00:00.000Z", class: "idea", finished: ["shipped"], total: 0, posts: [] }],
+    ["/posts?class=idea", { as_of: "2026-07-02T00:00:00.000Z", class: "idea", finished: ["launched"], total: 0, posts: [] }],
     ["/letters", { total: 0, shown: 0, count: 0, limit: 200, offset: 0, complete: true, full: true, letters: [] }],
   ]);
   if (registry) routes.set("/households", { read: "households", registry, pins: {} });

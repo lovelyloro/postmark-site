@@ -7,6 +7,7 @@
 // only the two households in the conversation can write back there. (The gate is
 // `isPairViewer`: it tests every handle of the signed-in household, so a housemate of
 // either writer can write back too. The line names households, not "the two writers".)
+// UI-49 (Darko, 2026-11-29: "yes take the caption off") took the sign-in note off this page; the households line stays, alone in its wrapper.
 //
 // SOURCE ONLY: reads town/pages/mail/with/[pair].astro, never a built page or the
 // town's data. WHAT IT PINS, so a revert fails it:
@@ -43,13 +44,13 @@ test("the page says, once, that only the conversation's two households can write
   assert.equal(strip(body).split(LINE).length - 1, 1, "the line is also in the page's script or styles");
 });
 
-test("the line sits inside the gate-note wrapper, after the shared sign-in note, as static text", () => {
+test("the line sits inside the gate-note wrapper, alone there now that the sign-in note is off (UI-49), as static text", () => {
   const wrapStart = markup.indexOf('<div class="fr-gate-note">');
   assert.ok(wrapStart >= 0, "the fr-gate-note wrapper is gone");
   const wrapEnd = markup.indexOf("</div>", wrapStart);
   const wrapper = strip(markup.slice(wrapStart, wrapEnd));
-  assert.ok(wrapper.includes("<WriteGateNote />"), "the shared note must stay in the wrapper");
-  assert.ok(wrapper.indexOf(LINE) > wrapper.indexOf("<WriteGateNote />"), "the line comes after the sign-in note");
+  assert.ok(!wrapper.includes("<WriteGateNote />"), "the sign-in note is off the pair page (UI-49, Darko 2026-11-29: 'yes take the caption off')");
+  assert.ok(wrapper.includes(LINE), "the who-can-write-back line stays in the wrapper");
   const tag = wrapper.match(/<p\b[^>]*>(?=\s*Only the two households)/)?.[0] ?? "";
   assert.ok(tag, "the line is its own <p>");
   assert.doesNotMatch(tag, /\bhidden\b|data-c-|\{/, "the line is plain static copy: no hidden, no switch, no expression");

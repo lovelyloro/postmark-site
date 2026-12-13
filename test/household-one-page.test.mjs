@@ -339,7 +339,9 @@ test("notYours: only a signed-in reader whose /me has answered and who holds non
   assert.equal(meAnswered(store('["wick"]')), true);
   assert.equal(meAnswered({ getItem() { throw new Error("storage refused"); } }), false, "storage that throws is no answer");
   const stage = read("src/lib/hearth/stage.mjs");
-  assert.match(stage, /n\.hidden = !notYours\(\{ signedIn: !!token\(\), answered: meAnswered\(sessionStorage\), owner: ctx\.owner \}\);/, "PIN: the stage asks the one function, with the layout's own key");
+  // `owner` here is whether the reader's sign-in holds residents of the house (UI-55 FIX 1: ctx.owner also needs the reads on hand to be that scope's, which
+  // "this isn't your house" must not wait for)
+  assert.match(stage, /n\.hidden = !notYours\(\{ signedIn: !!token\(\), answered: meAnswered\(sessionStorage\), owner: ctx\.mine\.length > 0 \}\);/, "PIN: the stage asks the one function, with the layout's own key");
   assert.match(read("src/layouts/PostmarkLayout.astro"), /sessionStorage\.setItem\("pm\.oauth\.handles", JSON\.stringify\(handles\)\);[\s\S]{0,1200}document\.dispatchEvent\(new CustomEvent\("pm:lens"/, "PIN: the layout stores the handles before it announces them, so pm:lens always finds the answer");
 });
 

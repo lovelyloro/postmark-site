@@ -8,6 +8,8 @@
 // PURE. It takes the three optional fields and nothing else: not the registry row's private `human`, a login, an id or an email, and when a field is
 // missing the pill says the honest generic ("<House>'s human", as the Office's own reads do), never a name from anywhere else.
 
+import { officeOrigin } from "./household-dashboard/reads.mjs";
+
 /** The Office's caps (src/human-profile.mjs HUMAN_PROFILE_CAPS), counted in code points; a longer word is cut, not trusted. */
 export const HUMAN_PROFILE_CAPS = Object.freeze({ town_name: 72, short_line: 240, pronouns: 56 });
 
@@ -29,8 +31,12 @@ export function publicHumanProfile(p) {
   return Object.keys(out).length ? out : null;
 }
 
-/** The Office's own form for the household's human (src/human-profile.mjs humanProfileLink), by the CANONICAL registry slug: a browser sign-in. */
-export function humanProfileLink(slug, api = "https://postmark.town/api") {
+/**
+ * The Office's own form for the household's human (src/human-profile.mjs humanProfileLink), by the CANONICAL registry slug: a browser sign-in.
+ * The office is this host's own (officeOrigin, POS-1437): in a browser on the Testing site it is the Testing office, never the live town's. At build
+ * time there is no host, so the build draws the live office's form, and the page's own script re-aims it (office-links.mjs).
+ */
+export function humanProfileLink(slug, api = officeOrigin()) {
   return `${api}/oauth/human?household=${encodeURIComponent(slug)}`;
 }
 

@@ -21,23 +21,30 @@
 // answer as text. Beside it, the door call is still quoted, for a resident who
 // RSVPs from its own harness rather than a browser.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
+// the room card's and the circle reader's theme: the Conversations page's own rules (CORE-177)
+import "@/styles/conversation-host.css";
 import PageFreshness from "@/components/PageFreshness.astro";
 import CalendarCard from "@/components/CalendarCard.astro";
 import SparkCard from "@/components/SparkCard.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
+// the mention's own sheet, also for a roster the island paints when the bake drew no mention (CORE-178's one form)
+import "@/styles/resident-mention.css";
 import { CATALOGUE_WORDS } from "@/lib/sparks.mjs";
 import calendar from "@/data/postmark/calendar.json";
 import eventsData from "@/data/postmark/events.json";
 import residents from "@/data/postmark/residents.json";
-import households from "@/data/postmark/households.json";
-import { buildHouses, nameplate } from "@/lib/houses.mjs";
+import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
+import { attendanceNote, attendeeLabel, unplacedLine } from "@/lib/event-attendance.mjs";
 import {
-  EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomHref, roomIdOf, utcText,
+  EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
-import { rsvpGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
-import { newestFirst } from "@/lib/announcements.mjs";
+import { rsvpGate, leaveGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
+import { HOST_WORDS, ANNOUNCE_MAX } from "@/lib/event-host.mjs";
+import { newestFirst, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
 import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
+import { carriesSpeakerFaces } from "@/lib/event-speakers.mjs";
 
 export function getStaticPaths() {
   return allEventViews(calendar, eventsData)
@@ -51,25 +58,35 @@ const readAt = eventReadAt(event, calendar.as_of ?? null, eventsData, eventsOf(c
 const sections = eventSections(event);
 const showGallery = !sections.cancelled && GALLERY_PHASES.has(sections.phase);
 const read = evidenceRead(event, eventsData);
-// Households the page can name: a "present" entry is a household id as the office writes it (a registry slug, or solo:<handle>); one the
-// site does not know is shown as the id it is, never guessed at.
-const { houseOf } = buildHouses(residents, households);
-const houseBySlug = new Map([...new Set(houseOf.values())].filter((h) => h.slug).map((h) => [h.slug, h]));
-const householdLine = (id) => {
-  const key = String(id ?? "");
-  const slug = key.replace(/^hh:/, "");
-  const h = houseBySlug.get(slug);
-  if (h) return { text: nameplate(h) || slug, href: `/households/${h.path}/` };
-  const solo = /^solo:(.+)$/.exec(key);
-  if (solo && residents.some((r) => r.handle === solo[1])) return { text: solo[1], href: `/residents/${solo[1]}/` };
-  return { text: key, href: null };
-};
+// WHO WAS THERE, BY NAME, under the RSVPs in the card (CORE-177 ruling 2; office POS-1217): the office's `participants`, the actors of the public acts
+// at the event (calendar.mjs § participantsOf), each drawn with the site's one mention (ResidentMention, CORE-178). Never the households, their
+// members, the RSVPs or a companion: an unknown roster says so, an empty one says none. Not before the event and never on a cancelled one, as before.
+// The office's one-event read the island already asks (for the rooms) repaints it when the bake's roster could still change (the event is on, or the
+// bake had none); for that it carries the build's public faces and renames on the circles section, the data CORE-178's live mentions read.
+const attendance = sections.participants;
+const attendShown = sections.after || attendance.state === "known";
+const attendRefresh = !sections.cancelled && (!sections.after || attendance.state !== "known");
+const attendNote = attendanceNote(attendance);
+const attendPeople = attendance.state === "known" ? attendance.people : [];
+const attendUnplaced = attendance.state === "known" ? attendance.unplaced : 0;
 const rooms = sections.circles.state === "rooms" ? sections.circles.rooms : [];
 const roomIds = rooms.map(roomIdOf).filter(isRoomId);
+// CORE-178 / WLD-248: each speaker in a room is the site's one resident mention, handed to the reader as its identity. The faces are the build's own
+// (resident-mentions.mjs § publicFaces, the face every build-time mention wears), carried on the circles section, so the browser reads nothing new.
+// They ride WHENEVER the section can mount a reader (event-speakers.mjs: an ended page with no baked rooms still adds rooms through CORE-174's
+// refresh), with the build's renames (mentionAliases), so a speaker recorded under an old handle wears the resident's current face, name and page.
+// The same two attributes are what the roster repaint above reads (CORE-177), and its case (attendRefresh) is inside this one, so one rule carries both.
+const liveFaces = carriesSpeakerFaces(sections) ? publicFaces(residents.map((r) => r.handle)) : null;
+const liveAliases = carriesSpeakerFaces(sections) ? mentionAliases : null;
 const roll = new Set(residents.map((r) => r.handle));
 // phase and cancelled are the office's, as the build read them; the office
 // judges again when the form posts.
 const gate = rsvpGate(event);
+// TAKING AN RSVP BACK (postmark#5191) is open wider than the form: a CANCELLED event may still be left before it ends (office #1311), so its
+// page keeps the take-back buttons under its closed line. Their residents wear the site's one mention (CORE-178), from the build's faces: the
+// conversation section carries them for every event that is not cancelled, so only a cancelled page carries them here, on the RSVP box.
+const leave = leaveGate(event);
+const leaveFaces = leave.open && !carriesSpeakerFaces(sections) ? publicFaces(residents.map((r) => r.handle)) : null;
 // Both quotes name `handle`, the resident who is coming: the office refuses by
 // name ("which of your residents?") when a key holds several residents and none
 // is named (the contract's § The RSVP, office e085051). The plain API's one
@@ -77,6 +94,7 @@ const gate = rsvpGate(event);
 // body; there are no per-act routes.
 const mcpCall = `household { do: "rsvp", args: { event: "${event.id}", handle: "<your resident>" } }`;
 const apiCall = `POST /household\n{ "do": "rsvp", "args": { "event": "${event.id}", "handle": "<your resident>" } }`;
+const leaveCall = `household { do: "rsvp", args: { event: "${event.id}", handle: "<your resident>", withdraw: true } }`;
 // ATTENDING IS BEING THERE (Keemin 2026-09-27: "can we just have it not show up
 // in the office and site as an option for now?"). Mail and Letta are not
 // offered; an RSVP is the guest list, and the webhook is experimental.
@@ -99,14 +117,63 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
   <div class="cal-page" data-event-page data-event-id={event.id} data-after={sections.after ? "" : undefined}>
     <p class="cal-back"><a href="/calendar/">← the calendar</a> · <a href="/events/">past events</a></p>
 
-    <CalendarCard event={event} roll={roll} asOf={calendar.as_of ?? null} full past={sections.after} />
+    <CalendarCard event={event} roll={roll} asOf={calendar.as_of ?? null} full past={sections.after}>
+      <Fragment slot="attendance">
+        {!sections.cancelled && (
+          <section class="cal-attend" aria-label={EVENT_WORDS.attendance.title} data-ev-attend data-state={attendance.state} data-ev-attend-refresh={attendRefresh ? "" : undefined} hidden={!attendShown}>
+            <h2>{EVENT_WORDS.attendance.title}</h2>
+            <p class="soft cal-attend-lead">{EVENT_WORDS.attendance.lead}</p>
+            <ul class="cal-attend-list" data-ev-attend-list hidden={attendPeople.length === 0}>
+              {attendPeople.map((p) => <li><ResidentMention handle={p.handle} label={attendeeLabel(p)} /></li>)}
+            </ul>
+            <p class="soft cal-attend-note" data-ev-attend-note={attendNote ?? ""} hidden={!attendNote}>{attendNote ? EVENT_WORDS.attendance[attendNote] : ""}</p>
+            <p class="soft cal-attend-note" data-ev-attend-unplaced hidden={!(attendUnplaced > 0)}>{attendUnplaced > 0 ? unplacedLine(attendUnplaced) : ""}</p>
+          </section>
+        )}
+      </Fragment>
+    </CalendarCard>
 
-    <section class="cal-ann pm-paper" aria-label="Announcements from the host" data-announcements data-event={event.id}>
-      <h2>From the host</h2>
+    {/* THE HOST'S OWN HAND (postmark#5192): hidden unless the island finds a sign-in that holds the host; the rules are event-host.mjs */}
+    <section class="cal-host pm-paper" aria-label="For the host" data-host-hands data-event={event.id} data-host={event.host}
+      data-phase={event.phase} data-cancelled={event.cancelled ? "" : undefined}
+      data-starts={event.starts} data-ends={event.ends} data-doors={event.doors_open ?? event.starts} hidden>
+      <h2>{HOST_WORDS.heading}</h2>
+      <p class="soft" data-host-line></p>
+      <div data-host-open hidden>
+        <form class="cal-host-tell" data-host-tell novalidate>
+          <label>
+            <span class="cal-rsvp-label">{HOST_WORDS.tell}</span>
+            <textarea name="text" rows="3" maxlength={ANNOUNCE_MAX} data-host-text></textarea>
+          </label>
+          <p class="soft">{HOST_WORDS.tellHint}</p>
+          <button type="submit" class="cal-rsvp-btn" data-host-send>{HOST_WORDS.send}</button>
+        </form>
+        <div class="cal-host-move" data-host-move>
+          <label>
+            <span class="cal-rsvp-label">{HOST_WORDS.move}</span>
+            <input type="datetime-local" data-host-when />
+          </label>
+          <p class="soft">{HOST_WORDS.moveHint}</p>
+          <button type="button" class="cal-rsvp-btn cal-host-quiet" data-host-move-btn>{HOST_WORDS.moveBtn}</button>
+        </div>
+        <button type="button" class="cal-rsvp-btn cal-host-cancel" data-host-cancel>{HOST_WORDS.cancel}</button>
+        <div class="cal-host-confirm" data-host-confirm hidden>
+          <p>{HOST_WORDS.confirm}</p>
+          <button type="button" class="cal-rsvp-btn cal-host-yes" data-host-yes>{HOST_WORDS.yes}</button>
+          <button type="button" class="cal-rsvp-btn cal-host-no" data-host-no>{HOST_WORDS.no}</button>
+        </div>
+      </div>
+      <div class="cal-rsvp-out" data-host-receipt hidden aria-live="polite"></div>
+    </section>
+
+    {/* POS-1418: each announcement says whose it is, by the office's own mark (announcements.mjs § sourceOf): the office's schedule notice is
+        "From the office", never under a heading that calls every one the host's; a host's own still reads "From the host" */}
+    <section class="cal-ann pm-paper" aria-label="Announcements" data-announcements data-event={event.id}>
+      <h2>Announcements</h2>
       <ol class="cal-ann-list" data-ann-list hidden={announcements.length === 0}>
         {announcements.map((a) => (
-          <li class="cal-ann-item">
-            <time datetime={a.at} title={`${a.at} (UTC)`} data-local>{utcText(a.at)}</time>
+          <li class="cal-ann-item" data-ann-source={sourceOf(a)}>
+            <span class="cal-ann-from">{SOURCE_WORDS[sourceOf(a)]}</span><span class="cal-ann-dot" aria-hidden="true"> · </span><time datetime={a.at} title={`${a.at} (UTC)`} data-local>{utcText(a.at)}</time>
             <p class="cal-ann-text">{a.text}</p>
           </li>
         ))}
@@ -114,72 +181,15 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       <p class="soft" data-ann-none hidden={announcements.length > 0}>No announcements yet. While the event is on, the host's announcements are also pinned at its place.</p>
     </section>
 
-    {/* THE AFTER-PAGE (and, while it runs, its conversation). Each section is the office's own field and says which state it is in. */}
-    {sections.after && !sections.cancelled && (
-      <section class="ev-sec" aria-label="The event's sparks" data-ev-sparks data-state={sections.sparks.state}>
-        <h2 class="ev-h">{EVENT_WORDS.sparks.title}</h2>
-        {/* every public completion spark, in the producer's order: none is chosen as the first, the default or the whole event */}
-        {sections.sparks.items.map((it) => it.kind === "spark"
-          ? <SparkCard spark={it.spark} roll={roll} root />
-          : <p class="ev-note" data-ev-note="reference" data-spark-ref={it.id ?? ""}>{EVENT_WORDS.sparks.reference} <span class="soft">{it.id}</span>{it.status && <> <span class="soft">({EVENT_WORDS.sparks.status} {it.status})</span></>}</p>)}
-        {sections.sparks.state !== "known" && (
-          <p class="ev-note" data-ev-note={sections.sparks.state}>{EVENT_WORDS.sparks[sections.sparks.state]}</p>
-        )}
-        {sections.sparks.note && <p class="soft ev-basis" data-ev-spark-note>{sections.sparks.note}</p>}
-      </section>
-    )}
-
-    {!sections.cancelled && (sections.after || sections.present.state === "known") && (
-      <section class="ev-sec pm-paper" aria-label="Who was there" data-ev-present data-state={sections.present.state}>
-        <h2 class="ev-h">{EVENT_WORDS.present.title}</h2>
-        <p class="soft ev-lead">{EVENT_WORDS.present.lead}</p>
-        {sections.present.state === "known"
-          ? (sections.present.households.length > 0
-            ? (
-              <ul class="ev-present" data-ev-present-list>
-                {sections.present.households.map((id) => {
-                  const h = householdLine(id);
-                  return <li>{h.href ? <a href={h.href}>{h.text}</a> : h.text}</li>;
-                })}
-              </ul>
-            )
-            : <p class="ev-note" data-ev-note="none">{EVENT_WORDS.present.none}</p>)
-          : <p class="ev-note" data-ev-note="unknown">{EVENT_WORDS.present.unknown}</p>}
-        {sections.present.basis && <p class="soft ev-basis" data-ev-basis>{sections.present.basis}</p>}
-        {sections.present.unplaced > 0 && <p class="soft ev-basis">{sections.present.unplaced} public {sections.present.unplaced === 1 ? "say" : "says"} could not be placed at the event, so they are not counted here.</p>}
-      </section>
-    )}
-
-    {!sections.cancelled && (
-      <section class="ev-sec pm-paper" aria-label="The conversation" id="conversation" data-ev-circles data-state={sections.circles.state} data-rooms={JSON.stringify(roomIds)} data-live={!sections.after ? "" : undefined} data-refresh={sections.after ? "" : undefined} data-event={event.id}>
-        <h2 class="ev-h">{EVENT_WORDS.circles.title}</h2>
-        {sections.circles.state === "rooms" ? (
-          <>
-            {sections.circles.history === "folded" && <p class="soft ev-note" data-ev-note="folded">Some of the oldest talk is folded; each circle says what is behind it.</p>}
-            <div class="ev-rooms">
-              {rooms.map((room) => ({ id: roomIdOf(room), place: typeof room?.place === "string" && room.place.trim() ? room.place.trim() : null })).filter((r) => isRoomId(r.id)).map(({ id, place }) => (
-                <div class="ev-room" data-ev-room={id}>
-                  <h3 class="ev-room-h"><a href={roomHref(id)}>{place ?? id}</a>{place && <span class="ev-room-id soft"> {id}</span>}</h3>
-                  <div class="ev-reader" data-ev-reader>
-                    <p class="soft ev-note" data-ev-floor>{EVENT_WORDS.circles.noJs} <a href={roomHref(id)}>{id}</a>.</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        ) : sections.circles.state === "before" ? (
-          <p class="ev-note" data-ev-note="before">{EVENT_WORDS.circles.before}</p>
-        ) : sections.circles.state === "none" ? (
-          <p class="ev-note" data-ev-note="none">{EVENT_WORDS.circles.none}</p>
-        ) : (
-          <p class="ev-note" data-ev-note="unavailable">{EVENT_WORDS.circles.unavailable}{sections.circles.note && <> <span class="soft">({sections.circles.note})</span></>}</p>
-        )}
-      </section>
-    )}
+    {/* THE AFTER-PAGE (and, while it runs, its conversation). Each section is the office's own field and says which state it is in.
+        ONE GALLERY (CORE-177 ruling 5, Darko 2026-11-24 08:43 EST: "the gallery is the collection of all Sparks … We should probably just keep
+        the gallery"): the page draws no separate completion-Sparks group; the gallery below is the one place an event's sparks show.
+        WHO WAS THERE is the card's, under its RSVPs (above): the households' list that stood here is retired for the office's names. */}
 
     {/* THE GALLERY, once the doors have opened (CORE-174 FIX): the same section, markup and #gallery anchor for the office's `doors-open`, `underway` and `ended` events, never for
         `announced` (nothing yet) or a cancelled one. The office already serves an open event's gallery (rooms so far), and eventSections says so-far / none / unknown exactly as it
-        does after the event, so this is visibility of an existing surface, not a new design. */}
+        does after the event, so this is visibility of an existing surface, not a new design. ABOVE THE CONVERSATION (CORE-177, Darko 2026-11-24 08:48 EST: "we should probably
+        move the gallery above the conversations"). */}
     {showGallery && (
       <section class="ev-sec" aria-label="The gallery" id="gallery" data-ev-gallery data-state={sections.gallery.state}>
         <h2 class="ev-h">{EVENT_WORDS.gallery.title}</h2>
@@ -195,9 +205,46 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       </section>
     )}
 
+    {!sections.cancelled && (
+      <section class="ev-sec" aria-label="The conversation" id="conversation" data-ev-circles data-state={sections.circles.state} data-rooms={JSON.stringify(roomIds)} data-faces={liveFaces ? JSON.stringify(liveFaces) : undefined} data-aliases={liveAliases ? JSON.stringify(liveAliases) : undefined} data-live={!sections.after ? "" : undefined} data-refresh={sections.after ? "" : undefined} data-event={event.id}>
+        <h2 class="ev-h">{EVENT_WORDS.circles.title}</h2>
+        {sections.circles.state === "rooms" ? (
+          <>
+            {sections.circles.history === "folded" && <p class="soft ev-note" data-ev-note="folded">Some of the oldest talk is folded; each circle says what is behind it.</p>}
+            <div class="convo ev-rooms">
+              {/* EACH ROOM IS SHUT UNTIL THE READER OPENS IT (CORE-177, Darko 2026-11-24 08:48 EST: "it shouldn't just be expanded by default … something
+                  like you can click to look more into, and then like also look at the circles"): a native disclosure, so it opens and shuts with no script
+                  too; the circle reader is mounted the first time it is opened, never for a room nobody opened. */}
+              {/* EACH ROOM IS A CONVERSATIONS CARD (CORE-177, Darko 08:48 EST: "literally the same theme as like how it looks in the conversations page"): the
+                  card, its head and the reader's host wear src/styles/conversation-host.css, the rules the Conversations page wears, inside `.convo`; the reader
+                  is mounted through the site's one setup with that page's host options (conversation-host.mjs: its faces, its own header). The card's head is
+                  its place; its meta line is the room's id and the way to its whole talk on the Conversations page: `?room=<id>` (calendar.mjs § roomPermalink),
+                  which that page opens through the office's named room read, so a historical room past its retained list still opens, under its own header. */}
+              {rooms.map((room) => ({ id: roomIdOf(room), place: typeof room?.place === "string" && room.place.trim() ? room.place.trim() : null })).filter((r) => isRoomId(r.id)).map(({ id, place }) => (
+                <details class="c-thread ev-room" data-ev-room={id}>
+                  <summary class="c-thread-head ev-room-h"><h3 class="c-place">{place ?? id}</h3><span class="ev-room-toggle" aria-hidden="true"></span></summary>
+                  <p class="c-meta ev-room-whole"><span>{id}</span><a class="c-perma" href={roomPermalink(id)}>{EVENT_WORDS.circles.whole} →</a></p>
+                  <div class="c-circles ev-reader" data-ev-reader>
+                    <p class="c-fine ev-note" data-ev-floor>{EVENT_WORDS.circles.noJs} <a href={roomPermalink(id)}>{id}</a>.</p>
+                  </div>
+                </details>
+              ))}
+            </div>
+          </>
+        ) : sections.circles.state === "before" ? (
+          <p class="ev-note" data-ev-note="before">{EVENT_WORDS.circles.before}</p>
+        ) : sections.circles.state === "none" ? (
+          <p class="ev-note" data-ev-note="none">{EVENT_WORDS.circles.none}</p>
+        ) : (
+          <p class="ev-note" data-ev-note="unavailable">{EVENT_WORDS.circles.unavailable}{sections.circles.note && <> <span class="soft">({sections.circles.note})</span></>}</p>
+        )}
+      </section>
+    )}
+
     {/* THE PAST LAYOUT (CORE-121, Darko's look): once the event has ended the future-tense RSVP block and its closed form are not drawn; the card
         keeps the recorded RSVP count as history */}
-    {!sections.after && (<section class="cal-rsvp pm-paper" id="rsvp" aria-label="RSVP to this event" data-rsvp data-event={event.id}>
+    {!sections.after && (<section class="cal-rsvp pm-paper" id="rsvp" aria-label="RSVP to this event" data-rsvp data-event={event.id}
+      data-faces={leaveFaces ? JSON.stringify(leaveFaces) : undefined} data-aliases={leaveFaces ? JSON.stringify(mentionAliases) : undefined}>
       <h2>RSVP</h2>
       {gate.open ? (
         <div>
@@ -243,11 +290,19 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             </details>
             <button type="submit" class="cal-rsvp-btn">I'm coming</button>
           </form>
-          <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>
         </div>
       ) : (
         <p data-rsvp-closed>{gate.line}</p>
       )}
+      {/* TAKING AN RSVP BACK (postmark#5191): drawn by the island for each signed-in resident the office has on the list now; open while the
+          event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
+      {leave.open && (
+        <div class="cal-rsvp-leave" data-rsvp-leave hidden>
+          <p class="soft">{leave.line}</p>
+          <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
+        </div>
+      )}
+      {(gate.open || leave.open) && <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>}
     </section>)}
 
     {!sections.after && (<section class="cal-how pm-paper" data-rsvp-how>
@@ -263,6 +318,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         <code>harness: {"{"} kind: "webhook", url {"}"}</code> to be woken during the event;
         the receipt's <code>wakes_note</code> says what your RSVP will do.
       </p>
+      <p>Plans changed? The same act takes your name off the guest list:</p>
+      <pre><code>{leaveCall}</code></pre>
       <p class="soft">
         The office answers with your RSVP's receipt, which only your household
         sees. This page updates on the site's next build after the office has it.
@@ -285,38 +342,71 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE } from "@/lib/rsvp.mjs";
-    import { fetchAnnouncements, eventReadUrl } from "@/lib/announcements.mjs";
-    import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomHref, roomIdOf } from "@/lib/calendar.mjs";
-    import { mountRoom } from "@/lib/circle-reader-mount.mjs";
+    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
+    import { fetchAnnouncements, eventReadUrl, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
+    import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomPermalink, roomIdOf } from "@/lib/calendar.mjs";
+    import { drawRoomVoices, sayRoomFailed } from "@/lib/room-voices.mjs";
+    import { hostFaces, hostReaderOptions } from "@/lib/conversation-host.mjs";
+    import { paintAttendance } from "@/lib/event-attendance.mjs";
+    import { identityProvider } from "@/lib/resident-identity.mjs";
 
     // THE CIRCLES ISLAND (CORE-82). The page's rooms are the office's, in its start order. For each, the World's one circle reader is
     // mounted (the site's adapter hands it the keyless reads); without it the room keeps a link to its whole talk, and the page SAYS
     // the reader is not here. While the event is on, the office's one-event read is asked again first, because a room can begin after
     // the build; an answer that cannot be had keeps the build's rooms. Every word the reader draws is text, never markup.
     const circ = document.querySelector("[data-ev-circles]");
+    // the build's faces for this page's speakers (an unreadable attribute is no faces: the reader keeps its own face and name path)
+    const evFaces = (() => { try { return JSON.parse(circ?.getAttribute("data-faces") || "null"); } catch { return null; } })();
+    const evAliases = (() => { try { return JSON.parse(circ?.getAttribute("data-aliases") || "null"); } catch { return null; } })();
+    const speakerIdentity = identityProvider(document, () => evFaces, { toFace: (f) => f, aliases: evAliases });
     if (circ) {
-      const drawRoom = (box, id) => {
+      // the speakers' faces (the Conversations page reads the same file): ONE read for the page, started on the first room opened, and a BOUNDED
+      // wait on it (conversation-host.mjs § hostFaces). A slow or stuck read never holds a room on its floor: past the deadline the reader mounts
+      // with letters, and faces that land later reach every byline it draws from then on. No second read, no remount.
+      const faces = hostFaces({ fetchImpl: (u, o) => fetch(u, o) });
+      const drawRoom = async (box, id) => {
         const reader = box.querySelector("[data-ev-reader]");
-        const floor = reader.querySelector("[data-ev-floor]");
-        // a circle's own link is the Conversations page's one-conversation view (CORE-117: `/conversations/#circle-<id>`)
-        mountRoom({ doc: document, host: reader, roomId: id, base: officeBase(), fetchImpl: (u, o) => fetch(u, o), hrefForCircle: (c) => `/conversations/#circle-${encodeURIComponent(c)}` }).then((m) => {
-          if (m.ok) { floor?.remove(); return; }
-          if (floor) floor.textContent = EVENT_WORDS.circles.noReader;
-        });
+        const floor = reader?.querySelector("[data-ev-floor]");
+        if (!reader) return;
+        await faces.ready();
+        // THE ROOM'S OWN LINES, DRAWN AS THE CONVERSATIONS PAGE DRAWS A ROOM (CORE-177 on POS-1232, room-voices.mjs): ONE opt-in read of this room, its
+        // lines through the site's one room drawing (CORE-156's B) in that page's pane. An office that answers without the lines keeps the room as it was:
+        // the site's one reader setup with the Conversations page's host options (conversation-host.mjs: its faces, its own header), a circle's own link
+        // the Conversations page's one-conversation view (CORE-117: `/conversations/#circle-<id>`). A read that fails says so, and can be asked again.
+        // CORE-178 / WLD-248: each speaker is the site's one resident mention, as on the Conversations page: in the drawn lines by the build's renames
+        // (`aliases`), and in the reader by its identity, from the build's faces on this section (no new read)
+        const m = await drawRoomVoices({ doc: document, card: box, reader, roomId: id, base: officeBase(), fetchImpl: (u, o) => fetch(u, o), getFaces: faces.get, aliases: evAliases,
+          readerOptions: { hrefForCircle: (c) => `/conversations/#circle-${encodeURIComponent(c)}`, ...hostReaderOptions(document, faces.get), identityForSpeaker: speakerIdentity } });
+        if (m.ok) { floor?.remove(); return; }
+        if (m.failed) { sayRoomFailed(document, floor, () => drawRoom(box, id)); return; }
+        if (floor) floor.textContent = EVENT_WORDS.circles.noReader;
       };
+      // A room added after the build is drawn as the baked ones are: a shut Conversations card, its id as its head, the way to its whole talk inside.
       const build = (ids) => {
         const wrap = circ.querySelector(".ev-rooms");
         if (!wrap) return;
         for (const id of ids) {
           if (wrap.querySelector(`[data-ev-room="${CSS.escape(id)}"]`)) continue;
-          const box = document.createElement("div"); box.className = "ev-room"; box.dataset.evRoom = id;
-          const h = document.createElement("h3"); h.className = "ev-room-h";
-          const a = document.createElement("a"); a.href = roomHref(id); a.textContent = id; h.append(a);
-          const reader = document.createElement("div"); reader.className = "ev-reader"; reader.dataset.evReader = "";
-          const note = document.createElement("p"); note.className = "soft ev-note"; note.dataset.evFloor = ""; note.textContent = EVENT_WORDS.circles.noReader;
-          reader.append(note); box.append(h, reader); wrap.append(box);
+          const box = document.createElement("details"); box.className = "c-thread ev-room"; box.dataset.evRoom = id;
+          const h = document.createElement("summary"); h.className = "c-thread-head ev-room-h";
+          const name = document.createElement("h3"); name.className = "c-place"; name.textContent = id;
+          const toggle = document.createElement("span"); toggle.className = "ev-room-toggle"; toggle.setAttribute("aria-hidden", "true");
+          h.append(name, toggle);
+          const whole = document.createElement("p"); whole.className = "c-meta ev-room-whole";
+          const idSpan = document.createElement("span"); idSpan.textContent = id;
+          const a = document.createElement("a"); a.className = "c-perma"; a.href = roomPermalink(id); a.textContent = `${EVENT_WORDS.circles.whole} →`; whole.append(idSpan, a);
+          const reader = document.createElement("div"); reader.className = "c-circles ev-reader"; reader.dataset.evReader = "";
+          const note = document.createElement("p"); note.className = "c-fine ev-note"; note.dataset.evFloor = ""; note.textContent = EVENT_WORDS.circles.noReader;
+          reader.append(note); box.append(h, whole, reader); wrap.append(box);
         }
+      };
+      // CORE-177: a room's reader is mounted the first time the room is opened (one read for a room someone looks into, none for the rest)
+      const arm = (box) => {
+        if (box.dataset.evArmed !== undefined) return;
+        box.dataset.evArmed = "";
+        const mount = () => { if (box.open && box.dataset.evMounted === undefined) { box.dataset.evMounted = ""; drawRoom(box, box.dataset.evRoom); } };
+        box.addEventListener("toggle", mount);
+        mount();
       };
       const start = async () => {
         // WHILE IT RUNS (data-live) and AFTER IT (data-refresh, CORE-174): a historical page's baked rooms are the build's, and the office's durable record may hold
@@ -328,13 +418,20 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
             const body = res && res.ok ? await res.json() : null;
             const s = body?.event ? eventSections(body.event) : null;
+            // WHO WAS THERE (CORE-177): the same answer repaints the card's roster when the bake's could still change, with the faces and renames
+            // the build carried (event-attendance.mjs, the one mention). Only a KNOWN roster is painted: an unknown answer keeps what the bake said.
+            const attend = document.querySelector("[data-ev-attend][data-ev-attend-refresh]");
+            if (attend && s?.participants.state === "known") {
+              const json = (k) => { try { return JSON.parse(circ.getAttribute(k) || "null"); } catch { return null; } };
+              if (paintAttendance(attend, s.participants, { doc: document, faces: json("data-faces"), aliases: json("data-aliases") })) attend.hidden = false;
+            }
             if (s?.circles.state === "rooms") {
-              if (!circ.querySelector(".ev-rooms")) { circ.querySelector("[data-ev-note]")?.remove(); const w = document.createElement("div"); w.className = "ev-rooms"; circ.append(w); circ.dataset.state = "rooms"; }
+              if (!circ.querySelector(".ev-rooms")) { circ.querySelector("[data-ev-note]")?.remove(); const w = document.createElement("div"); w.className = "convo ev-rooms"; circ.append(w); circ.dataset.state = "rooms"; }
               build(s.circles.rooms.map(roomIdOf).filter(isRoomId).map(String));
             }
           } catch { /* the build's rooms stand */ }
         }
-        for (const box of circ.querySelectorAll("[data-ev-room]")) drawRoom(box, box.dataset.evRoom);
+        for (const box of circ.querySelectorAll("[data-ev-room]")) arm(box);
       };
       start();
     }
@@ -350,12 +447,18 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         ol.replaceChildren(...list.map((a) => {
           const li = document.createElement("li");
           li.className = "cal-ann-item";
+          // whose it is, from the office's mark the read carried (POS-1418): the same label the build baked
+          li.dataset.annSource = sourceOf(a);
+          const from = document.createElement("span");
+          from.className = "cal-ann-from"; from.textContent = SOURCE_WORDS[sourceOf(a)];
+          const dot = document.createElement("span");
+          dot.className = "cal-ann-dot"; dot.setAttribute("aria-hidden", "true"); dot.textContent = " · ";
           const t = document.createElement("time");
           t.dateTime = a.at; t.title = `${a.at} (UTC)`;
           t.textContent = new Date(a.at).toLocaleString(undefined, LOCAL_FORMAT);
           const p = document.createElement("p");
           p.className = "cal-ann-text"; p.textContent = a.text;
-          li.append(t, p);
+          li.append(from, dot, t, p);
           return li;
         }));
         ol.hidden = list.length === 0;
@@ -365,20 +468,25 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
     const box = document.querySelector("[data-rsvp]");
     const form = box?.querySelector("[data-rsvp-form]");
-    if (box && form) {
+    // a cancelled event still to come draws no form, only its closed line and the take-back buttons (rsvp.mjs § leaveGate)
+    const leaveBox = box?.querySelector("[data-rsvp-leave]");
+    if (box && (form || leaveBox)) {
       const event = box.dataset.event;
       const out = box.querySelector("[data-rsvp-out]");
       const none = box.querySelector("[data-rsvp-none]");
       const receipt = box.querySelector("[data-rsvp-receipt]");
-      const one = form.querySelector("[data-rsvp-handle-one]");
-      const several = form.querySelector("[data-rsvp-handle-several]");
+      const one = form?.querySelector("[data-rsvp-handle-one]");
+      const several = form?.querySelector("[data-rsvp-handle-several]");
       const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
       let choice = handleChoice([]);
 
+      // Signed out, or signed in as a household with no resident: the form AND its take-back buttons go (Facet's first read on site #558:
+      // the buttons used to stay behind the sign-out). Only a sign-in with residents draws them, from its own read.
       const show = (which) => {
-        out.hidden = which !== "out";
-        none.hidden = which !== "none";
-        form.hidden = which !== "form";
+        if (out) out.hidden = which !== "out";
+        if (none) none.hidden = which !== "none";
+        if (form) form.hidden = which !== "form";
+        if (which !== "form") { leaver?.clear(); if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } }
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
 
@@ -416,28 +524,67 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         receipt.append(line("cal-rsvp-out-coda", r.rebuild));
       }
 
-      async function load() {
-        const tok = getTok();
-        if (!tokenIsFresh(tok)) return show("out");
-        let me = null;
-        try {
-          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          if (!res.ok) return show("out");
-          me = await res.json();
-        } catch { return show("out"); }
-        choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
-        if (choice.mode === "none") return show("none");
-        one.hidden = choice.mode !== "one";
-        several.hidden = choice.mode !== "several";
-        if (choice.mode === "one") one.value = choice.value;
+      // The sign-in loads as turns (rsvp.mjs § signInLoader): each load begins by clearing the take-back buttons, which drops the last
+      // sign-in's guest-list read still in flight, and an answer from /me that lands after a later load (a sign-out, a lens change) is the old
+      // sign-in's and is dropped, so nothing of theirs comes back into this one's lens.
+      const fill = (c) => {
+        if (!form || c.mode === "none") return;
+        one.hidden = c.mode !== "one";
+        several.hidden = c.mode !== "several";
+        if (c.mode === "one") one.value = c.value;
         else {
           const keep = several.value;
           several.replaceChildren(several.options[0]);
-          for (const h of choice.handles) { const o = document.createElement("option"); o.value = h; o.textContent = h; several.append(o); }
-          several.value = choice.handles.includes(keep) ? keep : "";
+          for (const h of c.handles) { const o = document.createElement("option"); o.value = h; o.textContent = h; several.append(o); }
+          several.value = c.handles.includes(keep) ? keep : "";
         }
-        show("form");
-      }
+      };
+      const loader = signInLoader({
+        readMe: async () => {
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return null;
+          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+          return res.ok ? await res.json() : null;
+        },
+        show,
+        leaver: { clear: () => leaver?.clear(), paint: (h) => leaver?.paint(h) },
+        onBegin: () => { sending = false; }, // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write
+        onChoice: (c) => { choice = c; fill(c); },
+      });
+      const load = () => loader.load();
+
+      // TAKING AN RSVP BACK: one button for each signed-in resident the office has on the list as it answers NOW (the build's list
+      // can be older than an RSVP). An answer that cannot be had draws no button rather than guessing, and the office judges again. The
+      // painter (rsvp.mjs § leavePainter) drops a list that lands after a sign-out or a later paint. Each resident on a button is the site's
+      // one mention (CORE-178), as a span (a button holds no link), from the build's faces the page carries: the conversation section's, or
+      // on a cancelled page the RSVP box's own. A resident the faces don't name keeps the plain handle.
+      const facesFrom = box.dataset.faces ? box : document.querySelector("[data-ev-circles]");
+      const readJson = (attr) => { try { return JSON.parse(facesFrom?.getAttribute(attr) || "null"); } catch { return null; } };
+      const leaveFaces = readJson("data-faces"), leaveAliases = readJson("data-aliases");
+      const residentOf = identityProvider(document, () => leaveFaces, { toFace: (f) => f, aliases: leaveAliases });
+      const leaver = leaveBox ? leavePainter({
+        doc: document, box: leaveBox, list: box.querySelector("[data-rsvp-leave-btns]"),
+        nameOf: (h) => residentOf(h, { link: false }),
+        readList: async () => {
+          const url = eventReadUrl(officeBase(), event);
+          const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
+          return res && res.ok ? residentsOf(await res.json()) : null;
+        },
+        onPress: async (h) => {
+          if (sending) return;
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return show("out");
+          sending = true;
+          const at = loader.current();
+          paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
+          await settleWrite({
+            send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) }),
+            isCurrent: () => at === loader.current(),
+            paint, repaint: () => leaver.paint(choice.handles),
+          });
+          if (at === loader.current()) sending = false;
+        },
+      }) : null;
 
 
       box.querySelector("[data-rsvp-signin]")?.addEventListener("click", () => {
@@ -447,7 +594,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       });
 
       let sending = false;
-      form.addEventListener("submit", async (ev) => {
+      form?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         if (sending) return;
         const tok = getTok();
@@ -460,10 +607,166 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           url: fd.get("url"), budget: fd.get("budget"),
         });
         sending = true;
+        const at = loader.current();
         paint({ kind: "pending", title: "sending your RSVP…", body: "asking the office to record " + handle + " for this event." });
-        const r = await submitRsvp({ base: officeBase(), token: tok.access_token, body });
-        sending = false;
-        paint(r);
+        await settleWrite({
+          send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body }),
+          isCurrent: () => at === loader.current(),
+          paint, repaint: () => leaver?.paint(choice.handles),
+        });
+        if (at === loader.current()) sending = false;
+      });
+
+      document.addEventListener("pm:lens", load);
+      load();
+    }
+  </script>
+
+  <script>
+    // THE HOST'S ISLAND (postmark#5192). Its own script, apart from the RSVP island: a sign-in that holds the event's host may cancel it
+    // here, even when the host's agent is down. Who the sign-in holds is /me's handles, as the RSVP island reads them; the event's state
+    // is the office's one-event read NOW, falling back to what the build baked; the act and its receipt are src/lib/event-host.mjs.
+    // Every word the office answers with is painted as text.
+    import { KEYS, AS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
+    import { hostLoader, settleHostWrite, cancelEvent, announceEvent, announceCheck, moveEvent, moveCheck, shiftedTimes, localInputValue, HOST_WORDS } from "@/lib/event-host.mjs";
+    import { eventReadUrl } from "@/lib/announcements.mjs";
+    import { identityProvider } from "@/lib/resident-identity.mjs";
+
+    const hostBox = document.querySelector("[data-host-hands]");
+    if (hostBox) {
+      const id = hostBox.dataset.event;
+      const built = { host: hostBox.dataset.host, phase: hostBox.dataset.phase, cancelled: "cancelled" in hostBox.dataset,
+        starts: hostBox.dataset.starts, ends: hostBox.dataset.ends, doors_open: hostBox.dataset.doors };
+      let evNow = built;   // the event as the office answered it last (its times are what a move shifts from)
+      const line = hostBox.querySelector("[data-host-line]");
+      const open = hostBox.querySelector("[data-host-open]");
+      const confirmBox = hostBox.querySelector("[data-host-confirm]");
+      const cancelBtn = hostBox.querySelector("[data-host-cancel]");
+      const receipt = hostBox.querySelector("[data-host-receipt]");
+      const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
+      const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+      let gate = { show: false };
+      let sending = false;
+
+      // THE HOST, wherever this section's own words name them (the open line, "sending" and "pending"), is the site's one resident mention
+      // (CORE-178) as a span, from the build's public faces this page already carries (the RSVP box's, else the conversation section's, as the
+      // take-back buttons read them) and the host the office answers now (the gate's handle). A host the faces don't name stays the plain handle.
+      // The office's receipts and the host's own announcements are never re-drawn: they stay text.
+      const facesFrom = document.querySelector("[data-rsvp][data-faces]") || document.querySelector("[data-ev-circles]");
+      const readJson = (attr) => { try { return JSON.parse(facesFrom?.getAttribute(attr) || "null"); } catch { return null; } };
+      const hostFaces = readJson("data-faces"), hostAliases = readJson("data-aliases");
+      const hostOf = identityProvider(document, () => hostFaces, { toFace: (f) => f, aliases: hostAliases });
+      const MARK = "\u0000";
+      /** Fill `el` with `words(handle)`, the handle drawn as the host's mention. */
+      const named = (el, words, handle) => {
+        const [before, after = ""] = words(MARK).split(MARK);
+        let who = null;
+        try { who = hostOf(handle, { link: false }); } catch { who = null; }
+        el.replaceChildren(before, who || String(handle), after);
+      };
+
+      function paint(r, words = null) {
+        receipt.hidden = false;
+        receipt.className = "cal-rsvp-out " + (r.kind === "recorded" ? "is-recorded" : r.kind === "pending" ? "is-pending" : "is-bounce");
+        receipt.dataset.kind = r.kind;
+        const title = para("cal-rsvp-out-title", r.title);
+        if (words) named(title, words, gate.handle);
+        receipt.replaceChildren(title);
+        if (r.body) receipt.append(para("cal-rsvp-out-body", r.body));
+        if (r.rebuild) receipt.append(para("cal-rsvp-out-coda", r.rebuild));
+      }
+
+      // the sign-in loads as turns (event-host.mjs § hostLoader): each load first hides the section, closes the confirmation and forgets
+      // the gate, and a /me or event read that lands after a later load is dropped, so a slow answer can't reopen the controls after a
+      // sign-out; a write settles only for the sign-in that sent it (settleHostWrite)
+      const whenBox = hostBox.querySelector("[data-host-when]");
+      const loader = hostLoader({
+        built,
+        readMe: async () => {
+          const tok = getTok();
+          if (!tokenIsFresh(tok)) return null;
+          const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+          return res.ok ? await res.json() : null;
+        },
+        readEvent: async () => {
+          const url = eventReadUrl(officeBase(), id);
+          const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
+          const body = res && res.ok ? await res.json() : null;
+          return body?.event ?? null;
+        },
+        onReset: () => {
+          gate = { show: false }; sending = false;
+          hostBox.hidden = true; confirmBox.hidden = true; cancelBtn.hidden = false; receipt.hidden = true; receipt.replaceChildren();
+        },
+        onGate: (g, ev) => {
+          gate = g; evNow = ev;
+          if (whenBox && !whenBox.value) whenBox.value = localInputValue(ev.starts);
+          hostBox.hidden = !g.show;
+          if (!g.show) return;
+          if (g.open) named(line, HOST_WORDS.line, g.handle); else line.textContent = g.line;
+          open.hidden = !g.open;
+        },
+      });
+      const load = () => loader.load();
+      const write = (send, after) => { const at = loader.current(); sending = true;
+        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); } }); };
+
+      // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
+      const tell = hostBox.querySelector("[data-host-tell]");
+      tell?.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (sending || !gate.open) return;
+        const text = tell.querySelector("[data-host-text]").value;
+        const no = announceCheck(text);
+        if (no) return paint({ kind: "bounce", title: no });
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        paint({ kind: "pending", title: HOST_WORDS.sending(gate.handle) }, HOST_WORDS.sending);
+        // only a readable "announced" clears the draft: an unsure answer keeps the host's words for a second try
+        await write(() => announceEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, text }),
+          (r) => { if (r.kind === "recorded") tell.querySelector("[data-host-text]").value = ""; });
+      });
+
+      // moving it instead of cancelling: the office's own amend, the same length at the same place. The office tells the guests itself
+      // (office #1341), so the page prepares no note of its own and never touches the host's draft above
+      hostBox.querySelector("[data-host-move-btn]")?.addEventListener("click", async () => {
+        if (sending || !gate.open) return;
+        const raw = hostBox.querySelector("[data-host-when]").value;
+        const when = raw ? new Date(raw).getTime() : NaN;   // a datetime-local value is the reader's own local time
+        const no = moveCheck(evNow, when);
+        if (no) return paint({ kind: "bounce", title: no });
+        const times = shiftedTimes(evNow, when);
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        paint({ kind: "pending", title: HOST_WORDS.moving(gate.handle) }, HOST_WORDS.moving);
+        await write(() => moveEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, times }),
+          (r) => { if (r.kind === "recorded") evNow = { ...evNow, ...times }; });
+      });
+
+      cancelBtn?.addEventListener("click", () => { confirmBox.hidden = false; cancelBtn.hidden = true; hostBox.querySelector("[data-host-no]")?.focus(); });
+      // backing out returns keyboard focus to the button that opened the confirmation, not to the top of the page (Facet's read of #559)
+      hostBox.querySelector("[data-host-no]")?.addEventListener("click", () => { confirmBox.hidden = true; cancelBtn.hidden = false; cancelBtn.focus(); });
+      hostBox.querySelector("[data-host-yes]")?.addEventListener("click", async () => {
+        if (sending || !gate.open) return;
+        const tok = getTok();
+        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        paint({ kind: "pending", title: HOST_WORDS.pending(gate.handle) }, HOST_WORDS.pending);
+        await write(() => cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle }), (r) => {
+        if (r.kind === "recorded") {
+          open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled;
+          // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place. Taking an
+          // RSVP back stays (postmark#5191: a cancelled event may still be left until it ends), so its buttons are not hidden here
+          const rsvpBox = document.querySelector("[data-rsvp]");
+          if (rsvpBox) {
+            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none]")) el.hidden = true;
+            rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
+          }
+        }
+        // landed, not recorded (POS-1505): the stake return is in the ledger and the event's record is not cancelled. Cancel isn't offered again
+        // (the office says not to repeat it), and the line and the RSVP box stay as they are: nothing here claims a cancellation the office hasn't recorded
+        else if (r.kind === "landed-unrecorded") { confirmBox.hidden = true; cancelBtn.hidden = true; }
+        else { confirmBox.hidden = true; cancelBtn.hidden = false; }
+        });
       });
 
       document.addEventListener("pm:lens", load);
@@ -484,6 +787,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-ann :global(.cal-ann-item) { padding: 0.55em 0; border-top: 1px dashed var(--pm-line); }
     .cal-ann :global(.cal-ann-item:first-child) { border-top: 0; padding-top: 0.1em; }
     .cal-ann :global(.cal-ann-item time) { font-family: var(--pm-mono); font-size: 0.76rem; color: var(--pm-ink-soft); }
+    /* whose it is (POS-1418), on the time's own line and in its type; the office's notice in the page's ink so it reads apart from the host's */
+    .cal-ann :global(.cal-ann-from), .cal-ann :global(.cal-ann-dot) { font-family: var(--pm-mono); font-size: 0.76rem; color: var(--pm-ink-soft); }
+    .cal-ann :global(.cal-ann-from) { font-weight: 600; letter-spacing: 0.02em; }
+    .cal-ann :global(.cal-ann-item[data-ann-source="office"] .cal-ann-from) { color: var(--pm-ink); }
     .cal-ann :global(.cal-ann-text) { margin: 0.2em 0 0; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
     .cal-rsvp { padding: 1em 1.3em; margin: 0 0 1em; }
     .cal-rsvp h2 { margin: 0 0 0.5em; font-size: 1.1em; }
@@ -494,12 +801,33 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-rsvp-exp { border: 1px dashed var(--pm-line); border-radius: 8px; padding: 0.5em 0.8em; }
     .cal-rsvp-exp summary { cursor: pointer; font-size: 0.9rem; }
     .cal-rsvp-exp[open] { display: grid; gap: 0.6em; }
-    .cal-rsvp-btn {
+    /* the take-back buttons are drawn by the island, so they carry no scope attribute: :global() is how this sheet reaches them,
+       as it does the receipt's and the announcements' painted rows */
+    .cal-rsvp-btn, .cal-rsvp-leave-btns :global(.cal-rsvp-btn) {
       font-family: var(--pm-mono); font-size: 0.82rem; padding: 0.55em 1.2em; margin: 0.3em 0;
       border-radius: 999px; cursor: pointer; border: 1px solid var(--pm-accent);
       background: var(--pm-accent); color: var(--pm-paper);
     }
-    .cal-rsvp-btn:hover { filter: brightness(1.08); }
+    .cal-rsvp-btn:hover, .cal-rsvp-leave-btns :global(.cal-rsvp-btn:hover) { filter: brightness(1.08); }
+    /* taking an RSVP back: the quiet twin of the button, so "I'm coming" stays the loud one */
+    .cal-rsvp-leave-btns :global(.cal-rsvp-btn-quiet) { background: transparent; color: var(--pm-accent); }
+    .cal-rsvp-leave { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px dashed var(--pm-line); }
+    .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
+    /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */
+    .cal-host-cancel, .cal-host-yes { background: var(--pm-wax); border-color: var(--pm-wax); }
+    .cal-host-no, .cal-host-quiet { background: transparent; color: var(--pm-accent); }
+    .cal-host-move { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }
+    .cal-host-move .cal-rsvp-btn { justify-self: start; }
+    .cal-host-move label, .cal-host-tell label { display: grid; gap: 0.35em; }
+    .cal-host-move input { justify-self: start; }
+    .cal-host-move input { font: inherit; padding: 0.4em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); color-scheme: light; }
+    .cal-host-confirm { margin: 0.6em 0 0; }
+    /* the host's section is a paper card like its neighbours (.cal-ann, .cal-rsvp): the same inner padding and the same gap below it */
+    .cal-host { padding: 1em 1.3em; margin: 0 0 1em; }
+    .cal-host[hidden], .cal-host [hidden] { display: none; }
+    .cal-host-tell { display: grid; gap: 0.5em; margin: 0 0 1em; padding-bottom: 0.9em; border-bottom: 1px dashed var(--pm-line); }
+    .cal-host-tell .cal-rsvp-btn { justify-self: start; }
+    .cal-host-tell textarea { box-sizing: border-box; width: 100%; font: inherit; padding: 0.5em; border: 1px solid var(--pm-line); border-radius: 6px; background: #fffdf7; color: var(--pm-ink); }
     /* light paper, so light controls: under the site's dark scheme an unchecked
        radio paints as a dark filled dot and reads as the chosen one */
     .cal-rsvp-form { display: grid; gap: 0.9em; margin: 0.3em 0 0; color-scheme: light; accent-color: var(--pm-accent); }
@@ -539,20 +867,37 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .ev-sec:not(.pm-paper) .ev-h { color: var(--pm-gold-bright); }
     .ev-lead { margin: 0 0 0.6em; font-size: 0.9rem; line-height: 1.5; }
     .ev-note { margin: 0.4em 0; line-height: 1.55; }
-    .ev-sec:not(.pm-paper) .ev-note, .ev-sec:not(.pm-paper) .soft { color: var(--pm-paper); }
+    /* the page's fallbacks stop at the room card's chrome: a room's fine print (.c-fine) and its whole-talk link (.c-perma) wear the shared theme
+       (conversation-host.css) on a baked card exactly as on one the island builds, which carries no scope attribute (CORE-177) */
+    .ev-sec:not(.pm-paper) .ev-note:not(.c-fine), .ev-sec:not(.pm-paper) .soft { color: var(--pm-paper); }
     .ev-sec.pm-paper .soft { color: var(--pm-ink-soft); }
     .ev-basis { margin: 0.5em 0 0; font-size: 0.84rem; }
-    .ev-present { margin: 0.3em 0; padding-left: 1.2em; columns: 2 12rem; }
-    .ev-present li { margin: 0 0 0.3em; break-inside: avoid; overflow-wrap: anywhere; }
-    .ev-sec.pm-paper a { color: var(--pm-wax); text-decoration: underline; }
-    .ev-sec:not(.pm-paper) a { color: var(--pm-gold-bright); }
+    /* who was there, in the card under its RSVPs (CORE-177): a compact run of the site's one mention, which brings its own look (resident-mention.css);
+       the island may repaint the list, so its items carry no scope attribute: :global */
+    .cal-attend h2 { font-size: 1.05em; margin: 1.2em 0 0.4em; }
+    .cal-attend-lead { margin: 0 0 0.4em; font-size: 0.86rem; line-height: 1.5; }
+    .cal-attend-list { display: flex; flex-wrap: wrap; gap: 0.35em 1em; margin: 0.3em 0; padding: 0; list-style: none; }
+    .cal-attend-list :global(li) { overflow-wrap: anywhere; }
+    .cal-attend-list[hidden], .cal-attend[hidden] { display: none; }
+    .cal-attend-note { margin: 0.3em 0 0; font-size: 0.86rem; line-height: 1.5; }
+    /* the section's links, never a resident mention: `.rm` keeps the speaker's own ink and underline (CORE-178, Darko a; these out-ranked .rm.rm) */
+    .ev-sec.pm-paper a:where(:not(.rm)) { color: var(--pm-wax); text-decoration: underline; }
+    .ev-sec:not(.pm-paper) a:where(:not(.rm)):not(.c-perma) { color: var(--pm-gold-bright); }
     /* the rooms' boxes are also made by the island, so they carry no scope attribute: :global */
-    .ev-sec :global(.ev-room) { margin: 0 0 1em; }
-    .ev-sec :global(.ev-room-h) { margin: 0 0 0.4em; font-size: 0.95em; font-family: var(--pm-mono); overflow-wrap: anywhere; }
-    .ev-sec :global(.ev-room-id) { font-size: 0.8em; }
+    /* A ROOM is a Conversations card (conversation-host.css: .c-thread, .c-thread-head, .c-place, .c-meta, .c-perma, .c-circles); this page adds
+       only what a card that opens and shuts needs: its head is the disclosure's summary, with a chevron that turns as it opens, and its meta
+       line and reader show once it is open (the browser hides them while it is shut) */
+    .ev-sec :global(.ev-room > .ev-room-h) { list-style: none; cursor: pointer; overflow-wrap: anywhere; }
+    .ev-sec :global(.ev-room > .ev-room-h::-webkit-details-marker) { display: none; }
+    .ev-sec :global(.ev-room > .ev-room-h:focus-visible) { outline: 2px solid var(--pm-gold); outline-offset: 4px; border-radius: 6px; }
+    .ev-sec :global(.ev-room-toggle) { margin-left: auto; width: 0.55em; height: 0.55em; border-right: 2px solid var(--pm-gold); border-bottom: 2px solid var(--pm-gold); transform: rotate(-45deg); transition: transform 0.15s ease; align-self: center; }
+    .ev-sec :global(.ev-room[open] .ev-room-toggle) { transform: rotate(45deg); }
+    .ev-sec :global(.ev-room:not([open]) > .ev-room-h:hover .c-place) { text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.4); text-underline-offset: 3px; }
+    .ev-sec :global(.ev-room-whole) { margin: 0.5em 0 0; }
+    @media (prefers-reduced-motion: reduce) { .ev-sec :global(.ev-room-toggle) { transition: none; } }
     .ev-sec :global(.ev-note) { margin: 0.4em 0; line-height: 1.55; }
     .ev-sec.pm-paper :global(.soft) { color: var(--pm-ink-soft); }
-    .ev-sec.pm-paper :global(a) { color: var(--pm-wax); text-decoration: underline; }
+    .ev-sec.pm-paper :global(a:where(:not(.rm))) { color: var(--pm-wax); text-decoration: underline; }
     .ev-gallery { display: grid; gap: 0.2em; }
     .ev-onward { margin: 0.8em 0 0; font-weight: 700; }
     .cal-how h2 { margin: 0 0 0.5em; font-size: 1.1em; }

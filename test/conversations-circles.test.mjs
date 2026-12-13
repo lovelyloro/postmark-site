@@ -24,18 +24,23 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { libFile } from "./helpers/lib-serve.mjs";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // CORE-156: the page is read with LF line ends (a Windows checkout under core.autocrlf holds CRLF, and the slices below are cut at "\n", so the file
 // could not even load there); CORE156_PAGE points a run at a COPY of the page (a flip is made on a copy, never in the tree)
 const PAGE_SRC = readFileSync(process.env.CORE156_PAGE || join(ROOT, "town/pages/conversations/index.astro"), "utf8").replace(/\r\n/g, "\n");
 const FX = JSON.parse(readFileSync(join(ROOT, "test/fixtures/circles.sample.json"), "utf8"));
+// UI-42: the page's own words for a message's age (AGO:BEGIN … AGO:END, held to src/lib/page-freshness.mjs by test/conversations-ago.test.mjs), run here so
+// the browser's drawing is compared with the page's rule rather than with a second copy of it
+const AGO_SRC = (() => { const i = PAGE_SRC.indexOf("// AGO:BEGIN"), j = PAGE_SRC.indexOf("// AGO:END"); assert.ok(i > -1 && j > i, "the page still carries AGO:BEGIN … AGO:END"); return PAGE_SRC.slice(i, j); })();
+const agoOf = new Function(`${AGO_SRC}\nreturn agoOf;`)();
 
 // ── the harness page, read out of the real one ──────────────────────────────────────────────────────────────────────────
 
@@ -43,9 +48,12 @@ const between = (s, a, b, from = 0) => { const i = s.indexOf(a, from); const j =
 const MAIN = between(PAGE_SRC, '<main class="pm-wrap convo">', "</main>");
 const INLINE = between(PAGE_SRC, "<script is:inline>", "</script>");
 const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf("</script>", PAGE_SRC.indexOf("<script is:inline>")));
-const STYLE = between(PAGE_SRC, "<style is:global>", "</style>");     // CORE-156: the page's own stylesheet, for the tests that measure the drawing (openPage's `styled`)
+// CORE-156: the page's own stylesheet, for the tests that measure the drawing (openPage's `styled`); CORE-177: with the shared stylesheet the page imports,
+// which now holds the room drawing's own rules (READING A ROOM) and the card/face/host rules, so the harness wears what the page wears
+const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
 const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>harness</title></head><body class="pm convo">
 <main class="pm-wrap convo">${MAIN}</main>
+<script>window.__pmHumanNames = ${JSON.stringify({ "human-of-hartfield": { name: "Laurie <alias>", house: "Hartfield" } })};</script>
 <script>${INLINE}</script>
 <script type="module">${MODULE.replaceAll('from "@/lib/', 'from "/src/lib/')}</script>
 </body></html>`;
@@ -55,6 +63,9 @@ const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><tit
 const READER_FILE = [process.env.CORE82_WORLD_READER, join(ROOT, "node_modules/postmark-world/spectator/circle-reader.mjs")].filter(Boolean).find((p) => existsSync(p)) ?? null;
 const HAS_READER = READER_FILE !== null;
 const readerNote = HAS_READER ? `the real reader (${READER_FILE.includes("node_modules") ? "the pinned World" : "CORE82_WORLD_READER"})` : "NO reader (the pinned World predates it)";
+// WLD-248 (World S192 45ec53ea on, CORE-177): the reader draws a host's `identityForSpeaker` node as the WHOLE byline (the site's one mention, face then
+// name) in place of its own face + `.cr-who`; a World before it ignores the hook and keeps the old byline
+const HAS_IDENTITY = HAS_READER && /\bidentityForSpeaker\b/.test(readFileSync(READER_FILE, "utf8"));
 
 // CORE-128: the public residents list the page reads for its faces (/world-engine/residents-meta.json): null = not served (names only), set per test, optionally late
 let RESIDENTS_META = null, RESIDENTS_META_DELAY_MS = 0;
@@ -64,78 +75,12 @@ function serve({ withReader }) {
     const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
     if (path === "/world-engine/residents-meta.json" && RESIDENTS_META) { setTimeout(() => send(200, "application/json", JSON.stringify(RESIDENTS_META)), RESIDENTS_META_DELAY_MS); return; }
     if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
-    if (path.startsWith("/src/lib/") && /^\/src\/lib\/[A-Za-z0-9._-]+\.mjs$/.test(path) && existsSync(join(ROOT, path))) return send(200, "text/javascript", readFileSync(join(ROOT, path)));
+    // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
+    const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && withReader && HAS_READER) return send(200, "text/javascript", readFileSync(READER_FILE));
     send(404, "text/plain", "not found");
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
-}
-
-// ── a minimal, bounded CDP client (the repo's browser tests' own) ───────────────────────────────────────────────────────────
-
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
-
-// `startMs` is the real 20 s startup limit; the argument exists only so the test of the failure path below need not wait it out.
-async function launch(chrome, { startMs = 20_000 } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), "core82-convo-profile-"));
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  // CORE-144: the child is detached and its stderr is piped, so a start that fails (the 20 s timeout, an early exit, a refused socket) must reap
-  // both, or the dead launch keeps the process alive and the job hangs instead of failing with its real error.
-  const reap = () => {
-    if (child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } } }
-    try { child.stderr.destroy(); } catch { /* gone */ }
-    rmSync(profile, { recursive: true, force: true });
-  };
-  let ws;
-  try {
-    const wsUrl = await new Promise((ok, no) => {
-      let buf = "";
-      const t = setTimeout(() => no(new Error(`no DevTools url within ${startMs / 1000} s`)), startMs);
-      child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-      child.on("exit", (c) => { clearTimeout(t); no(new Error(`the browser exited early (${c})`)); });
-    });
-    ws = new WebSocket(wsUrl);
-    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  } catch (e) { try { ws?.close(); } catch { /* gone */ } reap(); throw e; }
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m));
-  };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    pending.set(i, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-    setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-  });
-  return {
-    send, listeners,
-    close: () => {
-      try { ws.close(); } catch { /* gone */ }
-      try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
-      try { child.stderr.destroy(); } catch { /* gone */ }
-      // CORE-156: Windows holds the profile for a moment after the kill (EPERM); a throw here used to skip closing the servers, and the file never exited.
-      // The folder is this run's own mkdtemp: retried, and a leftover temp folder is not a failed test.
-      try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left in the temp dir */ }
-    },
-  };
 }
 
 /** Open the harness. `office(method, pathAndQuery, bodyText)` answers every /api/* request: `{ status, body }`, or "fail" for a network failure. */
@@ -307,8 +252,10 @@ test("B · WHOLE: an opening message is drawn WHOLE (every word to its last, its
     assert.equal(drawn.lastInside, true, "its LAST word is laid out inside the message's own box");
     assert.deepEqual([drawn.wider, drawn.taller, drawn.pageWide], [false, false, false], "nothing of it is clipped, and the page does not scroll sideways on a phone");
     // drawn the way this page always drew a line: face and name, the words, the time
-    const parts = await p.evalJs(`(() => { const r = ${row}; return { cls: r.className, who: r.querySelector(".c-voice-who .c-who")?.textContent, face: !!r.querySelector(".c-voice-who .c-face"), time: r.querySelector("time.c-ago")?.textContent, iso: r.querySelector("time.c-ago")?.getAttribute("datetime"), order: [...r.children].slice(0, 3).map((e) => e.className.split(" ")[0]) }; })()`);
-    assert.deepEqual(parts, { cls: "c-voice", who: "pica", face: true, time: "20:01Z", iso: "2026-11-14T20:01:00.000Z", order: ["c-voice-who", "c-said", "c-ago"] }, "the old row: who, what they said, when");
+    const parts = await p.evalJs(`(() => { const r = ${row}; return { cls: r.className, who: r.querySelector(".c-voice-who .c-who")?.textContent, face: !!r.querySelector(".c-voice-who .c-face"), time: r.querySelector("time.c-ago")?.textContent, iso: r.querySelector("time.c-ago")?.getAttribute("datetime"), title: r.querySelector("time.c-ago")?.title, order: [...r.children].slice(0, 3).map((e) => e.className.split(" ")[0]) }; })()`);
+    // UI-42 (Darko, 2026-11-26): the time is how long ago, not a UTC clock (until UI-42 this asserted "20:01Z"); the exact time stays in datetime and the title
+    assert.deepEqual(parts, { cls: "c-voice", who: "pica", face: true, time: agoOf("2026-11-14T20:01:00.000Z", Date.now()), iso: "2026-11-14T20:01:00.000Z", title: "2026-11-14 20:01Z", order: ["c-voice-who", "c-said", "c-ago"] }, "the old row: who, what they said, when");
+    assert.doesNotMatch(parts.time, /\d{2}:\d{2}Z/, "and the time beside a message is NOT a clock");
     // every opening message is there, in the order they were said, and none of them is a reader's one-line stub
     assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the room's opening messages, in the order they started");
     assert.equal(await p.evalJs(`${CARD}.querySelector("[data-circle-reader]")`), null, "no circle reader in the card, and none needed");
@@ -316,6 +263,85 @@ test("B · WHOLE: an opening message is drawn WHOLE (every word to its last, its
     // speech is the most user-authored text on the site: it is text, never markup
     assert.equal(await p.evalJs(`${CARD}.querySelectorAll(".c-said b, .c-said img").length`), 0, "no element was made from a say");
     assert.equal(await p.evalJs(`window.__pwned`), 0, "and nothing ran");
+  } finally { await p.close(); }
+});
+
+// UI-42 (Darko, 2026-11-26): "I'd also prefer if we could return the "ago" time instead of Z time for conversations/"; "For this, I specifically mean next to
+// individual messages. I think the Z timestamps for each room or conversation is totally [fine]".
+test("UI-42 · AGO: each message says how long ago it was said (its exact UTC time in datetime and the title), the room's own dates keep their clock, and the age is reworded in place without a redraw", async () => {
+  const { b, base } = await boot(false);
+  // the room's three opening messages, said twenty days, two days and five minutes before this run (their replies stay folded and keep the fixture's times)
+  const t0 = Date.now(), at = { 50101: t0 - 20 * 86_400_000, 50107: t0 - 2 * 86_400_000, 50114: t0 - 5 * 60_000 };
+  const state = { live: [thread({ voices: voicesOf().map((v) => (at[v.id] ? { ...v, at: new Date(at[v.id]).toISOString(), at_ms: at[v.id] } : v)) })] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const TIMES = `Object.fromEntries([50101, 50107, 50114].map((id) => { const t = ${CARD}.querySelector('.c-voice[data-say="' + id + '"] > time.c-ago'); return [id, { text: t.textContent, iso: t.getAttribute("datetime"), title: t.title, ago: t.hasAttribute("data-ago"), live: t.getAttribute("aria-live"), region: t.closest("[aria-live]:not(time)")?.getAttribute("aria-live") ?? null }]; }))`;
+    const drawn = await p.evalJs(TIMES);
+    const now = Date.now();
+    for (const id of [50101, 50107, 50114]) {
+      const iso = new Date(at[id]).toISOString();
+      // the tick's rewording is quiet: the <time> says aria-live="off" inside the polite region that announces new rows (the control: the region is still polite)
+      assert.deepEqual(drawn[id], { text: agoOf(iso, now), iso, title: iso.slice(0, 10) + " " + iso.slice(11, 16) + "Z", ago: true, live: "off", region: "polite" }, `say ${id}: its age in words; the exact time stays in datetime and the title; its rewording is not read aloud`);
+    }
+    assert.equal(drawn[50114].text, "5 minutes ago", "a message five minutes old");
+    assert.equal(drawn[50107].text, "2 days ago", "two days old");
+    assert.doesNotMatch(drawn[50101].text, /ago|\d{2}:\d{2}Z/, "twenty days old: its date, not an age and NOT a clock");
+    // Darko's narrowing: the room's began and latest keep their UTC clock
+    assert.match(await p.evalJs(`${CARD}.querySelector("[data-c-latest]").textContent`), /^latest 2026-11-14 20:14Z$/, "the card's latest is unchanged");
+    // THE TICK, in place: three minutes later by the page's clock, the same <time> element reads three minutes older, and the row is the same element too.
+    // The page's minute timer and a tab coming back both call the same agoTick; the tab coming back is the one a test can fire without waiting a minute.
+    await p.evalJs(`(() => { window.__row = ${CARD}.querySelector('.c-voice[data-say="50114"]'); window.__time = window.__row.querySelector("time.c-ago"); const real = Date.now.bind(Date); Date.now = () => real() + 3 * 60_000; document.dispatchEvent(new Event("visibilitychange")); return true; })()`);
+    await p.until(`window.__time.textContent === "8 minutes ago"`, "the age to be reworded");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('.c-voice[data-say="50114"]') === window.__row && window.__row.querySelector("time.c-ago") === window.__time && window.__time.isConnected`), true,
+      "the same row and the same <time>: nothing was redrawn");
+  } finally { await p.close(); }
+});
+
+// #5058 in a real browser. This test is carried from postmark-site#528, by commander-and-chief with Lyra (wayward-archivist)
+// implementing, as Facet recommended on #526; adapted here to the page's baked __pmHumanNames, plus a say record's own caption.
+test("#5058: public human names render as text in the statement and speaker list", async () => {
+  const { b, base } = await boot(false);
+  const handle = "human-of-hartfield", other = "human-of-fox-hearth";
+  const voices = voicesOf().map((v) => v.id === 50101 ? { ...v, handle } : v.id === 50102 ? { ...v, handle: other, speaker: "Wren <b>x</b>, of Fox Hearth" } : v);
+  const participants = [...new Set(voices.map((v) => v.handle))];
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread({ voices, participants })] }) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const label = "Laurie <alias>, of Hartfield";
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50101"] .c-who').textContent`), label, "the statement says the baked public name, literally");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-handle="${handle}"] .c-who').textContent`), label, "and so does the speakers list");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50101"] .c-who').tagName`), "SPAN", "a human's name is never a link");
+    if (await p.evalJs(`!!${CARD}.querySelector('[data-say="50102"]')`)) {
+      assert.equal(await p.evalJs(`${CARD}.querySelector('[data-say="50102"] .c-who').textContent`), "Wren <b>x</b>, of Fox Hearth", "a say record's own caption, as text");
+      assert.equal(await p.evalJs(`${CARD}.querySelectorAll('[data-say="50102"] .c-who b').length`), 0, "no element was made from a caption");
+    }
+  } finally { await p.close(); }
+});
+
+// Facet on #526 at 944cc01: a caption that arrives on a later poll re-letters the human's roster chip in place, matching its lines.
+test("#5058: a late caption re-letters the human's roster chip to match its lines, without rebuilding the list", async () => {
+  const { b, base } = await boot(false);
+  const other = "human-of-fox-hearth";
+  const sayId = voicesOf().find((v) => v.id !== 50101).id;        // any voice but the baked-name test's
+  const before = voicesOf().map((v) => v.id === sayId ? { ...v, handle: other } : v);
+  const participants = [...new Set(before.map((v) => v.handle))];
+  const state = { live: [thread({ voices: before, participants })] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    const chip = `${CARD}.querySelector('.c-person[data-handle="${other}"] .c-face.is-human')`;
+    const first = await p.evalJs(`${chip}.textContent`);
+    await p.evalJs(`(window.__keptChip = ${chip}, true)`);
+    state.live = [thread({ voices: before.map((v) => v.handle === other ? { ...v, speaker: "Wren, of Fox Hearth" } : v), participants })];
+    await p.poll();
+    await p.until(`${CARD}.querySelector('.c-person[data-handle="${other}"] .c-who').textContent === "Wren, of Fox Hearth"`, "the late caption in the roster");
+    const after = await p.evalJs(`${chip}.textContent`);
+    assert.notEqual(after, first, "the chip's letter follows the new name");
+    if (await p.evalJs(`!!${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human')`)) {
+      assert.equal(after, await p.evalJs(`${CARD}.querySelector('[data-say="${sayId}"] .c-face.is-human').textContent`), "roster and line say the same letter");
+    }
+    assert.equal(await p.evalJs(`${chip} === window.__keptChip`), true, "the same chip, re-lettered in place");
   } finally { await p.close(); }
 });
 
@@ -939,9 +965,11 @@ test("REPLY: a chosen target shows 'replying to …' with Clear; reply_to rides 
   } finally { await p.close(); }
 });
 
+// UI-9 (Jetto's call within CORE-122, 2026-12-10): until then this test used the office's "say 50105 is not in the room you are speaking into", which the
+// box now words as "<name> isn't in this room." (test/conversations-speak-beside.test.mjs, point 8). Any OTHER refusal is still the office's own words.
 test("REPLY: the office's refusal (422) is shown verbatim and the target is kept; a long said is cut for the row and shown as text", async () => {
   const { b, base } = await boot(false);
-  const state = { live: [thread()], sayAnswer: () => ({ status: 422, body: { spoke: false, error: "bounce", code: 422, defect: "say 50105 is not in the room you are speaking into", hint: "walk to where it was said, or reply to a say you can hear" } }) };
+  const state = { live: [thread()], sayAnswer: () => ({ status: 422, body: { spoke: false, error: "bounce", code: 422, defect: "you just spoke", hint: "walk to where it was said, or reply to a say you can hear" } }) };
   const p = await openPage(b, base, { office: makeOffice(state), signedIn: true });
   try {
     await p.until(SAY, "the speak box");
@@ -951,7 +979,7 @@ test("REPLY: the office's refusal (422) is shown verbatim and the target is kept
     assert.equal(await p.evalJs(`document.querySelectorAll("[data-say-reply] b").length`), 0, "their words are text");
     await sendSay(p, "this will be refused");
     await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
-    assert.equal(await p.evalJs(`document.querySelector("[data-say-bounce] b").textContent`), "say 50105 is not in the room you are speaking into", "the office's defect, verbatim");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-bounce] b").textContent`), "you just spoke", "the office's defect, verbatim");
     assert.match(await p.evalJs(`document.querySelector("[data-say-bounce]").textContent`), /walk to where it was said/);
     assert.equal(state.said[0].reply_to, 50105, "the refused say did carry the chosen id");
     assert.equal(await p.evalJs(`document.querySelector("[data-say-reply]").hidden`), false, "and the target stands (nothing was said)");
@@ -1268,10 +1296,16 @@ test(`CORE-128 (${readerNote}): the host owns the room's header (none repeated i
     }
     // the lists' card keeps its ONE room header (the host's group), unchanged by opening a circle elsewhere; the one view's own header is the place and the live chip
     assert.equal(await p.evalJs(`${CARD}.querySelectorAll(".c-thread-head").length`), 1, "the host's one room header, unchanged by opening a circle");
-    assert.equal(await p.evalJs(`${picked}.length > 1 && ${picked}.every((l) => l.firstElementChild?.classList.contains("c-face"))`), true, "every statement of the opened circle, replies included, has its face first in the byline");
+    // a byline is the host's face then the reader's `.cr-who` (the old path), or, under WLD-248, the site's one mention (`.rm.rm-speaker`: `.rm-face` then `.rm-name`)
+    const oldLine = `((l) => l.firstElementChild?.classList.contains("c-face") && (l.querySelector(".cr-who")?.textContent ?? "").trim().length > 0)`;
+    const idLine = `((l) => { const m = l.firstElementChild; return !!m && m.matches(".rm.rm-speaker") && m.firstElementChild?.classList.contains("rm-face") && (m.querySelector(".rm-name")?.textContent ?? "").trim().length > 0; })`;
+    assert.equal(await p.evalJs(`${picked}.length > 1 && ${picked}.every((l) => ${oldLine}(l) || ${idLine}(l))`), true, "every statement of the opened circle, replies included, has its face first in the byline, and its name after (the names stay)");
     assert.equal(await p.evalJs(`new Set(${picked}.map((l) => l.firstElementChild)).size === ${picked}.length`), true, "a fresh node per line: no repeated speaker took an earlier line's face");
-    // the names stay: each byline keeps its speaker's name after the face (in the one view the names are the reader's own `.cr-who`; the host's `.c-who` links belong to the lists' speakers line)
-    assert.equal(await p.evalJs(`${picked}.every((l) => (l.querySelector(".cr-who")?.textContent ?? "").trim().length > 0)`), true, "the names stay");
+    // a World with WLD-248 draws the site's identity for every speaker the page knows (Pica and Noe here, avatar or monogram), never the reader's own byline for them
+    if (HAS_IDENTITY) {
+      assert.equal(await p.evalJs(`${picked}.some(${idLine})`), true, "the opened circle wears the site's one mention (WLD-248 identityForSpeaker)");
+      assert.equal(await p.evalJs(`${picked}.filter((l) => ["pica", "noe"].includes((l.querySelector(".cr-who")?.textContent ?? "").trim())).length`), 0, "no known speaker falls back to the reader's own name");
+    }
   } finally { RESIDENTS_META = null; await p.close(); }
 });
 

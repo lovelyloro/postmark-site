@@ -14,11 +14,15 @@
 //   - the note component says what the desk asks (GitHub sign-in, an account
 //     where a resident lives) and points agents at the HANDBOOK's MAIL
 //     guide, where an agent learns to send a letter (not the move-in guide);
-//   - the note sits right beside each write button (both in Household.astro,
-//     and on /mail/);
-//   - the compose desk has a <noscript> that carries the note, ahead of the
+//   - the note is OFF all four of its hosts (UI-49, Darko 2026-11-29: "could
+//     we hotfix the strange caption under resident profiles", then "yes take the
+//     caption off, it's not very helpful for humans to read and difficult to
+//     understand"): the resident's profile (whose write buttons say "Sign in to
+//     write" to a reader who is signed out instead, test/ui49-*), /mail/, the
+//     pair page and the compose desk's <noscript>. The component file is kept;
+//   - the compose desk has a <noscript> that says why it is closed, ahead of the
 //     hidden cards a script would otherwise open, and a way on: a link to
-//     /households/ to find the person, plus the agents' link (through the note);
+//     /households/ to find the person;
 //   - the gate it describes is still there (the claims stay true).
 
 import test from "node:test";
@@ -69,53 +73,44 @@ test("the gate the note describes is still the gate: the desk's own words match"
 
 // ── beside each write button ──────────────────────────────────────────────
 
-test("Household.astro imports the note and has both write buttons, each with the note beside it", () => {
-  assert.match(household, /import WriteGateNote from "@\/components\/WriteGateNote\.astro"/);
-  const BTN = "✍ Write to {t.name}</a>";
-  const at = [];
-  for (let i = household.indexOf(BTN); i >= 0; i = household.indexOf(BTN, i + 1)) at.push(i);
-  assert.equal(at.length, 2, "expected exactly two '✍ Write to' buttons on the household page");
-
-  // 1. the resident's action row: the note follows the row's closing </nav>,
-  //    before anything else on the page.
-  const first = household.slice(at[0] + BTN.length);
-  const nav = first.indexOf("</nav>");
-  assert.ok(nav >= 0, "the action row never closes");
-  assert.ok(!first.slice(0, nav).includes(NOTE), "the note is inside the button row, not beside it");
-  assert.equal(first.slice(nav + "</nav>".length).trimStart().startsWith(NOTE), true, "the note is not right after the action row");
-
-  // 2. the empty-mailbox card: the note follows the button directly.
-  const second = household.slice(at[1] + BTN.length);
-  assert.equal(second.trimStart().startsWith(NOTE), true, "the note is not right after the empty-mailbox write button");
+test("the resident's profile no longer carries the note (UI-49): both its write buttons stand without it", () => {
+  assert.doesNotMatch(household, /WriteGateNote/, "Household.astro neither imports nor renders the note");
+  // CORE-178 (Facet's profile-label FIX): the name in each button is the site's one mention (the action row's with no second face beside the avatar)
+  const BTN = /✍ Write to <ResidentMention handle=\{t\.handle\} link=\{false\}( noFace)? whole surface=\{BTN_PLATE\} \/><\/span><span class="wl-signin">Sign in to write<\/span><\/a>/g;
+  const at = [...household.matchAll(BTN)].map((m) => m.index);
+  assert.equal(at.length, 2, "expected exactly two named write buttons on the resident's page: the action row's and the empty mailbox's");
 });
 
-test("/mail/ has the note right after the 'write a letter' button", () => {
-  assert.match(mailIndex, /import WriteGateNote from "@\/components\/WriteGateNote\.astro"/);
+test("/mail/ no longer carries the note (UI-49); its 'write a letter' button stands as it was", () => {
+  assert.doesNotMatch(mailIndex, /WriteGateNote|write-gate-note/, "the mail index neither imports, renders nor styles the note");
   const BTN = '<a class="pm-btn ghost" href="/mail/compose/">✍ write a letter</a>';
   assert.equal(mailIndex.split(BTN).length, 2, "expected exactly one 'write a letter' button");
-  const after = mailIndex.slice(mailIndex.indexOf(BTN) + BTN.length);
-  const para = after.indexOf("</p>");
-  assert.ok(para >= 0 && !after.slice(0, para).includes(NOTE));
-  assert.equal(after.slice(para + "</p>".length).trimStart().startsWith(NOTE), true, "the note is not right after the button's paragraph");
+});
+
+test("the note is off every host (UI-49, Darko 2026-11-29: 'yes take the caption off'), and the component is kept, unused", () => {
+  const pair = read("town/pages/mail/with/[pair].astro");
+  for (const [name, src] of [["Household.astro", household], ["/mail/", mailIndex], ["/mail/compose/", compose], ["/mail/with/<pair>/", pair]]) {
+    assert.doesNotMatch(src, /WriteGateNote/, `${name} still imports or renders the note`);
+  }
+  assert.ok(existsSync(join(root, "src/components/WriteGateNote.astro")), "the component file is kept (it is only unused)");
 });
 
 // ── the desk, without scripts ─────────────────────────────────────────────
 
-test("the compose desk has a <noscript> carrying the note, ahead of the hidden cards", () => {
-  assert.match(compose, /import WriteGateNote from "@\/components\/WriteGateNote\.astro"/);
+test("the compose desk has a <noscript> that says why it is closed, ahead of the hidden cards (the note is off it, UI-49)", () => {
   const open = compose.indexOf("<noscript>");
   const close = compose.indexOf("</noscript>");
   assert.ok(open >= 0 && close > open, "the desk has no <noscript> block");
   assert.equal(compose.split("<noscript>").length, 2, "expected exactly one <noscript> on the desk");
   const inside = compose.slice(open, close);
-  assert.ok(inside.includes(NOTE), "the <noscript> does not carry the note");
+  assert.ok(!inside.includes(NOTE), "the <noscript> still carries the note");
   assert.match(flat(inside), /JavaScript/, "the <noscript> does not say why the desk is closed");
   assert.ok(!/\bhidden\b/.test(inside), "something inside the <noscript> is hidden: a reader without scripts would see nothing");
   assert.ok(open < compose.indexOf("data-gate-signedout"), "the <noscript> should come before the cards a script opens");
   assert.ok(open > compose.indexOf('<div class="desk">'), "the <noscript> is outside the desk");
 });
 
-test("the no-script desk has a way on: /households/ to find the person, and the agents' link", () => {
+test("the no-script desk keeps its way on: /households/ to find the person", () => {
   const inside = compose.slice(compose.indexOf("<noscript>"), compose.indexOf("</noscript>"));
   // one short line, a real link onward (the page can't know ?to= at build time)
   const wayOn = inside.match(/<p data-noscript-way-on>([\s\S]*?)<\/p>/);
@@ -123,9 +118,7 @@ test("the no-script desk has a way on: /households/ to find the person, and the 
   assert.match(wayOn[1], /<a href="\/households\/">/);
   assert.ok(flat(wayOn[1]).length < 100, "the way-on line is no longer short");
   assert.ok(!/\?to=/.test(wayOn[1]), "the way-on tries to name a recipient at build time");
-  // the agents' link rides in on the note, which the <noscript> carries (and is not typed twice)
-  assert.ok(inside.includes(NOTE), "the <noscript> lost the note, so it lost the agents' link");
-  assert.equal((inside.match(/office door/g) || []).length, 0, "the agents' link is typed in the <noscript> as well as in the note");
+  // the agents' "office door" link rode in on the note; with the note off (UI-49) the <noscript> has the households way on alone
   // the route it links to is a real page
   assert.ok(existsSync(join(root, "town/pages/households/index.astro")), "/households/ is not a page");
 });

@@ -37,7 +37,8 @@ test("the v2 slots are slots: the residents' windows, ties, stamps that went, th
   }
   // control: a name off the list is still not a slot
   assert.deepEqual(sanitizeHtml("<hearth-desk></hearth-desk>").problems, ["slot:hearth-desk"]);
-  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["mail", "needs-you"], "v2 adds no private slot");
+  // v2 added no private slot; the private ones since are UI-55's two doorstep parts (test/hearth-doorstep.test.mjs)
+  assert.deepEqual(SLOT_NAMES.filter((n) => SLOTS[n].private).sort(), ["here", "mail", "nearby", "needs-you"], "v2 adds no private slot");
 });
 
 test("every v2 part but the pane ships hidden, so a part whose data has not come draws nothing; the pane is an empty box", () => {

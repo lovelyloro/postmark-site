@@ -63,6 +63,51 @@ export function actForTier(tier) {
   return Object.prototype.hasOwnProperty.call(ACT_FOR_TIER, key) ? ACT_FOR_TIER[key] : null;
 }
 
+// ── the founding acts are OFFERED, not listed (UI-63; office CORE-114) ──────
+//
+// Office CORE-114 (#1079, 2026-11-17) moved `declare` and `begin` out of the
+// household door's ACTS into OFFERED_ACTS (office src/household-apex.mjs): the
+// bare read names them in `next`, never in `acts`. The gate used to require an
+// `acts` entry for the reader's act, so every signed-in newcomer was shown "no
+// form" from week 48 on. These two alone pass without an index entry; their
+// form comes from the act's OWN card (fieldsFor reads the card first), and with
+// no card and no entry there is still no form. Every other act still needs its
+// index entry. The office's index is not re-listed here: CORE-114 stands.
+
+/** The acts the door offers without listing them in `acts` (office OFFERED_ACTS, CORE-114). */
+export const OFFERED_ACTS = Object.freeze(["declare", "begin"]);
+
+/**
+ * Whether the door lets this reader's act through to its card, and the act's index entry if the bare read listed it.
+ * @param {string|null} act  actForTier's answer
+ * @param {Array<{action: string}>} offered  the bare read's index (collectActions)
+ * @returns {{ pass: boolean, entry: object|null }}
+ */
+export function gateFor(act, offered) {
+  if (!act) return { pass: false, entry: null };
+  const entry = (Array.isArray(offered) ? offered : []).find((a) => a && a.action === act) ?? null;
+  return { pass: Boolean(entry) || OFFERED_ACTS.includes(act), entry };
+}
+
+/**
+ * What a card read that gave no fields MEANS, for an act the gate let through with no index entry to fall back on (an offered act, gateFor). The
+ * bare read has just offered the act, so a read that failed is that failure, said as such, and never "there is no form for you" (UI-63 FIX):
+ *   · it threw (the office could not be reached)        → shut: the page's could-not-reach state, nothing was sent;
+ *   · 401 or 403 (the sign-in was not accepted)          → signedout: the page's existing sign-in state;
+ *   · any other answer that is not ok                    → shut, in the office's own words (its defect) where it gave them;
+ *   · an ok card that carries no fields                  → null: the office answered, and the no-form card is the truth.
+ * @param {{ ok?: boolean, status?: number }|null} entry  the card read's entry (callTool's answer), or null when it threw
+ * @param {object|null} payload  doorPayload(entry)
+ * @returns {null | { state: "shut" | "signedout", words: string }}
+ */
+export function cardTrouble(entry, payload) {
+  if (!entry || typeof entry !== "object") return { state: "shut", words: "The town office could not be reached for this form just now. Nothing was sent; a reload usually fixes it." };
+  if (entry.status === 401 || entry.status === 403) return { state: "signedout", words: "Your sign-in was not accepted when this page asked the office for its form. Signing in again usually fixes it." };
+  if (entry.ok) return null;
+  const said = payload && typeof payload === "object" ? payload.defect || payload.unavailable || payload.text : null;
+  return { state: "shut", words: typeof said === "string" && said.trim() ? said.trim() : "The office could not give this form just now. Nothing was sent; a reload usually fixes it." };
+}
+
 // ── the house a keeper already keeps (Keemin, 2026-09-27) ───────────────────
 //
 // "it seems to allow starforge 2? confused as to why I even get a field for
@@ -192,6 +237,28 @@ export function fieldsFor(cardPayload, indexEntry) {
     return { fields: indexEntry.fields, source: "index" };
   }
   return null;
+}
+
+/**
+ * A NEW HOUSE'S FORM WITH NO SIGN-IN (CORE-188; Darko, 2026-11-26: a new house starts without signing in). The household door answers no card
+ * without a key, but the office's public front door, `GET /join`, serves the declaration's schema as `join.schema`: the office's one
+ * DECLARE_SCHEMA, "one schema object and a test asserts both surfaces serve it" (office src/declare.mjs), the same object declare's card is made
+ * from. The card is that schema's properties with `required: true` on each name in its `required` list (office world-apex.mjs § actionFields,
+ * with the human hints kept, as a card read keeps them). So the fields come from the office's own words, never a copy kept in the site.
+ * @param {object|null} arrival  the answer to GET /join
+ * @returns {{fields: object, source: "arrival"} | null}
+ */
+export function fieldsOfArrival(arrival) {
+  const schema = arrival && typeof arrival === "object" && arrival.join && typeof arrival.join === "object" ? arrival.join.schema : null;
+  const props = schema && typeof schema === "object" ? schema.properties : null;
+  if (!props || typeof props !== "object" || Array.isArray(props) || !Object.keys(props).length) return null;
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  const fields = {};
+  for (const [name, spec] of Object.entries(props)) {
+    if (!spec || typeof spec !== "object") continue;
+    fields[name] = { ...spec, ...(required.has(name) ? { required: true } : {}) };
+  }
+  return { fields, source: "arrival" };
 }
 
 /** The door's own sentence about an act — never the page's. */
@@ -422,6 +489,38 @@ export async function submitAct({ callTool, act, form, fields = null }) {
 const PROSE_KEYS = new Set(["note", "tell_your_human", "registry", "reading_law"]);
 const isScalar = (v) => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
 
+// THE ACT RECEIPT'S WRAPPER (UI-7). The office answers every household act as `{ did, dispatched_to, card?, result: { … } }` (office src/household-apex.mjs, the
+// `done` + `result` return of the act dispatcher, sent unchanged by src/mcp.mjs): the act's own reply rides in `result`, one level down. The reply's messages and
+// links are the join's own words to a joiner, and sorted only at the top level they sat in the collapsed whole answer (CORE-150's finding on /join/move-in/).
+// So ONE level is read, and only for what a reader is meant to see:
+//   MESSAGES  a string under a known prose key (the flat list above, plus `runtime_not_recorded`, the office's notice when an offered runtime was not kept at a
+//             pull-request join or a boarding) or any `*_note` key, shown as the office wrote it;
+//   LINKS     a string that is an http(s) URL (`pr_url`).
+// Nothing else comes out: an object or array (`card`, `verified_github`, `household`, `logged`) never becomes a fact or prose, a number or flag is not promoted, and
+// `credential` / `credential_note` are NOT read here: the once-shown credential keeps its one dedicated path (the top level above), and a wrapped one is left in the
+// whole answer exactly as before. The page names no act and no value; the sentence is the office's.
+const RECEIPT_MESSAGE_KEYS = new Set([...PROSE_KEYS, "runtime_not_recorded"]);
+const NOT_READ_FROM_RECEIPT = new Set(["credential", "credential_note"]);
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The wrapped act receipt's own reply, or null when the payload is not that wrapper (a `did` word and an object `result`). */
+function receiptResult(payload) {
+  return typeof payload.did === "string" && payload.did && isPlainObject(payload.result) ? payload.result : null;
+}
+
+/**
+ * "Continuity since" as the office COMMITTED it (POS-1370; the seam agreed on POS-1400, office #1339): the admission's inner `result.since`, from the
+ * writer that built the cards, and `result.since_note`, the office's own sentence when a date sent was not the one kept. Read from the wrapped act
+ * receipt only, where the contract puts it. Null when the answer names no kept date (an office before it, an act whose answer doesn't carry it, or
+ * no answer at all): the page then claims none, and never shows the date it sent as kept.
+ */
+export function keptContinuity(payload) {
+  const reply = isPlainObject(payload) ? receiptResult(payload) : null;
+  if (!reply || typeof reply.since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(reply.since)) return null;
+  const note = typeof reply.since_note === "string" && reply.since_note.trim() ? reply.since_note.trim() : null;
+  return { since: reply.since, note };
+}
+
 /**
  * The door's reply, sorted into the pieces a page shows — by SHAPE, not by act.
  * Nothing here knows what `add-resident` returns; it knows that prose is prose,
@@ -462,6 +561,16 @@ export function replyShape(entry) {
     if (typeof v === "string" && (PROSE_KEYS.has(k) || k.endsWith("_note"))) { out.prose.push(v); continue; }
     if (isScalar(v)) { out.facts.push([k, String(v)]); continue; }
     // objects and arrays stay in `whole`, which the page offers unopened
+  }
+
+  // the wrapped act receipt (UI-7): its reply's messages and links, one level down, by the narrow rule above; the raw answer stays whole beside them
+  const reply = receiptResult(payload);
+  if (reply) {
+    for (const [k, v] of Object.entries(reply)) {
+      if (NOT_READ_FROM_RECEIPT.has(k) || typeof v !== "string" || !v.trim()) continue;
+      if (/^https?:\/\//.test(v)) { out.links.push({ label: k, href: v }); continue; }
+      if (RECEIPT_MESSAGE_KEYS.has(k) || k.endsWith("_note")) out.prose.push(v);
+    }
   }
   return out;
 }

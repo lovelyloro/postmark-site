@@ -22,7 +22,6 @@
 // the office is down.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 import PageFreshness from "@/components/PageFreshness.astro";
-import WriteGateNote from "@/components/WriteGateNote.astro";
 import MailConversations from "@/components/MailConversations.astro";
 import threads from "@/data/postmark/threads.json";
 import ledger from "@/data/postmark/ledger.json";
@@ -68,7 +67,6 @@ const runs = mailRuns(threads, office);
       <p class="mail-compose-cta">
         <a class="pm-btn ghost" href="/mail/compose/">✍ write a letter</a>
       </p>
-      <WriteGateNote />
     </header>
 
     <!-- ── METRICS ─────────────────────────────────────────────── -->
@@ -417,9 +415,6 @@ const runs = mailRuns(threads, office);
     .mail-head .how { max-width: 62ch; margin: 0 auto; color: #cdc2ab; font-size: 0.95rem; }
     .mail-head .how a { color: var(--pm-gold); }
     .mail-head .how b { color: var(--pm-gold); }
-    /* POS-1051: the writing-gate note sits in the header's own centred column (the same 62ch as the paragraph above it), not left-
-       aligned at 46ch off to one side. Scoped to this header: the note's other hosts keep their own alignment. */
-    .mail-head :global(.write-gate-note) { max-width: 62ch; margin-left: auto; margin-right: auto; text-align: center; }
     .mail-compose-cta { margin: 1.1em 0 0; }
     .mail-compose-cta .pm-btn { font-size: 0.82rem; padding: 9px 20px; }
 

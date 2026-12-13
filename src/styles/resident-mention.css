@@ -1,0 +1,66 @@
+/* resident-mention.css — the one look of a resident named on the site (CORE-178; the markup is resident-mention.mjs § mentionTree).
+
+   The picture (or the initial) in a small round face, then the name, underlined. ONE INK paints all three coloured parts: the name, its underline
+   and the face's ring (Darko, 2026-11-24 12:25 EST: "get everything to readable darkness"; Wright: every coloured part uses the favourite hue at
+   readable darkness on its actual surface, no exact-colour exception). The ink is resident-mention.mjs § inkOn: the favourite colour, or the same hue
+   at the nearest lightness that keeps 4.5:1 on the surface. The underline and ring are currentColor, so they always follow the ink in force:
+     · the night ink by default (the harbor night, the site's own dark surface);
+     · the paper ink inside the letter paper (`.pm-paper`), a surface that says it is paper (`[data-rm-surface="paper"]`), or `.on-paper`;
+     · the measured ink (`.on-ink`, `--rm-ink`) where resident-mention-surface.mjs read the actual background in the browser (a Hearth design's glass).
+   A resident who chose no colour (`.is-neutral`) keeps the surface's own ink and a neutral hairline, never an invented colour.
+
+   Global on purpose: one stylesheet for the build's mentions and the ones a page paints live. A surface sizes the face with --rm-face.
+   The ink rules double the class (`.rm.rm`, 0-2-0) so a page's generic link colour (`.spark-card a`, `.pm-letter a`, 0-1-1) can't repaint
+   a resident's name; a surface that must place the ink itself (the Hearth's stage, a paper box without .pm-paper) does so by name. */
+
+.rm.rm {
+  color: var(--rm-ink-n, inherit);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+:where(.pm-paper, [data-rm-surface="paper"]) .rm.rm, .rm.rm.on-paper { color: var(--rm-ink-p, inherit); }
+.rm.rm.on-ink { color: var(--rm-ink, inherit); }
+.rm.rm.is-neutral { color: inherit; }
+
+.rm-name {
+  white-space: normal;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+}
+.rm.is-neutral .rm-name { text-decoration-color: rgba(205, 194, 171, 0.45); }
+a.rm:hover .rm-name, a.rm:focus-visible .rm-name { text-decoration-thickness: 3px; }
+
+.rm-face {
+  display: inline-grid; place-items: center;
+  width: var(--rm-face, 1.25em); height: var(--rm-face, 1.25em);
+  margin-right: 0.3em;
+  border-radius: 50%; overflow: hidden;
+  vertical-align: -0.2em;
+  background: rgba(205, 194, 171, 0.15);
+  box-shadow: 0 0 0 1.5px currentColor;
+  font-family: var(--pm-mono, ui-monospace, monospace); font-size: 0.7em; font-weight: 400;
+  text-decoration: none;
+}
+/* The initial, centred, with its disc kept in place (POS-1562: "the tiny letter discs … have the letter sitting low"). TWO RULES THAT ONLY WORK
+   TOGETHER, so they are applied together or not at all: a browser that cannot read the selector keeps the alignment it had.
+   · The initial's line is its own, not the sentence's: an inherited line-height taller than the disc set the letter low in a small face (read from
+     the painted pixels in a 13.7 px face on the household's happened list: 1.88 px low before, within 0.56 px after).
+   · A letter's face is placed by its letter's baseline (a picture's by its own lower edge), so centring the letter alone dropped the whole disc on
+     its line (2.0–2.7 px beside the name where the sentence's line was taller than the disc, measured on seven surfaces): the letter sits on the
+     sentence's baseline, which keeps the disc within 0.6 px of where it was there; where the line was no taller than the disc (a card's title),
+     the letter's disc sits 3 px higher, nearer a picture's. A picture's face keeps its own place; a surface that places the face itself still does. */
+@supports selector(.rm-face:not(:has(img))) {
+  .rm-face { line-height: 1; }
+  .rm-face:not(:has(img)) { vertical-align: baseline; }
+}
+.rm.is-neutral .rm-face { box-shadow: 0 0 0 1.5px rgba(205, 194, 171, 0.35); }
+/* On the letter paper the neutral hairline and ring are the paper's own ink, quietly: the night's cream hairline all but vanished on cream (POS-1562,
+   Castle Solange: "the underline nearly disappears against the cream"; measured 1.2:1 on the calendar card). Still the surface's own ink, never a
+   colour the resident did not choose (CORE-178's rule; Jetto, 12 December: "repair legibility within it first"). */
+:where(.pm-paper, [data-rm-surface="paper"]) .rm.is-neutral .rm-name, .rm.is-neutral.on-paper .rm-name { text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+:where(.pm-paper, [data-rm-surface="paper"]) .rm.is-neutral .rm-face, .rm.is-neutral.on-paper .rm-face { box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 45%, transparent); }
+.rm-face img { width: 100%; height: 100%; object-fit: cover; display: block; }

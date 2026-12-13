@@ -10,7 +10,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorHouse, previewHrefs, readPreviews, seeItHref, HEARTH_BALLOT_TOPIC, FOUNDERS_HOUSE, POSTMARK_AUTHOR } from "../src/lib/hearth/ballot-links.mjs";
+import { authorHouse, entryHouse, previewHrefs, readPreviews, seeItHref, HEARTH_BALLOT_TOPIC, FOUNDERS_HOUSE, POSTMARK_AUTHOR } from "../src/lib/hearth/ballot-links.mjs";
 import { buildHouses, housePath } from "../src/lib/houses.mjs";
 import { panelHtml } from "../src/lib/ballot-panel.mjs";
 
@@ -48,6 +48,27 @@ test("a preview link is the ROUTE's address for the author's house, plus the des
   assert.notEqual(housePath(LONG), LONG, "the fixture's long key really has a hashed route");
   assert.equal(map.vellum, `/households/${housePath(LONG)}/?entry=vellum`);
   assert.ok(!map.vellum.includes(LONG), "never the key itself, which 404s");
+});
+
+test("a handle spelled like another household's slug: the design is seen on the house its folder names, never on the namesake house", () => {
+  // invented: `fern` is a resident of Lantern Row, and `fern` is also the slug of a different house, where `ash` lives
+  const residents = ["wren", "fern", "moss", "ash"].map((handle) => ({ handle }));
+  const registry = { households: {
+    [FOUNDERS_HOUSE]: { residents: ["wren"] },
+    "lantern-row": { residents: ["fern", "moss"] },
+    fern: { residents: ["ash"] },
+  } };
+  const built = buildHouses(residents, registry);
+  const look = { houses: [...built.bySlug.values()], houseOf: (h) => built.houseOf.get(h) };
+  assert.equal(authorHouse("fern", look)?.slug, "fern", "the author line alone reads as the namesake house: the fault");
+  assert.equal(entryHouse(entry("lantern-row", "fern"), look)?.slug, "lantern-row", "the folder names the house that made it");
+  assert.equal(entryHouse(entry("fern", "ash"), look)?.slug, "fern", "the namesake house's own design is still its own");
+  assert.equal(entryHouse(entry("not-a-house", "moss"), look)?.slug, "lantern-row", "a folder that names no declared house: the author line answers, as before");
+  assert.equal(entryHouse(entry("lantern-row", "postmark"), look)?.slug, FOUNDERS_HOUSE, "Postmark's own designs stay on the founders' house, whatever the folder");
+  assert.equal(entryHouse(entry("lantern-row", ""), look), null, "no author line: no link, as before");
+  const map = previewHrefs([entry("lantern-row", "fern"), entry("fern", "ash")], look);
+  assert.equal(map["lantern-row"], "/households/lantern-row/?entry=lantern-row");
+  assert.equal(map.fern, "/households/fern/?entry=fern");
 });
 
 test("read back in the browser, only the build's own shape survives: a house page on this site and one design", () => {

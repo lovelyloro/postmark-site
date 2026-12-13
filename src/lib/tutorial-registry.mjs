@@ -122,7 +122,7 @@ export const REGISTRY = validateRegistry([
     // errand, so pointing at it from anywhere was fair. It has its own page now
     // (2026-09-11), and a corner note telling a reader to open the page they are
     // standing on is noise the page itself already answers.
-    when: (ctx) => notALens(ctx) && !onMoveIn(ctx) && !onHousehold(ctx),
+    when: (ctx) => ctx?.initialMoveInPending === true && notALens(ctx) && !onMoveIn(ctx) && !onHousehold(ctx),
     priority: 10,
     content: {
       title: "Now give them an address",

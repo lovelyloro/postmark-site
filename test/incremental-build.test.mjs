@@ -247,7 +247,7 @@ test("a read hidden in a converted page's component is caught: the byte-compare 
 // season, read through its own mists-season.mjs and the pinned world, stays put inside a season and moves at
 // each boundary, so a boundary still builds in full.
 const SITE = join(HERE, "..");
-const { seasonState } = await import(pathToFileURL(join(SITE, "tools", "incremental-build.mjs")).href);
+const { seasonState, globalKey } = await import(pathToFileURL(join(SITE, "tools", "incremental-build.mjs")).href);
 
 test("a new crossing alone does not move the global key (BUILD_CROSSING is keyed by its season, not its number)", () => {
   setData(base());
@@ -275,9 +275,44 @@ test("the season moves at a boundary and holds inside one: the Mists' arrival, t
   for (let c = last; c < last + 60; c++) assert.equal(await at(c + 1), await at(c), `crossing ${c}->${c + 1} moved the key outside the Mists`);
 });
 
+// THE WIRING (POS-1434, from the Truey review of Site #573, F1: "the season key's wiring is not pinned. No test runs `globalKey` over a root
+// that has Mists. Deleting `season: await seasonState(root)` from `tools/incremental-build.mjs:141-145` keeps all 24 tests green."). The test
+// above proves seasonState; this one runs the real globalKey over the real site, whose pinned world has the Mists, at the crossings that test
+// names, so the season must reach the key the build compares: the key moves when the season does, and holds inside one season.
+test("the global key carries the season: it moves when seasonState moves (the Mists' arrival) and holds inside one season", async () => {
+  const sk = JSON.parse(readFileSync(join(SITE, "node_modules", "postmark-world", "WORLD", "skeleton.json"), "utf8"));
+  const first = sk.mists?.schedule?.[0]?.crossing, last = sk.mists?.schedule?.at(-1)?.crossing;
+  assert.ok(Number.isFinite(first) && Number.isFinite(last), "the pinned world's skeleton names the Mists' first and last crossings");
+  // the key as the build computes it: globalKey reads the crossing from the process's own environment, as the box's build does
+  const keyAt = async (c) => {
+    const was = process.env.BUILD_CROSSING;
+    process.env.BUILD_CROSSING = String(c);
+    try { return await globalKey({ root: SITE, code: ["tools/incremental-build.mjs"] }); }
+    finally { if (was === undefined) delete process.env.BUILD_CROSSING; else process.env.BUILD_CROSSING = was; }
+  };
+  const before = await keyAt(first - 1), arrived = await keyAt(first);
+  // the precondition: the season itself moves between these two crossings (seasonState, the test above)
+  const seasonBefore = await seasonState(SITE, { BUILD_CROSSING: String(first - 1) }), seasonArrived = await seasonState(SITE, { BUILD_CROSSING: String(first) });
+  assert.notEqual(seasonArrived, seasonBefore);
+  // F1: the key moves with the season, and carries that season
+  assert.notEqual(arrived.key, before.key, "the Mists arriving moves the global key, so the next pass builds in full and no page crosses the boundary unchanged");
+  assert.equal(arrived.parts.season, seasonArrived, "the key's season is seasonState at the build's crossing");
+  assert.equal(before.parts.season, seasonBefore);
+  // and the season is the only part that moved: the crossing's number itself is not in the key
+  assert.deepEqual({ ...arrived.parts, season: null }, { ...before.parts, season: null });
+  assert.ok(!arrived.parts.env.some((e) => e.startsWith("BUILD_CROSSING=")), "BUILD_CROSSING is keyed by its season, never raw");
+  // inside one season (after the Mists, a steady state) the key holds, so passes stay incremental
+  const a = await keyAt(last + 5), b = await keyAt(last + 6);
+  assert.equal(a.parts.season, b.parts.season);
+  assert.equal(a.key, b.key, "two crossings inside one season share a key");
+});
+
 test("no page reads BUILD_CROSSING except through mists-season.mjs (a direct read would escape the season key)", () => {
   const hits = [];
   const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (/\.(astro|mjs|js|ts)$/.test(n)) for (const [i, l] of readFileSync(p, "utf8").split("\n").entries()) if (/BUILD_CROSSING/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l)) hits.push(`${relative(SITE, p)}:${i + 1}`); } };
-  walk(join(SITE, "src"));
+  // the pages live in town/ as well as src/ (POS-1434, the same review's F2: widen the scan from src/ to town/)
+  for (const d of ["src", "town"]) walk(join(SITE, d));
+  // presence control: the scan does see the one sanctioned reader, so an empty answer below is a finding, not a blind walk
+  assert.ok(hits.some((h) => h.startsWith(join("src", "lib", "mists-season.mjs"))), `the scan finds mists-season.mjs's own read (hits: ${hits.join(", ")})`);
   assert.deepEqual(hits.filter((h) => !h.startsWith(join("src", "lib", "mists-season.mjs"))), []);
 });

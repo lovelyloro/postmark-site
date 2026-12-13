@@ -26,6 +26,9 @@ export const KEYS = {
   verifier: "pm.oauth.verifier", // sessionStorage, one sign-in attempt
   state: "pm.oauth.state",       // sessionStorage, CSRF check
   returnTo: "pm.oauth.return_to",
+  // sessionStorage, one sign-in attempt (POS-1467): the office base, client id and callback THIS tab's flow began with, beside its
+  // PKCE state, so the exchange never reads a shared cache or a later base (auth-flow.mjs)
+  flow: "pm.oauth.flow",
 };
 
 export const AS = {

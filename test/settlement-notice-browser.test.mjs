@@ -21,13 +21,12 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as season from "../src/lib/mists-season.mjs";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 
 const SKELETON = season.pinnedSkeleton();
 
@@ -41,22 +40,6 @@ const MAYBE_WORDS = "The latest World settlement may be running late. It will sh
 
 const builtPages =existsSync(join(DIST, "index.html")) && existsSync(join(DIST, "world", "index.html"));
 const SKIP = BASE_URL || builtPages ? false : "no built pages (dist-town/) and no SETTLEMENT_NOTICE_BASE_URL: nothing to render";
-
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
 // OPTIONAL: SETTLEMENT_NOTICE_WORLD_DIR names a read-only checkout's tree that holds `spectator/` (and `tools/`), e.g. an export of
@@ -82,45 +65,6 @@ function serveDist() {
 }
 
 // ── a minimal, bounded CDP client ─────────────────────────────────────────────────────────────────────────────────────
-
-async function launch(chrome) {
-  const profile = mkdtempSync(join(tmpdir(), "pos1004-profile-"));
-  // DETACHED, so the whole browser (its renderer, GPU and zygote helpers too) is one process group that `close` kills as one: a
-  // helper that outlived the main process would keep its inherited stderr pipe open and hold this test process's event loop (and
-  // so the whole `node --test` run) open for ever. The first CI run of this file hung exactly there.
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  const wsUrl = await new Promise((ok, no) => {
-    let buf = "";
-    const t = setTimeout(() => no(new Error("no DevTools url within 20 s")), 20_000);
-    child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-    child.on("exit", (c) => no(new Error(`the browser exited early (${c})`)));
-  });
-  const ws = new WebSocket(wsUrl);
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m));
-  };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    pending.set(i, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-    setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-  });
-  return {
-    send, listeners,
-    close: () => {
-      try { ws.close(); } catch { /* gone */ }
-      try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }   // the whole group
-      try { child.stderr.destroy(); } catch { /* gone */ }
-      rmSync(profile, { recursive: true, force: true });
-    },
-  };
-}
 
 async function openPage(b, base, path, { width, height = 900, board, walkers = null, touch = false }) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
@@ -200,7 +144,7 @@ async function boot() {
   chrome = findChrome();
   assert.ok(chrome, "built pages (or a base url) exist but no Chrome/Chromium was found: set CHROME_BIN. (This fails rather than skips: a skipped render is not a passed one.)");
   if (BASE_URL) base = BASE_URL.replace(/\/+$/, "");
-  else { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }
+  else if (!server) { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }   // POS-1526: one server, never orphaned by a failed launch
   browser = await launch(chrome);
 }
 // Teardown that cannot hang the run: kill the browser group, drop every connection, and give the server's close a bound.

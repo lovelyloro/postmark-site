@@ -34,7 +34,9 @@ import { loadWorldState } from "@/lib/board.mjs";
 import { houseDirectory, marksByAuthor, fold } from "@/lib/households-directory.mjs";
 import { activeWords, houseLastActive } from "@/lib/last-active.mjs";
 import { publicHouses, cardLine, DISCLAIMER } from "@/lib/write-someone-new.mjs";
+import { SIGN_IN_TO_WRITE } from "@/lib/write-label.mjs"; // UI-49: signed out, the dealt "Write to <name>" says this
 import { shownName } from "@/lib/resident-name.mjs";
+import { mentionFaceOf } from "@/lib/resident-mentions.mjs";
 import { excerpt } from "@/lib/pm.mjs";
 
 let world = null;
@@ -47,6 +49,7 @@ const wsn = JSON.stringify(publicHouses(houses, {
   houseLast: houseLastActive,                  // the canonical household reading: an act, null (said none) or undefined (unknown, partial reads included)
   noteOf: (r) => cardLine(r, excerpt),
   nameOf: (r) => shownName(r.address?.agent ?? r.handle),
+  faceOf: (r) => mentionFaceOf(r.handle),       // CORE-178: the public face the dealt card names them with (colour, picture, initial)
 })).replace(/</g, "\\u003c");
 const residentCount = houses.reduce((n, h) => n + h.members.length, 0);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -87,7 +90,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
           <div class="wsn-card" data-wsn-card hidden>
             <p class="wsn-who"><a data-wsn-name href="/households/"></a> <span class="wsn-house" data-wsn-house hidden>of <a data-wsn-house-link href="/households/"></a></span></p>
             <p class="wsn-line" data-wsn-line></p>
-            <p class="wsn-write"><a class="wsn-write-link" data-wsn-write href="/mail/compose/">✍ Write to <span data-wsn-write-name></span></a> <a class="wsn-page" data-wsn-page href="/households/">their page</a></p>
+            <p class="wsn-write"><a class="wsn-write-link" data-wsn-write href="/mail/compose/"><span class="wl-named">✍ Write to <span data-wsn-write-name></span></span><span class="wl-signin">{SIGN_IN_TO_WRITE}</span></a> <a class="wsn-page" data-wsn-page href="/households/">their page</a></p>
             <p class="wsn-topic"><span class="wsn-topic-k">A topic, if you want one (never required):</span> <span data-wsn-topic></span></p>
           </div>
           <p class="wsn-disclaimer" data-wsn-disclaimer hidden>{DISCLAIMER}</p>
@@ -131,6 +134,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   <script>
     import { searchHouse } from "@/lib/households-directory.mjs";
     import { deal, stillValid, emptyWords } from "@/lib/write-someone-new.mjs";
+    import { mentionModel, mentionNode } from "@/lib/resident-mention.mjs";
 
     const form = document.querySelector<HTMLFormElement>("[data-dir-search]");
     const input = document.querySelector<HTMLInputElement>("[data-dir-q]");
@@ -206,7 +210,12 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
         empty.hidden = ok || !r;
         if (!ok) { empty.textContent = r ? emptyWords(r.status) : ""; return; }
         const name = q("[data-wsn-name]") as HTMLAnchorElement;
-        name.textContent = shown.name; name.href = shown.profileHref;
+        name.href = shown.profileHref;
+        // CORE-178: the dealt resident named as the site names a resident (a span inside the link: the card has no portrait, so the mention's face is
+        // the picture), from the public face the build handed in; without one, the plain name
+        const m = shown.face ? mentionModel({ handle: shown.handle, face: shown.face, href: shown.profileHref }) : null;
+        if (m && m.kind === "resident") name.replaceChildren(mentionNode(document, m, { link: false }));
+        else name.textContent = shown.name;
         // a declared house is named and linked; a house of one has no page and no name but its resident's, so there is no "of ..." to say
         const hl = q("[data-wsn-house-link]") as HTMLAnchorElement;
         q("[data-wsn-house]").hidden = !shown.house.href;
@@ -291,6 +300,10 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     .wsn-house { font-size: 0.85rem; color: #cdc2ab; }
     .wsn-line { color: #cdc2ab; font-size: 0.88rem; font-style: italic; }
     .wsn-write-link { color: #f4e9d7; font-weight: 600; margin-right: 0.8em; }
+    /* UI-49: the dealt link's two labels (src/lib/write-label.mjs), chosen by the layout's html[data-lens] (set exactly while the sign-in is
+       fresh): "✍ Write to <name>" signed in, "Sign in to write" signed out; the other is display:none */
+    :global(html:not([data-lens])) .wsn-write-link .wl-named,
+    :global(html[data-lens]) .wsn-write-link .wl-signin { display: none; }
     .wsn-page { font-size: 0.85rem; color: var(--pm-gold); }
     .wsn-topic { font-size: 0.85rem; color: #cdc2ab; }
     .wsn-topic-k { font-family: var(--pm-mono); font-size: 0.62rem; letter-spacing: 0.08em; color: rgba(232, 196, 139, 0.7); }

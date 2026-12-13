@@ -140,9 +140,34 @@ export function lastActOf(handle, items) {
 export function standsAtOf(handle, walkers) {
   const w = asArray(walkers?.walkers).find((x) => x?.handle === handle);
   if (!w) return null;
-  if (w.moving && w.toward) return { place: leaf(w.toward), moving: true };
+  // `toward` is the destination point while walking; the destination's name is the walk's `to`, carried as mark_id
+  if (w.moving && w.toward) { const dest = typeof w.toward === "string" ? w.toward : w.mark_id; return { place: dest ? leaf(dest) : null, moving: true }; }
   if (w.mark_id) return { place: leaf(w.mark_id), moving: false };
   return null;
+}
+
+/**
+ * The label of that row (POS-1441): "stands at" a place, and "on the way" while they walk, the Hearth's own words for a walker
+ * (hearth/paint.mjs § the places tile). Until POS-1441 the label stayed "stands at" over "walking toward …" (the Mirror Shard House, week 50, E3).
+ */
+export const STANDS_LABELS = Object.freeze({ still: "stands at", moving: "on the way" });
+export const standsLabelOf = (stands) => (stands?.moving ? STANDS_LABELS.moving : STANDS_LABELS.still);
+
+/** Within the minute the card prints, the act the page can name is the one it shows (whenOf prints minutes). */
+export const SAME_MINUTE_MS = 60_000;
+
+/**
+ * When they last acted, for the card's LAST ACTIVE (POS-1441): the newer of the act the page can name (`act`, lastActOf: a line said or a letter
+ * sent) and the office's own `last_active` on their part of the house read (the resident's newest act of their own, POS-481: "a say, a walk, a
+ * mark …"), so a walk counts. Until POS-1441 the card counted only said and letter acts, and a walk left it reading the time before the walk (the
+ * Mirror Shard House and the Maddox House, week 50, E3).
+ * `{ at, act }`: `act` is the nameable act when it is the newest (within the minute), else null (the office says when, not what). null when neither
+ * answered: an office that did not answer, or said null, is never read as an act.
+ */
+export function lastActiveOn(act, doorstep) {
+  const office = parseAt(doorstep?.last_active);
+  if (office != null && (!act || office > act.at + SAME_MINUTE_MS)) return { at: office, act: null };
+  return act ? { at: act.at, act } : null;
 }
 
 /** The pane: the live doorstep's answer when it gave one, else the build's. */
@@ -212,11 +237,53 @@ export function clocksOf(handles, doorsteps) {
 
 // ── needs you (the house's own sign-in only) ────────────────────────────────
 
+/** Pending stances belong to their reported scope, not to the doorstep that carried them.
+ * Household-scoped rows are repeated for every resident; only resident-scoped totals add.
+ * A truncated mark list is not a complete answer: use the reported scalar as a lower
+ * bound rather than treating the visible subset as the entire household.
+ */
+export function stancesOf(handles, doorsteps) {
+  const by = [];
+  const shared = [];
+  let complete = true;
+  for (const handle of handles) {
+    const doorstep = doorsteps?.[handle];
+    if (!doorstep) { complete = false; continue; }
+    const stances = doorstep.stances;
+    const count = num(stances?.stances_awaiting);
+    if (count == null || stances.unavailable) { complete = false; continue; }
+    if (stances.stances_awaiting_ground === "household") {
+      const awaiting = asArray(stances.awaiting);
+      const ids = awaiting
+        .map((row) => typeof row?.mark === "string" ? row.mark : null)
+        .filter(Boolean);
+      // The compact household aggregate can omit its list and flag at zero.
+      const full = count === 0
+        ? stances.stances_awaiting === 0 && stances.complete !== false && awaiting.length === 0
+        : stances.complete === true && ids.length === count;
+      shared.push({ handle, count, ids, full });
+    } else if (count > 0) {
+      // Legacy and explicitly resident-scoped decisions are independent.
+      by.push({ handle, n: count });
+    }
+  }
+
+  let uncertain = !complete;
+  if (shared.length) {
+    const ids = new Set(shared.flatMap((entry) => entry.ids));
+    const allFull = shared.every((entry) => entry.full);
+    // Full pages provide canonical mark identities; short pages provide at
+    // least the office's household-wide count, never count × residents.
+    const n = allFull ? ids.size : Math.max(ids.size, ...shared.map((entry) => entry.count));
+    if (!allFull) uncertain = true;
+    if (n > 0) by.push({ handle: shared[0].handle, n, household: true });
+  }
+  by.sort((a, b) => b.n - a.n);
+  return { total: by.reduce((sum, row) => sum + row.n, 0), by, complete, uncertain };
+}
+
 export function needsOf(handles, doorsteps) {
-  const stances = handles
-    .map((h) => ({ handle: h, n: num(doorsteps?.[h]?.stances?.stances_awaiting) ?? 0 }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n);
+  const stances = stancesOf(handles, doorsteps);
   const bounces = handles.flatMap((h) => asArray(doorsteps?.[h]?.awaiting?.unplaced_bounces).map((b) => ({
     handle: h, date: str(b.date), path: str(b.path), reason: str(b.reason), ageDays: num(b.age_days),
   })));
@@ -225,7 +292,7 @@ export function needsOf(handles, doorsteps) {
   })));
   const atRisk = handles.reduce((n, h) => n + (num(doorsteps?.[h]?.stakes?.at_risk) ?? 0), 0);
   return {
-    stances: { total: stances.reduce((n, x) => n + x.n, 0), by: stances },
+    stances,
     bounces,
     pending,
     atRisk,

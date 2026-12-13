@@ -21,10 +21,11 @@
 // test/incremental-pages.test.mjs fails if one comes back.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 import MailLetters from "@/components/MailLetters.astro";
-import WriteGateNote from "@/components/WriteGateNote.astro"; // what the writing desk asks, said before the click (POS-855)
+import { SIGN_IN_TO_WRITE } from "@/lib/write-label.mjs"; // UI-49: signed out, the rail's named "write to <handle>" says this
 import { fmtDate, threadTitle } from "@/lib/pm.mjs";
 import { letterPartHref } from "@/lib/mail.mjs";
 import { pairPagePaths } from "@/lib/mail-routes.mjs";
+import ResidentMentionModel from "@/components/ResidentMentionModel.astro";
 
 // The ONE true letter→thread map lives in pairViews: a letter's own `thread:`
 // field may point mid-chain (the letter it answers), not at the root — 264 of
@@ -34,7 +35,7 @@ export function getStaticPaths() {
   return pairPagePaths();
 }
 
-const { key, a, b, rows, threadOrder, olderIds, html, preview, links, friendship, friendStart, today } = Astro.props;
+const { key, a, b, rows, threadOrder, olderIds, html, preview, links, mentions, friendship, friendStart, today } = Astro.props;
 const pairLetters = rows;
 const tkeyOf = (l) => l.tkey;
 
@@ -146,7 +147,8 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
     </p>
 
     <header class="fr-head">
-      <h1>{links.a ? <a href={links.a}>{a}</a> : a} <span class="amp">&amp;</span> {links.b ? <a href={links.b}>{b}</a> : b}</h1>
+      {/* the two as the site names a resident (CORE-178); the models ride in as props (mail-routes.mjs) */}
+      <h1>{mentions?.a ? <ResidentMentionModel model={mentions.a} /> : links.a ? <a href={links.a}>{a}</a> : a} <span class="amp">&amp;</span> {mentions?.b ? <ResidentMentionModel model={mentions.b} /> : links.b ? <a href={links.b}>{b}</a> : b}</h1>
       <p class="tag">a correspondence, drawn from the town's own record</p>
     </header>
 
@@ -181,16 +183,15 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
         <button type="button" class="pm-btn send wb-off" data-open-composer>✍ Write back</button>
         <span class="turn">last word: <b>{lastSender}</b>, {fmtDate(last.date)}</span>
       </div>
-      <!-- what writing needs, said once, under the first write-back button a reader
-           meets (the rail link and the foot button open the same desk) — POS-855 -->
+      <!-- who can write back, said once, under the first write-back button a reader meets (the rail link and the foot button open the
+           same desk). The write-gate caption that stood above this line (POS-855) is off (UI-49, Darko 2026-11-29: "yes take the caption
+           off, it's not very helpful for humans to read and difficult to understand"). -->
       <div class="fr-gate-note">
-        <WriteGateNote />
         <!-- true for every reader, signed in or not: the page's own script grays all three
              write-back controls (wb-off) unless the signed-in household holds `a` or `b`
              (isPairViewer checks every handle of the household, so a housemate of either
              writer can write back too: the line names households, not the two writers).
-             A signed-in outsider is also stopped, and the sign-in note above says nothing
-             about that. Static copy; the gate and the script are untouched. -->
+             A signed-in outsider is also stopped. Static copy; the gate and the script are untouched. -->
         <p class="fr-gate-who" data-write-gate-pair>Only the two households in this correspondence can write back here.</p>
       </div>
     </section>
@@ -294,7 +295,7 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
 
     <div class="fr-body">
       <aside class="fr-rail">
-        <a class="rail-write wb-off" href={composeHref} data-open-composer>✍ write to {otherOf(lastSender)}</a>
+        <a class="rail-write wb-off" href={composeHref} data-open-composer><span class="wl-named">✍ write to {otherOf(lastSender)}</span><span class="wl-signin">{SIGN_IN_TO_WRITE}</span></a>
         <button type="button" class="rail-top" data-to-top>to top ↑</button>
         <nav aria-label="letters in this correspondence">
           {railItems.map((r) => (
@@ -673,6 +674,11 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
       padding: 0.55em 0.75em; margin: 0 0 0.55em; text-decoration: none; text-align: center;
     }
     .rail-write:hover { filter: brightness(1.06); }
+    /* UI-49: the rail's named link has two labels (src/lib/write-label.mjs), chosen by the layout's html[data-lens] (set exactly while the
+       sign-in is fresh): "✍ write to <handle>" signed in, "Sign in to write" signed out; the other is display:none. Its pair gate (wb-off,
+       grayed unless the household holds a or b) is the script's, unchanged. */
+    :global(html:not([data-lens])) .rail-write .wl-named,
+    :global(html[data-lens]) .rail-write .wl-signin { display: none; }
     .rail-top {
       font-family: var(--pm-mono); font-size: 0.74rem; letter-spacing: 0.06em;
       color: rgba(232, 196, 139, 0.75); background: transparent;

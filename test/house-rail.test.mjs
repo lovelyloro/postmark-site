@@ -257,7 +257,7 @@ test("built: the household page's far corner holds the Hearth dropdown and the s
     const settings = /<details class="hearth-settings" data-hearth-own data-hearth-settings hidden>([\s\S]*?)<\/details>/.exec(corner);
     assert.ok(settings, `${p}: the settings, shipped hidden, the house's own human's`);
     assert.match(settings[1], /<summary class="hearth-gear" title="settings">/, `${p}: a small button whose words are its title`);
-    assert.match(settings[1], /<div class="hearth-settings-panel">\s*<span class="hearth-likeness" data-hd-likeness="(given|not given)"[^>]*>\s*likeness: \1 · <a href="https:\/\/postmark\.town\/api\/oauth\/likeness\?household=[^"]+">(Answer|Change) the likeness question<\/a>/, `${p}: the panel holds the likeness answer`);
+    assert.match(settings[1], /<div class="hearth-settings-panel">\s*<span class="hearth-likeness" data-hd-likeness="(given|not given)"[^>]*>\s*likeness: \1 · <a data-office-likeness="[^"]+" href="https:\/\/postmark\.town\/api\/oauth\/likeness\?household=[^"]+">(Answer|Change) the likeness question<\/a>/, `${p}: the panel holds the likeness answer, marked for the page to aim at this host's office (POS-1437)`);
     assert.ok(corner.indexOf("data-hearth-picker") < corner.indexOf("data-hearth-settings"), `${p}: the dropdown, then the settings at the very corner`);
     const strip = html.slice(html.indexOf("data-hearth-bar"), html.indexOf(ENTRY_OPEN));
     assert.equal((strip.match(/hearth-likeness/g) ?? []).length, 1, `${p}: the likeness answer is in the panel only`);

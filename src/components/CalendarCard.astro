@@ -13,31 +13,34 @@
 // THE WORDS (POS-855). The phase badge is the office's phase in plain words
 // ("announced" reads "coming up", since the host's announcements are a
 // different list). The "starts in 4 d 17 h" line is the office's count from its
-// `as_of`, frozen into the page at build, so it is followed by that instant
-// ("as of ...") rather than left to read as live. The place prints its readable
+// `as_of`, frozen into the page at build, so that instant comes FIRST ("as of
+// the recorded update, <instant>: starts in ...", POS-1564; calendar.mjs §
+// RECORDED_UPDATE), and a glance never meets a bare count that reads as live
+// (until POS-1564 the instant followed the count). The place prints its readable
 // name and its coordinates as text; a place with neither prints no row. A
 // cancelled event's badge says "cancelled" and nothing else: it is not "coming
 // up" or "under way", and it does not "start in" anything. On the
 // event's own page the card carries the page's one sentence about time zones.
 import {
-  PHASE_WORDS, ZONE_FLOOR, eventHref, placeOf, residentHref, whenLine, utcText, zoneLine,
+  PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
 } from "@/lib/calendar.mjs";
+import ResidentMention from "@/components/ResidentMention.astro";
 
 interface Props {
   event: any;
-  /** handles that have a page under /residents/ */
+  /** handles that have a page under /residents/ (kept for the callers; since CORE-178 the host and the RSVP names are the site's one
+   *  resident mention, which links through the build's own resident pages and renames, resident-mentions.mjs) */
   roll: Set<string>;
   /** the event page's card: the title is not a link, and the RSVP list shows */
   full?: boolean;
   /** the approved PAST layout (CORE-121): an ended event does not draw the future-tense "Who is coming" list; the recorded RSVP count stays in the card's
-   *  own metadata row as history, and who was THERE is the page's public-acts section, never RSVP attendance */
+   *  own metadata row as history, and who was THERE is the page's public-acts roster (its `attendance` slot), never RSVP attendance */
   past?: boolean;
   /** calendar.json's as_of: the instant the "starts in" count was read at */
   asOf?: string | null;
 }
 const { event: e, roll, full = false, past = false, asOf = null } = Astro.props;
 const place = placeOf(e.place);
-const hostHref = residentHref(e.host, roll);
 const href = eventHref(e.id);
 const phase = PHASE_WORDS[e.phase] ?? e.phase;
 const when = whenLine(e);
@@ -57,10 +60,9 @@ const times = [
       : <>
           <span class="cal-phase-word">{phase}</span>
           {when && (
-            <span class="cal-when"> · {when}{" "}
-              <span class="cal-when-asof" data-when-asof>(as of {asOf
-                ? <time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>
-                : "the last build"})</span>
+            <span class="cal-when"> · <span class="cal-when-asof" data-when-asof>{asOf
+                ? <>{RECORDED_UPDATE}{" "}<time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>:</>
+                : RECORDED_AT_BUILD}</span>{" "}<span class="cal-when-count" data-when-count>{when}</span>
             </span>
           )}
         </>}
@@ -72,7 +74,7 @@ const times = [
 
   <dl class="cal-facts">
     <dt>hosted by</dt>
-    <dd>{hostHref ? <a href={hostHref}>{e.host}</a> : e.host}</dd>
+    <dd><ResidentMention handle={e.host} /></dd>
     {place.label && <dt>at</dt>}
     {place.label && (
       <dd data-place>
@@ -103,15 +105,14 @@ const times = [
       {rsvpNames.length
         ? (
           <ul>
-            {rsvpNames.map((h) => {
-              const rh = residentHref(h, roll);
-              return <li>{rh ? <a href={rh}>{h}</a> : h}</li>;
-            })}
+            {rsvpNames.map((h) => <li><ResidentMention handle={h} /></li>)}
           </ul>
         )
         : <p class="soft">No one has RSVPed yet.</p>}
     </section>
   )}
+  {/* the event page's compact who-was-there, under the RSVPs (CORE-177): the page fills it from the office's participants */}
+  <slot name="attendance" />
 </article>
 
 <script>

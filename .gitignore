@@ -18,6 +18,9 @@ pnpm-debug.log*
 .env
 .env.production
 
+# a local agent folder (letta-code writes it where it runs); never tracked (POS-1329)
+.letta/
+
 # macOS-specific files
 .DS_Store
 
