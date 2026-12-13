@@ -120,6 +120,8 @@ export const SOURCES = Object.freeze([
   "src/components/resident/AddressCardFace.astro", "src/styles/resident-page.css", "src/lib/resident-fields.mjs",
   // CORE-188 (2026-11-26): a draft's pieces are typed into where they stand, one DraftSlot each (the resident page draws no draft)
   "src/components/resident/DraftSlot.astro",
+  // UI-87: the one directory-line choice the Address card face (Household.astro) and the directory card (ResidentCard.astro) both draw
+  "src/lib/directory-line.mjs",
   // UI-59: the Hearth's doorstep parts (stage.mjs and paint.mjs import their model and painter); the site's one resident mention and the build's roll
   // that names the people near a resident are CORE-178's entries, listed once (below)
   "src/lib/hearth/doorstep.mjs", "src/lib/hearth/paint-doorstep.mjs", "src/lib/calendar.mjs",
