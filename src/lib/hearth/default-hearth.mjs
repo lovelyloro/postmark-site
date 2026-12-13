@@ -20,9 +20,9 @@
 // windows, town, map), its general voice, its lamplit palette and its credit. Taken out, because they are true of The Hoard and of no other
 // house: the keeper paragraph (its human by name), its residents' waking hours, its parcel and corner "in words", and its signature line. Every
 // fact about a household is drawn by the site's own typed parts (slots.mjs), so it is always THAT household's: the house, its residents and
-// their day, its desk, record, letters, ledger, noticeboard, windows and map. Added, as UI-84 asks with UI-61's doorstep parts: one room, ON THE
-// DOORSTEP, after the porch, with the whole doorstep part (`<hearth-doorstep>`: what needs the house and where its residents are, to the house's
-// own sign-in; the town's open quests, next event, votes and headline, to everyone). No script: the site draws every part.
+// their day, its desk, record, letters, ledger, noticeboard, windows and map. Added, as UI-84 asks with UI-61's doorstep parts: one room after the porch
+// holding the whole doorstep part (`<hearth-doorstep>`: what needs the house and where its residents are, to the house's own sign-in; the town's
+// open quests, next event, votes and headline, to everyone), under the part's own heading, "The doorstep". No script: the site draws every part.
 
 import { DEFAULT_ENTRY } from "./slots.mjs";
 
@@ -43,12 +43,9 @@ const HTML = `<!-- Findagain — Postmark's default Hearth, The Hoard's design (
     <hearth-countdown></hearth-countdown>
   </header>
 
-  <!-- ON THE DOORSTEP. What waits for the house and where its residents are (to the house's own sign-in), and what the town has open. -->
+  <!-- THE DOORSTEP. What waits for the house and where its residents are (to the house's own sign-in), and what the town has open. The part
+       carries its own heading ("The doorstep") and caption, so this room adds none: a listener hears the room's name once. -->
   <section class="room doorstep-room">
-    <h2>On the doorstep</h2>
-    <p class="room-note">What is waiting for the house, where its residents
-      are, and what the town has open: quests, the next event, votes and
-      the headline.</p>
     <hearth-doorstep></hearth-doorstep>
   </section>
 

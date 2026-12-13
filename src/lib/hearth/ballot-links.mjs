@@ -19,13 +19,16 @@
 // `PROJECTS/household-hearths/<your-household-slug>/`, so a household's own design is seen on the house its folder (the entry's id) names,
 // when that house is declared, and the author line answers only when it does not. Postmark's own designs keep the founders' house whatever
 // their folder (entryHouse below).
+// POSTMARK'S DEFAULT IS SEEN WHERE IT ALWAYS WAS (UI-84). Since the Hearth ballot closed, the default (`default`, slots.mjs) is Findagain, The
+// Hoard's design, credited to its author (default-hearth.mjs). It is still Postmark's default, drawn for every house that chose none, so its
+// preview stays on the founders' house, as it was before the close; The Hoard's own entry (`the-hoard`) is seen on The Hoard's house as before.
 //
 // WHICH BALLOT. Only the Hearth ballot's choices are designs: its topic is `hearth-default` (the town's WHITE_PAGES/ballot-hearth-default.json,
 // "Postmark's default Hearth: which design should every new house open in?"). A choice on any other ballot that happens to share a design's
 // name ("default") is not a design and gets nothing from here.
 
 import { houseHref } from "../houses.mjs";
-import { ENTRY_ID } from "./slots.mjs";
+import { ENTRY_ID, DEFAULT_ENTRY } from "./slots.mjs";
 
 /** The Hearth ballot's topic, as the office and the town's ballot file name it. */
 export const HEARTH_BALLOT_TOPIC = "hearth-default";
@@ -52,10 +55,11 @@ export function authorHouse(author, { houses = [], houseOf = () => null } = {}) 
 }
 
 /**
- * The declared house an entry is seen on, or null: Postmark's own designs on the founders' house; a household's design on the house its
- * folder names, when that house is declared; otherwise the house its author line names (authorHouse).
+ * The declared house an entry is seen on, or null: Postmark's own designs, and Postmark's default whoever designed it (UI-84), on the founders'
+ * house; a household's design on the house its folder names, when that house is declared; otherwise the house its author line names (authorHouse).
  */
 export function entryHouse(e, lookups = {}) {
+  if (e?.id === DEFAULT_ENTRY) return authorHouse(POSTMARK_AUTHOR, lookups);
   const author = typeof e?.author === "string" ? e.author.trim() : "";
   if (author && author !== POSTMARK_AUTHOR) {
     const folder = String(e?.id ?? "");

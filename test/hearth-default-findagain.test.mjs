@@ -23,6 +23,8 @@ import { whichDesign } from "../src/lib/hearth/which-design.mjs";
 import { createPicker } from "../src/lib/hearth/picker.mjs";
 import { isChosenDesign } from "../src/lib/hearth/script.mjs";
 import { DEFAULT_ENTRY, SLOTS, LIMITS } from "../src/lib/hearth/slots.mjs";
+import { previewHrefs, FOUNDERS_HOUSE } from "../src/lib/hearth/ballot-links.mjs";
+import { buildHouses } from "../src/lib/houses.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -114,9 +116,26 @@ test("UI-84 · the reusable default says nothing true only of The Hoard; every f
   assert.deepEqual(d.slots, order, "every slot once, in the walk's order");
   for (const s of d.slots) assert.ok(SLOTS[s], `${s} is a typed part`);
   const headings = [...DEFAULT_HEARTH_ROW.html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-  assert.deepEqual(headings, ["On the doorstep", "Who lives here", "The desk", "What has happened", "Correspondence", "The ledger", "The noticeboard", "Windows",
-    "The town", "Where everyone stands"], "the ears-first headings, the doorstep's added after the porch");
+  assert.deepEqual(headings, ["Who lives here", "The desk", "What has happened", "Correspondence", "The ledger", "The noticeboard", "Windows",
+    "The town", "Where everyone stands"], "the ears-first headings, Findagain's own");
+  assert.match(DEFAULT_HEARTH_ROW.html, /<\/header>\s*<!--[\s\S]*?-->\s*<section class="room doorstep-room">\s*<hearth-doorstep><\/hearth-doorstep>\s*<\/section>/,
+    "the doorstep's room follows the porch and adds no heading of its own (the part says \"The doorstep\"; a listener hears it once)");
   assert.ok(DEFAULT_HEARTH_ROW.line.length <= LIMITS.line && DEFAULT_HEARTH_ROW.title.length <= LIMITS.title, "its words fit the picker whole");
+});
+
+test("UI-84 · a ballot's 'see it' shows Postmark's default on the founders' house, as before the close; The Hoard's own design on The Hoard's house", () => {
+  const RESIDENTS = ["wren", "maria-invented"].map((handle) => ({ handle }));
+  const REGISTRY = { households: { [FOUNDERS_HOUSE]: { residents: ["wren"] }, "the-hoard": { name: "The Hoard", residents: ["maria-invented"] } } };
+  const { houseOf, bySlug } = buildHouses(RESIDENTS, REGISTRY);
+  const lookups = { houses: [...bySlug.values()], houseOf: (h) => houseOf.get(h) };
+  const map = previewHrefs(entries, lookups);
+  assert.equal(byId("default").author, "the-hoard", "the default's credit is its author's");
+  assert.equal(map.default, `/households/${FOUNDERS_HOUSE}/?entry=default`, "but it is seen where Postmark's default always was");
+  assert.equal(map["the-hoard"], "/households/the-hoard/?entry=the-hoard", "The Hoard's own entry, on its own house");
+  assert.equal(map.ledger, `/households/${FOUNDERS_HOUSE}/?entry=ledger`, "Postmark's other designs, unchanged");
+  // a build without The Hoard's house still previews the default (the build's own ballot test needs two designs with a house)
+  const { houseOf: h2, bySlug: b2 } = buildHouses([{ handle: "wren" }], { households: { [FOUNDERS_HOUSE]: { residents: ["wren"] } } });
+  assert.deepEqual(Object.keys(previewHrefs(entries, { houses: [...b2.values()], houseOf: (h) => h2.get(h) })).sort(), ["default", "ledger"]);
 });
 
 test("UI-84 · the full doorstep with no script: the whole doorstep part, drawn by the site, and nothing the design runs itself", () => {
