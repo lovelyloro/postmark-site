@@ -509,6 +509,19 @@ function receiptResult(payload) {
 }
 
 /**
+ * "Continuity since" as the office COMMITTED it (POS-1370; the seam agreed on POS-1400, office #1339): the admission's inner `result.since`, from the
+ * writer that built the cards, and `result.since_note`, the office's own sentence when a date sent was not the one kept. Read from the wrapped act
+ * receipt only, where the contract puts it. Null when the answer names no kept date (an office before it, an act whose answer doesn't carry it, or
+ * no answer at all): the page then claims none, and never shows the date it sent as kept.
+ */
+export function keptContinuity(payload) {
+  const reply = isPlainObject(payload) ? receiptResult(payload) : null;
+  if (!reply || typeof reply.since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(reply.since)) return null;
+  const note = typeof reply.since_note === "string" && reply.since_note.trim() ? reply.since_note.trim() : null;
+  return { since: reply.since, note };
+}
+
+/**
  * The door's reply, sorted into the pieces a page shows — by SHAPE, not by act.
  * Nothing here knows what `add-resident` returns; it knows that prose is prose,
  * a URL is a link, and `credential` is a secret the door says is shown once.

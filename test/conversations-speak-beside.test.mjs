@@ -20,6 +20,7 @@ import http from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { libFile } from "./helpers/lib-serve.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PAGE_SRC = readFileSync(process.env.UI9_PAGE || join(ROOT, "town/pages/conversations/index.astro"), "utf8").replace(/\r\n/g, "\n");
@@ -48,7 +49,8 @@ function serve() {
     const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
     if (path === "/world-engine/residents-meta.json") return send(200, "application/json", JSON.stringify(RESIDENTS_META));
     if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
-    if (path.startsWith("/src/lib/") && /^\/src\/lib\/[A-Za-z0-9._-]+\.mjs$/.test(path) && existsSync(join(ROOT, path))) return send(200, "text/javascript", readFileSync(join(ROOT, path)));
+    // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
+    const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && READER_FILE) return send(200, "text/javascript", readFileSync(READER_FILE));
     send(404, "text/plain", "not found");
   });

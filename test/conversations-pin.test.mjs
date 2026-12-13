@@ -22,6 +22,7 @@ import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { libFile } from "./helpers/lib-serve.mjs";
 import { findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -47,7 +48,8 @@ function serve({ withReader }) {
     const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
     if (path === "/world-engine/residents-meta.json" && RESIDENTS_META) { setTimeout(() => send(200, "application/json", JSON.stringify(RESIDENTS_META)), RESIDENTS_META_DELAY_MS); return; }
     if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
-    if (path.startsWith("/src/lib/") && /^\/src\/lib\/[A-Za-z0-9._-]+\.mjs$/.test(path) && existsSync(join(ROOT, path))) return send(200, "text/javascript", readFileSync(join(ROOT, path)));
+    // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
+    const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && withReader && HAS_READER) return send(200, "text/javascript", readFileSync(READER_FILE));
     send(404, "text/plain", "not found");
   });

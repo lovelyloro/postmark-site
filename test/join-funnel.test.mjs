@@ -305,7 +305,7 @@ test("move-in's road is the approved steps, planned from the act's own card, and
   // whose required piece is blank or over its limit.
   assert.match(MOVEIN, /plan = planFor\(asked, \{ act, keepsHouse: keepsHouse\(act\) \}\);/);
   assert.match(MOVEIN, /const walked = \[\.\.\.plan\.steps, "review"\];/);
-  assert.match(MOVEIN, /const probs = stepProblems\(plan, at, values\(\)\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);/);
+  assert.match(MOVEIN, /const probs = stepProblems\(plan, at, judged\(values\(\)\)\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);/);
   assert.ok(!/buildForm\(/.test(MOVEIN), "the prototype's generator draws boxes again, beside the design's");
 });
 

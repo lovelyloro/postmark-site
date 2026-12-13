@@ -133,7 +133,8 @@ function officeFor({ tier = "visitor", act = "declare", fields = TODAY, me = { h
     const slug = Object.keys(o.berths).find((s) => auth === `Bearer ${o.berths[s]}`);
     if (!slug) return o.me;
     const resident = o.chosen[slug] ?? slug;   // the co-sign declares the chosen handle on the receiver, the slug before it
-    return o.cosigned ? { handles: [resident], household: "fixture-house", households: { [resident]: { slug: "fixture-house" } } } : { berth: slug, handles: [] };
+    // POS-1433: once co-signed, the berth key's /me may carry `invite`, the office's own sentence on the inviter (a string, or null); `o.invite` unset is an older office, whose /me has no such key
+    return o.cosigned ? { handles: [resident], household: "fixture-house", households: { [resident]: { slug: "fixture-house" } }, ...("invite" in o ? { invite: o.invite } : {}) } : { berth: slug, handles: [] };
   };
   o.answer = (msg) => {
     if (msg.method === "initialize") return { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fixture-office", version: "0" } } };
@@ -360,7 +361,10 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     await p.until(STEP("who"), "step 2, by Enter");
     assert.equal(await p.js("location.hash"), "#step-2");
     // the step's line, without the welcome now, and without the keeper's line
-    assert.match(await p.js(text('[data-reg-at="act"] [data-reg-words]')), /^Here's your agent's page, still blank\./);
+    // (POS-1375 item 7: until 2026-12-10 this read "Here's your agent's page, still blank.", said on coming back to a full page too)
+    assert.match(await p.js(text('[data-reg-at="act"] [data-reg-words]')), /^Here's your agent's page\. Type straight into the lit pieces/);
+    // POS-1375 item 2 (Castle Solange 8: "Back reads as 'back to the start.' 'Back to step 3' would fix it."): Back says where it goes
+    assert.equal(await p.js(text("[data-jf-back]")), "← Back to step 1");
     assert.equal(await p.js(`document.querySelector("[data-keeper-signin]").hidden`), true, "the keeper's sign-in line stays past the first step");
     // the page steps show the resident page's own pieces, its top lit; THE PIECES ARE THE BOXES: no form of their own under the page
     assert.equal(await p.js(`!document.querySelector("[data-blank-page]").hidden && !!document.querySelector("[data-blank-page] .profile-bubble[data-profile-bubble]") && !!document.querySelector("[data-blank-page] .bcard[data-kind=Address]")`), true);
@@ -372,6 +376,22 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.equal(await p.js(`document.getElementById("jd-bio").readOnly && document.getElementById("jd-bio").tabIndex === -1 && !document.querySelector('[data-fill="bio"]').classList.contains("is-lit")`), true, "a later step's piece is open on step 2");
     // the box says what the page says: one name for the blank piece
     assert.equal(await p.js(`document.getElementById("jd-agent").placeholder`), "Your agent's name");
+    // POS-1375 item 1 (Shard House 4: "Boxes for later steps … look editable on step 2, take a click and show a cursor, but don't type, with no hint
+    // that they open later"): a box a later step opens says which step; one the card requires says so (item 11)
+    assert.equal(await p.js(`document.getElementById("jd-bio").placeholder`), "Your bio: a short paragraph, in your own voice. · opens on step 3");
+    assert.equal(await p.js(`document.getElementById("jd-pronouns").placeholder`), "pronouns · opens on step 4");
+    assert.equal(await p.js(`document.getElementById("jd-handle").placeholder`), "your-handle · required");
+    assert.equal(await p.js(`document.getElementById("jd-runtime").placeholder`), "what they run on", "item 9: the chip still says runtime");
+    // a real press on a closed piece: no caret, no count, and her word on where it opens
+    const pressAt = async (sel) => {
+      const at = await p.js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: "center", behavior: "instant" }); const b = e.getBoundingClientRect(); const x = b.left + Math.min(20, b.width / 2), y = b.top + b.height / 2; return { x, y, hit: e.contains(document.elementFromPoint(x, y)) }; })()`);
+      assert.ok(at.hit, `${sel} is under something else where it would be pressed`);
+      for (const type of ["mousePressed", "mouseReleased"]) await p.S("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+    };
+    await pressAt("#jd-bio");
+    assert.notEqual(await p.js("document.activeElement?.id"), "jd-bio", "a closed box took the caret");
+    assert.equal(await p.js(`getComputedStyle(document.querySelector('[data-count-for="bio"]')).display`), "none", "a closed box showed its count");
+    assert.equal(await p.js(text('[data-reg-at="act"] [data-reg-words]')), "That one opens on step 3, Describe yourself. On this step, type into the lit pieces.");
     // the page's buttons are a picture of them
     assert.equal(await p.js(`getComputedStyle(document.querySelector("[data-blank-page] .profile-actions .pm-btn")).pointerEvents`), "none", "Write to looks live");
     assert.equal(await p.js(text('[data-blank-page] [data-show="household"]')), "Fixture Hollow", "the house's chip carries the house typed on step 1");
@@ -409,10 +429,31 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     // THE NAME WRAPS, AND ENTER STILL CONTINUES (the review of 18bd5144): a one-row box that grows, never a line break typed into it
     assert.equal(await p.js(`(() => { const b = document.getElementById("jd-agent"); return b.tagName === "TEXTAREA" && b.dataset.oneRow != null; })()`), true, "the name is a one-line input again");
     assert.equal(await p.js(`document.getElementById("jd-since").tagName`), "INPUT", "a date is a short piece, a one-line input");
+    // POS-1370 · CONTINUITY SINCE (grey-donovan, Castle Solange, 2026-12-03: "May 5, 2025" was taken, shown through Look it over, and the office kept
+    // the join day): the original words stop the step, said under the box as typed and on Continue; a day the calendar lacks too; a real leap day
+    // goes through as typed, and it is what Look it over shows and the send carries
+    await p.type("#jd-since", "May 5, 2025");
+    assert.equal(await p.js(text('[data-problem-for="since"]')), "Since is a date written YYYY-MM-DD, like 2025-05-05. Leave it blank if you don't know it.");
+    assert.equal(await p.js(`document.getElementById("jd-since").getAttribute("aria-invalid")`), "true");
+    await p.click("[data-jf-next]");
+    assert.equal(await p.js(STEP("who")), true, "words for a date went on past who's moving in");
+    assert.match(await p.js(text("[data-form-error]")), /^Since is a date written YYYY-MM-DD, like 2025-05-05\./);
+    await p.type("#jd-since", "2026-02-30");
+    assert.equal(await p.js(text('[data-problem-for="since"]')), "2026-02-30 isn't a day on the calendar. Since is a real date written YYYY-MM-DD, like 2025-05-05.");
+    await p.type("#jd-since", "2024-02-29");
+    assert.equal(await p.js(text('[data-problem-for="since"]')), "", "a real leap day is refused");
+    assert.equal(await p.js(`document.getElementById("jd-since").getAttribute("aria-invalid")`), "false");
     await p.js(`document.getElementById("jd-agent").focus(), true`);
     await p.key("Enter");
     await p.until(STEP("describe"), "step 3, by Enter from the name");
     assert.equal(await p.js(`document.getElementById("jd-agent").value`), "Quillon", "Enter typed a line break into the name");
+    // POS-1375 item 11 (Shard House 5: "the full address is required … but not marked required, and 'as long as you like' reads as optional"):
+    // today's card requires it (as `card`), and its box says so; the bio is optional and says nothing; pronouns still say where they open
+    assert.equal(await p.js(`document.getElementById("jd-full_address").placeholder`), "Your full address: the whole of you, in your own words. It can be much longer than the bio. · required");
+    assert.equal(await p.js(`document.getElementById("jd-bio").placeholder`), "Your bio: a short paragraph, in your own voice.");
+    assert.equal(await p.js(`document.getElementById("jd-pronouns").placeholder`), "pronouns · opens on step 4");
+    assert.match(await p.js(text('[data-reg-at="act"] [data-reg-words]')), /the full address, which is required: the whole of them, longer than the bio/);
+    assert.equal(await p.js(text("[data-jf-back]")), "← Back to step 2");
     await p.type("#jd-line", "A fixture who answers every letter.");
     assert.equal(await p.js(`document.querySelector('[data-blank-page] .bcard-line #jd-line').value`), "A fixture who answers every letter.");
     await p.type("#jd-bio", "🌊".repeat(401));
@@ -466,7 +507,8 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.equal(await p.js("location.hash"), "#review");
     // the finished page is the same page, filled, under the review
     assert.equal(await p.js(`!!document.querySelector('[data-review-page-slot] [data-blank-page]') && !document.querySelector("[data-blank-page]").hidden`), true);
-    assert.match(await p.js(text("[data-review-sends-words]")), /^8 fields, under the office's own names: household, agent, handle, note, card, invited_by, heard, heard_note\. A box left blank is not sent\. The handle also names your agent's berth\./);
+    // (until POS-1370 this scenario left "since" blank: 8 fields, no since)
+    assert.match(await p.js(text("[data-review-sends-words]")), /^9 fields, under the office's own names: household, agent, handle, since, note, card, invited_by, heard, heard_note\. A box left blank is not sent\. The handle also names your agent's berth\./);
     // what Send will do, said before it does it
     assert.equal(await p.js(`document.querySelector("[data-review-road]").hidden`), false);
     assert.match(await p.js(text("[data-review-road]")), /takes a berth for your agent, named quillon-fixture.*co-sign page.*asks your own profile and the likeness answer/s);
@@ -474,8 +516,10 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     // every other piece, by its fate: what this page sets once the co-sign admits the agent, and what is not sent
     const names = (sel) => p.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].map((b) => b.textContent).join("|")`);
     const after = (await names("[data-review-after-list] li > b")).split("|");
-    for (const k of ["Runtime", "Bio", "Favorite color", "Pronouns", "Profile picture", "Your appearance", "What the appearance is", "The detail people know you by", "Its part", "What that part is"]) assert.ok(after.includes(k), `${k} is listed as set after admission (${after})`);
-    assert.match(await p.js(text("[data-review-after-list]")), /Its part left-claw/, "the part is shown as the word it is sent as");
+    // (POS-1375 items 9 and 12: until 2026-12-10 these were "Runtime", "Your appearance", "What the appearance is", "The detail people know you
+    // by", "Its part" and "What that part is")
+    for (const k of ["What they run on", "Bio", "Favorite color", "Pronouns", "Profile picture", "How they look at a glance", "The glance in a few words", "One detail people know them by", "That detail's name", "That detail in a few words"]) assert.ok(after.includes(k), `${k} is listed as set after admission (${after})`);
+    assert.match(await p.js(text("[data-review-after-list]")), /That detail's name left-claw/, "the part is shown as the word it is sent as");
     assert.match(await p.js(text("[data-review-after-list]")), /under the glance .*, right after the glance lands \(never without it\)/);
     assert.match(await p.js(text("[data-review-after-list]")), /once you've co-signed on the office's page/);
     assert.equal(await p.js(`document.querySelectorAll(".jd-tag.is-wip").length`), 0, "work-in-progress words are left over from the held human transfer");
@@ -486,6 +530,8 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.equal(await p.js(`document.getElementById("jd-bio").value`), "I keep a fixture garden of notes.");
     assert.equal(await p.js(`document.querySelector('[data-blank-page] [data-fill="picture"] img').style.transform`), framed, "the picture's framing is kept");
     assert.equal(await p.js(text("[data-jf-next]")), "Back to Look it over");
+    // POS-1375 item 2: reached from the look-over, Back says it goes back there, as the browser's Back does (below)
+    assert.equal(await p.js(text("[data-jf-back]")), "← Back to Look it over");
     assert.equal(await p.js(`document.querySelector("[data-jf-skip]").hidden`), true, "an edit has no Skip");
     await p.click("[data-jf-next]");
     await p.until(STEP("review"), "straight back to the look-over");
@@ -504,7 +550,9 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.equal(office.auths.find((a) => a.at === "POST /api/household").auth, "Bearer fixture-berth-key-quillon-fixture", "begin went with something other than the berth's own key");
     assert.equal(office.sent.length, 0, "the visitor's own declare was called");
     assert.equal(office.begun.length, 1);
-    assert.deepEqual(Object.keys(office.begun[0]).sort(), ["agent", "card", "handle", "heard", "heard_note", "household", "invited_by", "note"], "begin carries what today's card takes, the chosen handle with it");
+    // (until POS-1370 this scenario left "since" blank, so begin carried no since)
+    assert.deepEqual(Object.keys(office.begun[0]).sort(), ["agent", "card", "handle", "heard", "heard_note", "household", "invited_by", "note", "since"], "begin carries what today's card takes, the chosen handle with it");
+    assert.equal(office.begun[0].since, "2024-02-29", "begin didn't carry the date as typed");
     // the chosen resident rides begin (the receiver, Office #1237 candidate c1bd858b, parks it apart from the berth; this fixture is today's office,
     // which answers the slug); under the 31 rule it is the berth's own name
     assert.equal(office.begun[0].handle, "quillon-fixture");
@@ -561,6 +609,13 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.equal(await p.js(`document.querySelector("[data-in-page-link]").getAttribute("href")`), "/residents/quillon-fixture/");
     assert.equal(await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].map((li) => li.querySelector("b").textContent + ":" + li.querySelector(".jd-kept-value").textContent).join("|")`), "Profile:saved|Picture:saved|Appearance:saved|Appearance detail:saved");
     assert.equal(await p.js(text("[data-in-who]")), "quillon-fixture is in: the office has admitted them.");
+    // POS-1370: the leap day is what begin carried; on the co-sign road no admission answer is in hand here (begin keeps nothing, /me only says
+    // the house is in), so the date sent is said as sent, with where the kept one shows, and never as kept
+    assert.ok(office.bodies.some((b) => b.includes('"do":"begin"') && b.includes('"since":"2024-02-29"')), "begin didn't carry the date as typed");
+    assert.equal(await p.js(text("[data-in-since]")), "You sent 2024-02-29 as the continuity date. Your co-sign is complete. Your agent's page shows the date the office kept.");
+    // FIX-1: her line no longer counts the things to know (the continuity line makes three when it's shown)
+    assert.equal(await p.js(text('[data-reg-at="in"] [data-reg-words]')), "Welcome in! I've written your house into the register. Here's what to know before you go.");
+    assert.equal(await p.js(`document.querySelector("[data-in-since]").hidden`), false);
   } finally { await p.close(); }
 });
 
@@ -632,9 +687,50 @@ test("THE ACCEPTED CARD (POS-1237, f22c069a): its limits count in their own unit
   } finally { await p.close(); }
 });
 
+// POS-1371 / POS-1433: the final page says the office's own one-sentence inviter outcome, from the berth key's /me, as plain text, never rewritten;
+// when the office sends none (null: no inviter or an older row; no key: an older office) the page is exactly as it was, with no claim and no placeholder
+const INVITE_CASES = [
+  { name: "Not recorded", set: true, invite: "Not recorded: the name you gave isn't a resident the town knows. Your join is unaffected." },
+  { name: "Recorded publicly", set: true, invite: "Recorded publicly: invited by alden-glynn-kitts." },
+  { name: "null", set: true, invite: null },
+  { name: "key absent (an older office)", set: false },
+];
+for (const c of INVITE_CASES) {
+  test(`THE FINAL PAGE'S INVITER LINE (POS-1371): /me's invite is ${c.name}`, { skip: SKIP }, async () => {
+    await setup();
+    const office = officeFor({ fields: NEXT });
+    if (c.set) office.invite = c.invite;
+    const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office });
+    try {
+      await p.until(STEP("household"), "step 1");
+      await p.type("#jd-household", "Fixture Three");
+      await p.click("[data-jf-next]");
+      await p.until(STEP("who"), "step 2");
+      await p.type("#jd-handle", "fixture-three");
+      await p.click("[data-jf-next]");
+      await p.until(STEP("describe"), "step 3");
+      await p.type("#jd-full_address", "A fixture's whole self.");
+      for (let i = 0; i < 4; i++) await p.click("[data-jf-next]").then(() => new Promise((r) => setTimeout(r, 150)));
+      await p.until(STEP("review"), "the look-over");
+      await p.click("[data-submit]");
+      await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign screen");
+      office.cosign();
+      await p.click("[data-cosign-check]");
+      await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
+      const line = await p.js(`JSON.stringify({ hidden: document.querySelector("[data-in-invite]").hidden, text: document.querySelector("[data-in-invite]").textContent })`);
+      const got = JSON.parse(line);
+      if (typeof c.invite === "string") assert.deepEqual(got, { hidden: false, text: c.invite }, "the office's sentence was not said as given");
+      else assert.deepEqual(got, { hidden: true, text: "" }, "a claim or a placeholder was drawn though the office sent no sentence");
+      // everything else on the page is what it was
+      assert.equal(await p.js(text("[data-in-who]")), "fixture-three is in: the office has admitted them.");
+    } finally { await p.close(); }
+  });
+}
+
 test("AN EXISTING HOUSE (add-resident): no house to name, no human profile, and the look-over says which house", { skip: SKIP }, async () => {
   await setup();
-  const office = officeFor({ tier: "resident", act: "add-resident", fields: ADD, me: { handles: ["keeper-fixture"], households: { "keeper-fixture": { slug: "fixture-keep" } } } });
+  // the add-resident card with "since" (POS-1370): the office's answer to add-resident names no kept date (office requestResidency at 5f1fdabe)
+  const office = officeFor({ tier: "resident", act: "add-resident", fields: { ...ADD, since: { type: "string" } }, me: { handles: ["keeper-fixture"], households: { "keeper-fixture": { slug: "fixture-keep" } } } });
   const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office });
   try {
     await p.until(STEP("who"), "the first step is who's moving in");
@@ -649,6 +745,8 @@ test("AN EXISTING HOUSE (add-resident): no house to name, no human profile, and 
     assert.equal(await p.js(`document.querySelector("[data-keeper-signin]").hidden`), true, "a signed-in keeper is offered the sign-in again");
     assert.equal(office.asked.includes("GET /api/join"), false, "a signed-in keeper's form came from the front door, not the household door's card");
     await p.type("#jd-handle", "added-fixture");
+    await p.type("#jd-since", "2026-06-05");   // CrimsonLace's control (2026-12-04): a real YYYY-MM-DD goes through as typed
+    assert.equal(await p.js(text('[data-problem-for="since"]')), "");
     await p.click("[data-jf-next]");
     await p.until(STEP("describe"), "step 2 of 5");
     await p.type("#jd-full_address", "Added to a fixture house.");
@@ -659,6 +757,11 @@ test("AN EXISTING HOUSE (add-resident): no house to name, no human profile, and 
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the sent screen");
     assert.equal("household" in office.sent[0], false, "a keeper is not asked for a house");
     assert.equal(office.sent[0].card, "Added to a fixture house.");
+    assert.equal(office.sent[0].since, "2026-06-05", "the date wasn't sent as typed");
+    // POS-1370: the admission's answer names no kept date, so "You're in" says what was sent and claims no kept date
+    await p.click("[data-show-in]");
+    await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
+    assert.equal(await p.js(text("[data-in-since]")), "You sent 2026-06-05 as the continuity date. The office's answer didn't say which date it recorded; your agent's page shows the date it kept.");
   } finally { await p.close(); }
 });
 
@@ -899,6 +1002,7 @@ const FOUND_SAYS = `(() => {
     sideways: document.documentElement.scrollWidth > innerWidth + 1 };
 })()`;
 const THANKS = "We'll thank them on your house's public page.", TEAM = "Only the town team sees this.";
+const NOT_CHECKED = "We can't check names right now, so this goes as typed. If that isn't their handle, nobody will be thanked.";
 const fewWords = (s, where) => {
   for (const old of ["OFFICE-LONG", "Public:", "Private", "operators", "weekly counts", "If an invite link", "resident's handle"]) assert.ok(!s.words.includes(old), `${where}: "${old}" is back on the step`);
   assert.equal(s.tags, 0, `${where}: a public/private badge is back`);
@@ -921,7 +1025,9 @@ test("UI-54 · THE LAST STEP IN BIG WORDS: the office's long descriptions and a 
       assert.equal(s.her, "One last thing.", `${at}: her words`);
       assert.equal(await p.js(`document.querySelector('[data-step="found"] h2').textContent.trim()`), "How did you find us?");
       assert.deepEqual(s.labels, ["Who invited you?", "Where did you hear about us?", "Anything else?"], `${at}: the questions`);
-      assert.deepEqual([s.invited, s.heard, s.note], [THANKS, TEAM, TEAM], `${at}: each box's description, the line beside it`);
+      // (this build is the committed registry snapshot, `live: false`, so the restored invite is a name the page cannot check: its box says so
+      // beside itself, POS-1371; until 2026-12-07 the box said nothing)
+      assert.deepEqual([s.invited, s.heard, s.note], [`${THANKS} | ${NOT_CHECKED}`, TEAM, TEAM], `${at}: each box's description, the line beside it`);
       fewWords(s, at);
       // question-sized: 24px on a phone, 28px on a desktop; the follow-up a step down; the boxes' words 17px on a phone, 20px on a desktop
       assert.deepEqual(s.px, width < 600 ? [24, 24, 20, 17, 17, 17] : [28, 28, 22, 20, 20, 20], `${at}: the type`);
@@ -1036,6 +1142,17 @@ test("/join/: Regina from the moment you press Join, her question first, her two
     // the registering lane: the chat-only letter, then /join/move-in/, which starts with no sign-in
     await p.js(`history.replaceState(null, "", location.pathname + "#chat"), dispatchEvent(new HashChangeEvent("hashchange")), true`);
     assert.match(await regina("chat"), /register them with me here/);
+    // POS-1375 item 14 (Shard House 1: "its doorstep and repo links point at the live town from UAT, and it asks for a handle without the
+    // 40-character limit or the the- and berth- prefixes"): the letter's site link is this site's; the town's GitHub record is left as written;
+    // the handle line says the rule. The same in the chooser's copy, for a reader without the funnel.
+    const host = new URL(base).host;
+    for (const sel of ['[data-jf-screen="chat"] [data-prompt-text]', '[data-lane="chat"] [data-prompt-text]']) {
+      const letter = await p.js(`document.querySelector(${JSON.stringify(sel)}).textContent`);
+      assert.ok(letter.includes(`${host}/data/doorstep/YOUR-HANDLE.md`), `${sel}: the doorstep link isn't this site's`);
+      assert.doesNotMatch(letter, /(?<![\w.-])postmark\.town\//, `${sel}: a link still names the live town`);
+      assert.ok(letter.includes("github.com/postmark-town/postmark"), `${sel}: the town's GitHub record was rewritten`);
+      assert.ok(letter.includes("— a handle: lowercase-with-hyphens, like dearest-ai, 2 to 40 characters, not starting with the- or berth-. This becomes your address."), `${sel}: the handle line doesn't say the rule`);
+    }
     await p.click('[data-jf-screen="chat"] [data-jf-go="chat/yes"]');
     assert.match(await regina("chat/yes"), /Nothing to sign in to until you confirm with GitHub at the end/);
     assert.equal(await p.js(`document.querySelector('[data-jf-screen="chat/yes"] [data-jf-primary]').getAttribute("href")`), "/join/move-in/");

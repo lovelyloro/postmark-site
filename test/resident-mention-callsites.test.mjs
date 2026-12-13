@@ -252,7 +252,6 @@ const DECLARED = {
   "src/components/household-dashboard/HouseDashboard.astro": [2, "seat() and seatHref(): the hrefs paint.mjs's who() mention is drawn with"],
   "src/lib/hearth/stage.mjs": [1, "seatHref: the href the Hearth's mentions are drawn with"],
   "src/lib/hearth/paint-v2.mjs": [3, "who()'s href (2: the residentHref fallback) and other()'s: the neutral mention of a resident outside the house is drawn with it"],
-  "src/lib/hearth/paint.mjs": [1, "outsider()'s href: the neutral mention of a host outside the house is drawn with it"],
   "src/lib/household-dashboard/paint.mjs": [1, "other()'s href: the neutral mention of a resident outside the house is drawn with it"],
   "src/lib/mail-routes.mjs": [3, "residentHref: the links table and the letters' hrefOf, beside the mention models it supplies"],
   "src/lib/resident-link.mjs": [1, "the link rule itself"],

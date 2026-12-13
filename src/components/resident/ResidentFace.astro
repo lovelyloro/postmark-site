@@ -13,6 +13,7 @@
 // piece has a place on the page too (Darko's lane brief, 2026-11-26). Every value is text, never markup.
 import DraftSlot from "./DraftSlot.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { inkOn } from "@/lib/resident-mention.mjs";
 interface Face {
   handle: string;
   name: string;
@@ -36,8 +37,11 @@ const { face: f, draft = null, mention = false } = Astro.props;
 // in a draft: the box for piece `k`, or the shown-only spot with its ghost
 const slot = (k: string) => draft?.[k] as Slot;
 const showOf = (k: string) => (draft ? { "data-show": k, "data-ghost": String(draft[k] ?? "") } : {});
+// POS-1375 item 5: the colour at readable darkness on the night, for what is WRITTEN in it (the handle, the draft's "type here" marks): a dark
+// favourite (#22305F) left them nearly invisible. The colour itself still paints the swatch, the stripe and the picture's frame.
+const ink = inkOn(f.profileColor, "night") ?? f.profileColor;
 ---
-<header class="profile-bubble" data-profile-bubble data-default-color="#e8c48b" style={`--profile-color: ${f.profileColor}`}>
+<header class="profile-bubble" data-profile-bubble data-default-color="#e8c48b" style={`--profile-color: ${f.profileColor}; --profile-ink: ${ink}`}>
   <slot name="before" />
   <div class="profile-avatar" data-profile-avatar data-avatar-name={f.name} data-avatar-monogram={f.monogram} aria-label={f.avatarUrl ? `${f.name}'s avatar` : `${f.name}'s monogram`} {...(draft ? { "data-fill": "picture" } : {})}>
     {f.avatarUrl

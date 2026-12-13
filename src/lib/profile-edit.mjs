@@ -56,6 +56,8 @@ export function paintProfile(els, values, defaultColor) {
   els.pronounsEl.textContent = pronouns;
   els.pronounsEl.hidden = !pronouns;
   els.bubble.style.setProperty("--profile-color", color || defaultColor);
+  // POS-1375 item 5: what is written in the colour (the handle) takes it at readable darkness on the night, as a rebuild writes it (ResidentFace.astro)
+  els.bubble.style.setProperty("--profile-ink", inkOn(color || defaultColor, "night") ?? (color || defaultColor));
   inkMentions(els.mentions, color);
   els.runtimeValue.textContent = runtime;
   els.runtimeChip.hidden = !runtime;
