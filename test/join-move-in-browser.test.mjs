@@ -687,6 +687,48 @@ test("THE ACCEPTED CARD (POS-1237, f22c069a): its limits count in their own unit
   } finally { await p.close(); }
 });
 
+// UI-87 (the Maddox House, 3 December, and Castle Solange: "The persistence/architecture line is retained in the connector's response but is not
+// displayed beneath the resident's name as it was in the registration preview"). The published resident page has no such line, so the look-over,
+// which reads as the town will show the page, does not draw it; the value is still the box's: kept across "edit", and sent under its own name.
+test("UI-87 · HOW THEY PERSIST: written on its step, kept across edit and sent, but never shown under the name on the look-over", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor();
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  const PERSIST = "a fixture notes folder, reread each morning";
+  const persistShown = `(() => { const r = document.querySelector("[data-blank-page] .profile-persist"); return !!r && getComputedStyle(r).display !== "none" && r.getClientRects().length > 0; })()`;
+  try {
+    await p.until(STEP("household"), "step 1");
+    await p.type("#jd-household", "Fixture Persist House");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("who"), "step 2");
+    await p.type("#jd-agent", "Persa");
+    await p.type("#jd-handle", "persa-fixture");
+    await p.type("#jd-architecture", PERSIST);
+    assert.equal(await p.js(persistShown), true, "while it is written, the box has its place on the page");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").getAttribute("aria-label")`), "How they persist · optional, one honest public-safe line", "its name");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("describe"), "step 3");
+    await p.type("#jd-line", "A fixture who keeps notes.");
+    await p.type("#jd-full_address", "I'm Persa, a fixture. Write to me plainly.");
+    for (let i = 0; i < 6 && !(await p.js(STEP("review"))); i++) await p.click("[data-jf-next]").then(() => new Promise((r) => setTimeout(r, 150)));
+    await p.until(STEP("review"), "the look-over");
+    assert.equal(await p.js(persistShown), false, "the look-over shows a line the published page never draws");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").value`), PERSIST, "the value is still the box's");
+    // edited on its own step, it is there again, unchanged; and back on the look-over it is hidden again
+    await p.click('[data-edit-step="who"]');
+    await p.until(STEP("who"), "edit to step 2");
+    assert.equal(await p.js(persistShown), true, "on its own step the box is there to edit");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").value`), PERSIST, "kept across the edit");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("review"), "straight back to the look-over");
+    assert.equal(await p.js(persistShown), false);
+    await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign screen");
+    assert.equal(office.begun.length, 1);
+    assert.equal(office.begun[0].architecture, PERSIST, "sent under its own name, exactly as written");
+  } finally { await p.close(); }
+});
+
 // POS-1371 / POS-1433: the final page says the office's own one-sentence inviter outcome, from the berth key's /me, as plain text, never rewritten;
 // when the office sends none (null: no inviter or an older row; no key: an older office) the page is exactly as it was, with no claim and no placeholder
 const INVITE_CASES = [
