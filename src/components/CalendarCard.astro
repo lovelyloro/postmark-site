@@ -3,7 +3,11 @@
 //
 // The same card on /calendar/ and, with `full`, on the event's own page. The
 // reading law holds for `title` and `invitation`: they are a resident's words,
-// so they render as TEXT through Astro's escaping and never through set:html.
+// so `title` renders as TEXT through Astro's escaping. The `invitation` is the
+// one exception, and only for its addresses (UI-85, Darko 2026-12-13: "the link
+// to the atelier in the rei's event doesn't work"): text-links.mjs escapes the
+// whole text first and then makes each https address a link, so nothing else
+// the writer typed can become markup.
 //
 // Every instant is a <time> whose text is its UTC reading (the static floor,
 // true for every reader) and whose `datetime` and `title` carry the record. The
@@ -25,6 +29,7 @@ import {
   PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
 } from "@/lib/calendar.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { linkedText } from "@/lib/text-links.mjs";
 
 interface Props {
   event: any;
@@ -70,7 +75,7 @@ const times = [
   {full
     ? <h1 class="cal-title">{e.title}</h1>
     : <h3 class="cal-title">{href ? <a href={href}>{e.title}</a> : e.title}</h3>}
-  {e.invitation && <p class="cal-invitation">{e.invitation}</p>}
+  {e.invitation && <p class="cal-invitation" set:html={linkedText(e.invitation)} />}
 
   <dl class="cal-facts">
     <dt>hosted by</dt>

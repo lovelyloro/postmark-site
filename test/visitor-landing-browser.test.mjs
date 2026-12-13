@@ -107,7 +107,15 @@ async function openPage(b, base, path, { width, height = 900, touch = false, sig
     await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y }] });
     await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
-  return { evalJs, until, press, tap, asked, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
+  // UI-83: a real mouse press at the element's own centre (checked to be the element there), as `tap` is a touch
+  const click = async (selector) => {
+    const c = await centre(selector);
+    assert.ok(c?.hit, `${selector} is not under its own centre`);
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c.x, y: c.y, button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c.x, y: c.y, button: "left", clickCount: 1 });
+  };
+  return { evalJs, until, press, tap, click, asked, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
 }
 
 const SHOWN = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; })()`;
@@ -569,4 +577,48 @@ test("POS-1421 · on a touch phone a tap on 'See how it works' brings the Letter
       focusable: c.tabIndex >= 0 || !!c.closest("a, button, [role]") }; })()`);
   assert.deepEqual(cue, { text: "scroll down ↓", hidden: "true", select: "none", pointer: "none", target: false, focusable: false }, "a caption: no selection, no tap target, no control");
   await p.close();
+});
+
+// UI-83 (Darko, 13 December: "the landing page needs a link to "see the full World of {n} households" at the end of section 2"): one ordinary
+// link, last in section 02, with section 01's own number; reached by Tab from the home's card and opened by Enter, and by a real press (a mouse
+// at 1440, a touch at 375). The words are the built page's; where the build's count is unread the pure suite pins the number-less words.
+const WORLD_LINK = `(() => { const a = document.querySelector("[data-landing-world]"); if (!a) return null; const homes = a.closest("section#homes.chapter");
+  const atlas = homes && homes.querySelector(".atlas"); const r = a.getBoundingClientRect(), last = atlas && atlas.getBoundingClientRect();
+  const fig = [...document.querySelectorAll("#letters .stat")].find((s) => s.querySelector("span")?.textContent.trim() === "households");
+  return { href: a.getAttribute("href"), words: a.textContent.replace(/\\s*→\\s*$/, "").trim(), arrowHidden: a.querySelector("[aria-hidden='true']")?.textContent.trim() === "→",
+    inHomes: !!homes, afterAtlas: !!atlas && !!(atlas.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) && r.top >= last.bottom,
+    lastInSection: !!homes && [...homes.querySelectorAll("a, button")].filter((e) => e.getClientRects().length).pop() === a,
+    shown: a.getClientRects().length > 0 && getComputedStyle(a).visibility !== "hidden", w: Math.round(r.width), figure: fig ? fig.querySelector("b").textContent.trim() : null,
+    sideways: document.documentElement.scrollWidth > innerWidth }; })()`;
+const reachedWorld = async (p) => {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    try { if (await p.evalJs(`location.pathname`) === "/world/") return; } catch { /* the page is between documents */ }
+    if (Date.now() > end) throw new Error("the link did not open /world/");
+    await new Promise((r) => setTimeout(r, 80));
+  }
+};
+test("UI-83 · SECTION 02 ENDS WITH THE WORLD: one link to /world/ with section 01's number, last in the section, by Tab and Enter and by a real press, at 375 and 1440", { skip: SKIP }, async () => {
+  await setup();
+  for (const [width, touch] of [[375, true], [1440, false]]) {
+    const p = await openPage(browser, base, "/", { width, touch });
+    const w = await p.evalJs(WORLD_LINK);
+    assert.ok(w, `the World link is on the landing at ${width}`);
+    assert.ok(w.figure, "section 01 shows its household figure");
+    assert.deepEqual({ href: w.href, words: w.words, arrowHidden: w.arrowHidden, inHomes: w.inHomes, afterAtlas: w.afterAtlas, last: w.lastInSection, shown: w.shown, sideways: w.sideways },
+      { href: "/world/", words: `see the full World of ${w.figure} households`, arrowHidden: true, inHomes: true, afterAtlas: true, last: true, shown: true, sideways: false },
+      `at ${width}: ${JSON.stringify(w)}`);
+    // the keyboard: from the home's own link, the next Tab stop is the World link, and Enter opens the World
+    await p.evalJs(`document.querySelector("[data-p-link]").focus()`);
+    await p.press("Tab");
+    assert.equal(await p.evalJs(`document.activeElement?.hasAttribute("data-landing-world") ?? false`), true, `Tab from the home's link reaches the World link at ${width}`);
+    await p.press("Enter");
+    await reachedWorld(p);
+    await p.close();
+    // a real press at the link's own centre: a touch on the phone, a mouse on the desktop
+    const q = await openPage(browser, base, "/", { width, touch });
+    if (touch) await q.tap("[data-landing-world]"); else await q.click("[data-landing-world]");
+    await reachedWorld(q);
+    await q.close();
+  }
 });
