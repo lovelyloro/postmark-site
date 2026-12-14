@@ -15,7 +15,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -119,7 +119,7 @@ async function launch(chrome, { startMs = 20_000 } = {}) {
   };
 }
 
-async function openPage(b, base, { hash = "", office, actAs = null, width = 1000, height = 900 } = {}) {
+async function openPage(b, base, { hash = "", office, actAs = null, width = 1000, height = 900, init = "" } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -127,7 +127,8 @@ async function openPage(b, base, { hash = "", office, actAs = null, width = 1000
   await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   // signed in, with the World page's Act As choice as the test sets it (or none)
   await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 }));
-    ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as");`}` });
+    ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as");`}
+    ${init}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   const calls = [];
   const listener = (m) => {
@@ -191,7 +192,7 @@ function makeOffice(state) {
       return { status: 200, body: { now: 1, find: { circle: Number(m[1]), history: "complete", source: "record", room: { id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, participants: ["pica"], voice_count: 5 },
         circle_read: { circle: Number(m[1]), path: [Number(m[1])], says: lines.length, people: 3, lines, next: null, complete: true, budget: { bytes: 8192, used: 1 } }, sparks: null } } };
     }
-    if (path === "/me") return { status: 200, body: { handles: ["ink-wren", "moss-tern"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" }, "moss-tern": { slug: "tern-hollow" } } } };
+    if (path === "/me") return { status: 200, body: state.me ?? { handles: ["ink-wren", "moss-tern"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" }, "moss-tern": { slug: "tern-hollow" } } } };
     if ((m = /^\/world\/apex\?handle=([^&]+)&read_shape=v2$/.exec(path)) && method === "GET") {
       const who = decodeURIComponent(m[1]);
       state.places.push(who);
@@ -543,4 +544,119 @@ test(`UI-9 point 5, CORE-117's single view (${READER_FILE ? "the pinned World re
     assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "a draft in the one view", "the draft survived");
     NO_PRESENCE(state, "the one view");
   } finally { await p.close(); }
+});
+
+// ── POS-1595: the chosen Speaking as survives a reload ───────────────────────────────────────────────────────────────────────────────
+// WHY (CrimsonLace, week 52 H5, 14 December): "During the pin persistence test, pressing F5 caused Speaking as to revert from Crimson Lace to
+// Elijah automatically." The page rebuilt the menu from /me on every boot, resident first, and put no choice back. These reload the real page
+// (Page.reload in the same tab: its sessionStorage and localStorage stay, as F5's do). POS1595_SHOTS=<dir> also writes the decisive frames.
+
+const AS = `document.querySelector("[data-say-as]").value`;
+// a new tab starts with nothing kept: its sessionStorage, and the pin, which lives in the profile's localStorage that every tab of this run shares
+const FRESH = `if (!sessionStorage.getItem("pos1595.fresh")) { sessionStorage.clear(); localStorage.removeItem("pm.conversations.pinned"); sessionStorage.setItem("pos1595.fresh", "1"); }`;
+const chooseVoice = (p, v) => p.evalJs(`(() => { const s = document.querySelector("[data-say-as]"); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event("change")); return true; })()`);
+async function reload(p) {
+  await p.evalJs(`window.__pos1595BeforeReload = true`);
+  await p.S("Page.reload", {});
+  await p.until(`!window.__pos1595BeforeReload && ${SAY} && document.querySelector("[data-say-as]").options.length > 0`, "the speak box after the reload");
+}
+async function shot(p, name) {
+  const dir = process.env.POS1595_SHOTS;
+  if (!dir) return;
+  await p.styled();
+  await p.evalJs(`(() => { document.querySelector("section[data-say]").scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+  const { data } = await p.S("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(dir, `${name}.png`), Buffer.from(data, "base64"));
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) test(`POS-1595 at ${width}: a chosen voice survives a reload: the human, and a resident who is not first; with no choice the menu still opens on the first`, async () => {
+  const { b, base } = await boot();
+  {
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: makeOffice(state), actAs: "moss-tern", width, height, init: FRESH });
+    try {
+      await p.until(SAY, "the speak box");
+      assert.equal(await p.evalJs(AS), "ink-wren", "no choice kept: the first voice, as before");
+      await chooseVoice(p, "__human__");
+      await p.until(`${BESIDE}.value === "moss-tern" && ${BESIDE}.send`, "the shoulder");
+      // H5's own walk: the pin is held across the same reload
+      await p.evalJs(`${CARD}.querySelector("[data-pin]").click(); true`);
+      await p.until(`${CARD}.querySelector("[data-pin]")?.getAttribute("aria-pressed") === "true"`, "pinned");
+      await reload(p);
+      await p.until(`${CARD}?.querySelector("[data-pin]")?.getAttribute("aria-pressed") === "true"`, "the pin survives the reload too");
+      // the frame waits for the box to settle either way: the resident first (the bug), or the human with the shoulder read
+      await p.until(`${AS} !== "__human__" || ${BESIDE}.place === ", in the Swallets"`, "the box settled after the reload");
+      await shot(p, `pos1595-reload-chose-human-${width}`);
+      assert.equal(await p.evalJs(AS), "__human__", "THE FALSIFIER (H5): the human chosen before F5 is still Speaking as after it, not the resident");
+      await p.until(`${BESIDE}.shown && ${BESIDE}.value === "moss-tern" && ${BESIDE}.send`, "the shoulder after the reload");
+      await chooseVoice(p, "moss-tern");
+      await reload(p);
+      assert.equal(await p.evalJs(AS), "moss-tern", "a resident who is not first in the menu is still the voice after a reload");
+      assert.equal((await p.evalJs(BESIDE)).shown, false, "speaking as a resident, no shoulder row");
+      NO_PRESENCE(state, "choose, reload");
+      assert.equal(state.said.length, 0, "nothing was said");
+    } finally { await p.close(); }
+  }
+});
+
+test("POS-1595: Reply and Clear keep the chosen voice and the draft within the page, and a reload keeps the voice", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openPage(b, base, { office: makeOffice(state), actAs: "moss-tern", init: FRESH });
+  try {
+    await p.until(SAY, "the speak box");
+    await chooseVoice(p, "__human__");
+    await p.evalJs(`(() => { document.querySelector("[data-say-text]").value = "a draft that travels"; return true; })()`);
+    await OPEN(p);
+    await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+    await p.evalJs(`${ROW(61004)}.querySelector("[data-reply]").click(); true`);
+    await p.until(`${BOX}.closest(".c-voice")?.dataset.say === "61004"`, "the box under the pressed line");
+    assert.equal(await p.evalJs(AS), "__human__", "Reply keeps the voice");
+    await p.evalJs(`document.querySelector("[data-say-reply-clear]").click(); true`);
+    await p.until(`${BOX}.parentElement.matches("main")`, "Clear sends the box home");
+    assert.equal(await p.evalJs(AS), "__human__", "Clear keeps the voice");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "a draft that travels", "and the draft");
+    assert.equal(await p.evalJs(`document.querySelectorAll("section[data-say]").length`), 1, "one box");
+    await reload(p);
+    assert.equal(await p.evalJs(AS), "__human__", "the voice survives the reload");
+    NO_PRESENCE(state, "Reply, Clear, reload");
+  } finally { await p.close(); }
+});
+
+test("POS-1595: another login, a resident who has left, an unreadable value or a browser that keeps nothing restores no voice, and the first voice stands", async () => {
+  const { b, base } = await boot();
+  const OTHER = { handles: ["ink-wren", "moss-tern"], household: "another-login", households: {} };
+  const LEFT = { handles: ["ink-wren"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" } } };
+  for (const [what, choose, then] of [["another login", "__human__", (s) => { s.me = OTHER; }], ["a resident who has left", "moss-tern", (s) => { s.me = LEFT; }]]) {
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: makeOffice(state), init: FRESH });
+    try {
+      await p.until(SAY, "the speak box");
+      await chooseVoice(p, choose);
+      then(state);
+      await reload(p);
+      assert.equal(await p.evalJs(AS), "ink-wren", `${what}: the kept voice is not restored; the first voice stands`);
+    } finally { await p.close(); }
+  }
+  {
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: makeOffice(state), init: `${FRESH} if (!sessionStorage.getItem("pos1595.bad")) { sessionStorage.setItem("pos1595.bad", "1"); sessionStorage.setItem("pm.conversations.voice", "{not json"); }` });
+    try {
+      await p.until(SAY, "the speak box");
+      assert.equal(await p.evalJs(AS), "ink-wren", "an unreadable kept value: the first voice");
+    } finally { await p.close(); }
+  }
+  {
+    // a browser that keeps nothing: every sessionStorage read and write throws
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: makeOffice(state), actAs: "moss-tern", init: `Object.defineProperty(window, "sessionStorage", { configurable: true, get() { throw new Error("storage is off"); } });` });
+    try {
+      await p.until(SAY, "the speak box");
+      assert.equal(await p.evalJs(AS), "ink-wren", "storage off: the first voice");
+      await chooseVoice(p, "__human__");
+      await p.until(`${BESIDE}.value === "moss-tern" && ${BESIDE}.send`, "the human can still choose and speak beside");
+      await reload(p);
+      assert.equal(await p.evalJs(AS), "ink-wren", "storage off: nothing kept, so the reload opens on the first voice as before");
+    } finally { await p.close(); }
+  }
 });
