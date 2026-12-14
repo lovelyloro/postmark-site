@@ -116,13 +116,20 @@
 /* READING A ROOM (CORE-156's B; CORE-177 moved it here, word for word, beside the drawing's one code, src/lib/room-drawing.mjs). A host gives the room
    its own pane (`ol.c-voices`: the Conversations page sizes it as a chat window); these are the drawing's: each message, the one replies button, an open
    circle and its ring, and the new marks. */
+/* THE NAMES' COLUMN NEVER TAKES THE MESSAGE'S WIDTH (POS-1594, CrimsonLace on week 52's H1: a message beside "Crimson Lace, of The Maddox House UAT
+   Retest · beside Elijah Rowan Hale-Maddox – UAT Poet" was drawn almost a character a line). It was `minmax(8.5rem, auto)`: an auto column grows to
+   the names' whole one-line width before the message's 1fr is given anything. Now it is as wide as the names and no wider than 30% of the row or
+   18rem, whichever is less; longer names wrap inside it (an unbroken one breaks where it must), and a normal name keeps its 8.5rem (the cell's
+   min-width), so the rows' messages still start together. The phone's rows (below) already give the message the row's whole width. */
 .convo .c-voice {
-  display: grid; grid-template-columns: minmax(8.5rem, auto) 1fr auto;
+  display: grid; grid-template-columns: fit-content(min(30%, 18rem)) 1fr auto;
   gap: 0.4em 0.8em; align-items: baseline;
   padding-top: 0.5em; border-top: 1px solid rgba(232, 196, 139, 0.1);
 }
 /* face and name ride together as the row's first column */
-.convo .c-voice-who { display: flex; align-items: center; gap: 0.45em; min-width: 0; }
+.convo .c-voice-who { display: flex; align-items: center; gap: 0.45em; min-width: 8.5rem; overflow-wrap: anywhere; }
+/* every name in that cell may wrap, the beside resident's too (a resident's mention, .rm, wraps its own name: resident-mention.css) */
+.convo .c-voice-who .c-who:where(:not(.rm)) { min-width: 0; white-space: normal; }
 .convo .c-voices > .c-voice:first-child { border-top: 0; padding-top: 0; }
 /* the WHOLE message, as it was written (its own line breaks kept): never clamped, never cut (CORE-156) */
 .convo .c-said { line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
@@ -188,6 +195,7 @@
 .convo .c-voice.is-new > .c-ago::before { content: "new · "; color: var(--pm-gold-bright); }
 @media (max-width: 34rem) {
   .convo .c-voice { grid-template-columns: minmax(7rem, 1fr) auto; }
+  .convo .c-voice-who { min-width: 0; }
   /* UI-42: a long speaker name wraps inside its own column, and the age ("new · 59 minutes ago") may wrap in its own, so neither pushes the other off the
      row or squeezes it to a letter a line; both stay on the message's first lines */
   .convo .c-voice-who > .c-who:where(:not(.rm)) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
