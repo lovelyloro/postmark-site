@@ -621,7 +621,7 @@ export function lawMeasures(nodes) {
 // vocabulary maps to the legend's colours here and nowhere else:
 //
 //   constitution → constitution (blue) · home → sovereignty (green) ·
-//   market → market (yellow) · not sent → the gray row, stated as such
+//   market → market (gold) · not sent → the gray row, stated as such
 //
 // An office that has not redeployed sends no `standing`, and every mark lands
 // in the gray row rather than in a guessed one — same degradation discipline as
