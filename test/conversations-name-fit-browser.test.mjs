@@ -24,7 +24,7 @@
 // width (desktop: at least half the row and 24em, some 55 characters of the page's face, where a row with the build's longest real name has 26em;
 // phone: the row's whole width, as before); every name is inside the row; a resident's name is the site's mention as ever (resident-name.mjs's
 // shortened name when it is long, the whole one its title: the identity rules are not this repair's); a row with a normal name keeps
-// its 8.5rem name column at 1440 (the rows still line up); the time stays on the message's first line at the row's right; Reply and Open stay under the
+// its 8.5rem name column at 1440 (the rows still line up), and the build's longest real name stays whole on one line there; the time stays on the message's first line at the row's right; Reply and Open stay under the
 // message; the beside resident keeps its face and its name.
 // WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
 
@@ -130,7 +130,7 @@ const ROWS = `(() => {
   return [...document.querySelectorAll("[data-live] .c-thread li.c-voice")].map((li) => {
     const said = li.querySelector(":scope > .c-said"), who = li.querySelector(":scope > .c-voice-who"), ago = li.querySelector(":scope > .c-ago"), acts = li.querySelector(":scope > .c-acts");
     const card = li.closest(".c-thread"), beside = who.querySelector(".c-beside");
-    const names = [...who.querySelectorAll(".c-who")].map((n) => ({ text: n.textContent.trim(), box: box(n), rm: n.classList.contains("rm") }));
+    const names = [...who.querySelectorAll(".c-who")].map((n) => ({ text: n.textContent.trim(), box: box(n), rm: n.classList.contains("rm"), lines: (n.querySelector(".rm-name") ?? n).getClientRects().length }));
     return { key: li.getAttribute("data-key"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
         lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
       who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
@@ -194,6 +194,10 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         const normal = rows.filter((r) => r.names.length === 1 && r.names[0].text === NORMAL.name);
         assert.equal(normal.length, 2);
         for (const r of normal) assert.ok(Math.abs(r.who.width - 8.5 * rem) <= 1, `at ${label}: a normal name's column is ${r.who.width} px, not 8.5rem`);
+        // and the town's longest real name is still drawn whole, on one line
+        const longest = rows.flatMap((r) => r.names).find((n) => n.text === LONGEST_BUILT.name);
+        assert.ok(longest, "the build's longest real name is drawn whole");
+        assert.equal(longest.lines, 1, `at ${label}: the build's longest real name wraps (${longest.lines} lines)`);
       }
     } finally { await p.close(); }
   });

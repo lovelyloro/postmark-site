@@ -118,12 +118,12 @@
    circle and its ring, and the new marks. */
 /* THE NAMES' COLUMN NEVER TAKES THE MESSAGE'S WIDTH (POS-1594, CrimsonLace on week 52's H1: a message beside "Crimson Lace, of The Maddox House UAT
    Retest · beside Elijah Rowan Hale-Maddox – UAT Poet" was drawn almost a character a line). It was `minmax(8.5rem, auto)`: an auto column grows to
-   the names' whole one-line width before the message's 1fr is given anything. Now it is as wide as the names and no wider than a quarter of the row
-   or 18rem, whichever is less (about what the town's longest real name already takes), so no name leaves its message less room than that; longer
-   names wrap inside it (an unbroken one breaks where it must), and a normal name keeps its 8.5rem (the cell's min-width), so the rows' messages
-   still start together. The phone's rows (below) already give the message the row's whole width. */
+   the names' whole one-line width before the message's 1fr is given anything. Now it is as wide as the names and no wider than 14rem or 30% of the
+   row, whichever is less: the town's longest real name (24 characters) still fits whole at a desk, and no longer one leaves its message less room
+   than that one does. Longer names wrap inside it (an unbroken one breaks where it must), and a normal name keeps its 8.5rem (the cell's
+   min-width), so the rows' messages still start together. The phone's rows (below) already give the message the row's whole width. */
 .convo .c-voice {
-  display: grid; grid-template-columns: fit-content(min(25%, 18rem)) 1fr auto;
+  display: grid; grid-template-columns: fit-content(min(30%, 14rem)) 1fr auto;
   gap: 0.4em 0.8em; align-items: baseline;
   padding-top: 0.5em; border-top: 1px solid rgba(232, 196, 139, 0.1);
 }
