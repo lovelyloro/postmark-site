@@ -50,9 +50,11 @@ export async function checkClient({ base, clientId, redirectUri, fetchImpl = glo
 // 429 {"error":"slow_down", …} and Retry-After: <seconds>, exposed to the browser. When many browsers behind one address go stale
 // together (a rebuilt store, another office), each registers once, and the eleventh is refused. That browser is now TOLD: its door
 // names the limit and when to try again, and it registers NOWHERE until then, however often it is clicked and in whichever of its
-// tabs (the wait is kept in localStorage, KEYS.registerWait, per office base). A cached id the office still confirms is used as ever,
-// wait or no wait: the wait only stands between a sign-in and a NEW registration. When the wait is over nothing registers by itself;
-// the next click does. A refusal with no usable Retry-After waits the office's whole hour, and says so.
+// tabs (the wait is kept in localStorage, KEYS.registerWait, per office base, and held by the page itself too, so a refused write
+// still stops this page's next click). A cached id the office still confirms is used as ever, wait or no wait: the wait only stands
+// between a sign-in and a NEW registration; and a pair check that can't say, during a wait, goes on saying the wait. When the wait is
+// over nothing registers by itself; the next click does. A refusal with no usable Retry-After waits the office's whole hour, and says
+// so. A time of day is named to the minute AT OR AFTER the end, never before it.
 /** The limit, as the office states it (POS-1589). */
 export const REGISTRATION_LIMIT = Object.freeze({ attempts: 10, per: "address", windowSeconds: 3600 });
 /** The wait the site states when the refusal names none it can use: the office's whole rolling hour. */
@@ -75,12 +77,35 @@ export class RegistrationWait extends Error {
   }
 }
 
+// This page's own memory of each wait it has been told, beside the stored one: a browser that refuses the stored write (a full or
+// forbidden localStorage) still knows the wait for as long as the page is open, so its next click doesn't register and extend it.
+// Keyed by the storage it was handed, so each fake storage in the tests (and each real one) has its own.
+const heldWaits = new WeakMap();
+const held = (storage) => { let m = heldWaits.get(storage); if (!m) heldWaits.set(storage, (m = new Map())); return m; };
+
+/** The wait standing for `base` now: the later of the stored and the held one; a lapsed one is forgotten. */
 function readWait(storage, base, now) {
+  const t = now();
   let w = null;
   try { w = JSON.parse(storage.getItem(KEYS.registerWait) || "null"); } catch { w = null; }
-  if (!w || typeof w !== "object" || w.base !== base || typeof w.until !== "number") return null;
-  if (w.until <= now()) { try { storage.removeItem(KEYS.registerWait); } catch { /* it lapses anyway */ } return null; }
-  return new RegistrationWait(w);
+  if (!w || typeof w !== "object" || w.base !== base || typeof w.until !== "number") w = null;
+  else if (w.until <= t) { try { storage.removeItem(KEYS.registerWait); } catch { /* it lapses anyway */ } w = null; }
+  const h = held(storage).get(base) ?? null;
+  if (h && h.until <= t) held(storage).delete(base);
+  const live = [w, h && h.until > t ? h : null].filter(Boolean).sort((a, b) => b.until - a.until)[0];
+  return live ? new RegistrationWait(live) : null;
+}
+
+/** A refusal at the limit, remembered by this page and, where the browser allows, kept for its other tabs and later pages. */
+function keepWait(storage, e) {
+  const w = { base: e.base, until: e.until, supplied: e.supplied };
+  held(storage).set(w.base, w);
+  try { storage.setItem(KEYS.registerWait, JSON.stringify(w)); } catch { /* this page still holds it */ }
+}
+
+function forgetWait(storage, base) {
+  held(storage).delete(base);
+  try { storage.removeItem(KEYS.registerWait); } catch { /* none kept */ }
 }
 
 /**
@@ -90,8 +115,11 @@ function readWait(storage, base, now) {
 export function waitLabel(wait, { now = Date.now(), clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) } = {}) {
   const limit = `Sign-in limit: ${REGISTRATION_LIMIT.attempts} registrations an hour per ${REGISTRATION_LIMIT.per}.`;
   const secs = Math.max(1, Math.ceil((wait.until - now) / 1000));
-  if (!wait.supplied) return `${limit} Try again in an hour, at ${clock(wait.until)}`;
-  return secs < 120 ? `${limit} Try again in ${secs} second${secs === 1 ? "" : "s"}` : `${limit} Try again at ${clock(wait.until)}`;
+  // a time of day names minutes only, so it names the first whole minute AT OR AFTER the end, never one before it (the gate itself
+  // stays on the true deadline)
+  const at = clock(Math.ceil(wait.until / 60_000) * 60_000);
+  if (!wait.supplied) return `${limit} Try again in an hour, at ${at}`;
+  return secs < 120 ? `${limit} Try again in ${secs} second${secs === 1 ? "" : "s"}` : `${limit} Try again at ${at}`;
 }
 
 const waitTimers = new WeakMap();
@@ -130,8 +158,8 @@ export async function registerClient({ base, redirectUri, fetchImpl = globalThis
 /**
  * The client id this sign-in uses: the cached one if the office confirms it for this callback, else (a confirmed miss, or none
  * cached) one fresh registration, cached. Throws, having registered nothing, when the check cannot say, or (a RegistrationWait) when
- * a registration is needed while the office's limit still stands for this base; a refusal at the limit is kept, so it stands for
- * every later click and tab until it is over.
+ * a registration is needed while the office's limit still stands for this base, or the check cannot say while it stands; a refusal at
+ * the limit is kept (stored, and held by this page), so it stands for every later click and tab until it is over.
  */
 export async function chooseClient({ base, redirectUri, storage, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
   let cached = null;
@@ -139,17 +167,20 @@ export async function chooseClient({ base, redirectUri, storage, fetchImpl = glo
   if (cached) {
     const verdict = await checkClient({ base, clientId: cached, redirectUri, fetchImpl });
     if (verdict === "valid") return cached;
-    if (verdict !== "miss") throw new Error("client-check: no answer to act on");
+    // a check that can't say verifies nothing and registers nothing; when a wait is known, the door goes on saying it rather than
+    // trading it for the generic failure (the reader still can't register before it ends)
+    if (verdict !== "miss") throw readWait(storage, base, now) ?? new Error("client-check: no answer to act on");
   }
   const waiting = readWait(storage, base, now);
   if (waiting) throw waiting;
   let id;
   try { id = await registerClient({ base, redirectUri, fetchImpl, now }); }
   catch (e) {
-    if (e instanceof RegistrationWait) { try { storage.setItem(KEYS.registerWait, JSON.stringify({ base: e.base, until: e.until, supplied: e.supplied })); } catch { /* this click still says it */ } }
+    if (e instanceof RegistrationWait) keepWait(storage, e);
     throw e;
   }
-  try { storage.setItem(KEYS.client, id); storage.removeItem(KEYS.registerWait); } catch { /* the flow below still carries it */ }
+  forgetWait(storage, base);
+  try { storage.setItem(KEYS.client, id); } catch { /* the flow below still carries it */ }
   return id;
 }
 

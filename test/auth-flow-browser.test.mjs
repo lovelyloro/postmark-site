@@ -22,7 +22,8 @@
 //     ever during a wait. THE ELEVENTH BROWSER: eleven browsers (each its own Chrome context and storage) behind ONE fixture address, its
 //     office across origins with the office's own CORS answers: ten stale browsers recover, the eleventh is refused with the office's
 //     own short wait, its clicks in both doors register nothing, the ten stay healthy, and once the wait is over nothing registers by
-//     itself, and one explicit click signs it in.
+//     itself, and one explicit click signs it in. A BROWSER THAT REFUSES THE WAIT'S WRITE still holds it for the page; A PAIR CHECK
+//     THAT CAN'T SAY during a wait leaves the door saying the wait (with no wait known, "sign-in unavailable" as ever).
 //   · CROSS-TAB AND A CHANGED BASE: while this tab is away at authorize, ANOTHER TAB rewrites the shared client id and points the browser
 //     at another office; the root exchange still goes to the office the flow began at, with its own client and callback, and never registers.
 //   · A REFUSED TOKEN WRITE (a full or forbidden localStorage) on the root callback, after an accepted exchange, still finishes the callback:
@@ -429,6 +430,54 @@ test("A HEALTHY CLIENT DURING A WAIT, at both doors: a cached id the office conf
       assert.deepEqual(road(o), { authorize: { at: "/api", client: "kept-client", callback: base + "/" }, token: { at: "/api", client: "kept-client", callback: base + "/" } }, `${name}: the wait stood in the way of a healthy id`);
       assert.equal(after.token?.access_token, "invented-session-token", `${name}: the reader is signed in`);
     } finally { await p.close(); }
+  }
+});
+
+// A BROWSER THAT REFUSES THE WAIT'S WRITE: localStorage reads and writes, sessionStorage too, but the wait's own key is refused (full, or
+// forbidden), and a mark is left so the test knows the refusal happened.
+const REFUSE_WAIT_WRITE = `(() => {
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) {
+    if (this === window.localStorage && k === "pm.oauth.register_wait") { set.call(window.sessionStorage, "invented.wait-write-refused", "1"); throw new DOMException("invented: the quota is full", "QuotaExceededError"); }
+    return set.call(this, k, v);
+  };
+})();`;
+
+test("A REFUSED WAIT WRITE, at both doors: the page holds the wait it was told, so its next clicks say it and register nothing", { skip: SKIP }, async () => {
+  await setup();
+  for (const [name, door] of Object.entries(DOORS)) {
+    const o = office({ register: slowDown(30) });
+    const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" }, { init: REFUSE_WAIT_WRITE });
+    try {
+      const s = await waits(p, o, door, IN_SECONDS, `${name}, the wait's write refused`);
+      assert.ok(secondsIn(s.text) <= 30 && secondsIn(s.text) >= 28, `${name}: ${s.text}`);
+      for (let k = 2; k <= 4; k++) await waits(p, o, door, IN_SECONDS, `${name}, the wait's write refused, click ${k}`);
+      assert.equal(o.count("register"), 1, `${name}: A CLICK DURING THE WAIT REGISTERED (the wait was lost with its refused write)`);
+      const kept = await p.evalJs(`({ refused: sessionStorage.getItem("invented.wait-write-refused"), stored: localStorage.getItem("pm.oauth.register_wait"), client: localStorage.getItem("pm.oauth.client_id") })`);
+      assert.deepEqual(kept, { refused: "1", stored: null, client: "stale-client" }, `${name}: the write was not refused, or the cache changed`);
+    } finally { await p.close(); }
+  }
+});
+
+test("A FAILED PAIR CHECK DURING A WAIT, at both doors: the door goes on saying the wait, registers nothing and authorizes nothing", { skip: SKIP }, async () => {
+  await setup();
+  const FAILS = NOT_A_MISS.filter(([w]) => /503|isn't JSON|network/.test(w));
+  for (const [name, door] of Object.entries(DOORS)) {
+    for (const [why, failure] of name === "header" ? FAILS : FAILS.slice(0, 1)) {
+      const o = office({ register: slowDown(30) });
+      const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" });
+      try {
+        const s = await waits(p, o, door, IN_SECONDS, `${name}, the refusal`);
+        o.check = failure;   // the office's pair check now can't say
+        for (let k = 2; k <= 3; k++) {
+          const again = await waits(p, o, door, IN_SECONDS, `${name}, ${why} during the wait, click ${k}`);
+          assert.equal(again.until, s.until, `${name}, ${why}: another wait`);
+          assert.deepEqual({ flow: again.flow, state: again.state, client: again.client }, { flow: null, state: null, client: "stale-client" }, `${name}, ${why}: a flow was begun or the cache changed`);
+        }
+        assert.equal(o.count("client-check"), 3);
+        assert.equal(o.count("register"), 1, `${name}, ${why}: registered during the wait`);
+      } finally { await p.close(); }
+    }
   }
 });
 

@@ -251,6 +251,86 @@ test("THE FALSIFIER, the words: the door names the limit and when to try again (
   assert.notEqual(waitLabel({ until: T0 + 7000, supplied: true }, { now: T0, clock }), "sign-in unavailable");
 });
 
+test("THE FALSIFIER, an early minute: a deadline that ends mid-minute is named by the minute AT OR AFTER it, never the one before", () => {
+  // the office's wait is "until the oldest counted hit ages out": almost never a whole minute
+  for (const [secs, want] of [[150, "09:03"], [330, "09:06"], [3570, "10:00"], [1500, "09:25"], [1500.001, "09:26"], [3599, "10:00"]])
+    assert.equal(waitLabel({ until: T0 + secs * 1000, supplied: true }, { now: T0, clock }), `${LIMIT_WORDS} Try again at ${want}`, `a ${secs} s wait`);
+  assert.equal(waitLabel({ until: T0 + 3645_000, supplied: false }, { now: T0, clock }), `${LIMIT_WORDS} Try again in an hour, at 10:01`, "the stated hour, ending 10:00:45");
+  assert.equal(waitLabel({ until: T0 + 3600_000, supplied: false }, { now: T0, clock }), `${LIMIT_WORDS} Try again in an hour, at 10:00`);
+});
+
+test("the gate is the TRUE deadline, not the named minute: a wait ending at 09:02:30 stands at 09:02:29.999 and is over at 09:02:30", async () => {
+  const until = T0 + 150_000;
+  const kept = () => storage({ [KEYS.client]: "stale-client", [KEYS.registerWait]: JSON.stringify({ base: "/api", until, supplied: true }) });
+  const o = office({ check: () => json(200, { valid: false }) });
+  await assert.rejects(chooseClient({ base: "/api", redirectUri: CALLBACK, storage: kept(), fetchImpl: o.fetchImpl, now: () => until - 1 }), RegistrationWait);
+  assert.equal(o.count("/oauth/register"), 0);
+  assert.equal(await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: kept(), fetchImpl: o.fetchImpl, now: () => until }), "fresh-client");
+  assert.equal(o.count("/oauth/register"), 1);
+});
+
+/** A localStorage that reads and writes, except the wait: that write is refused (full, or forbidden), as a browser may. */
+const refusingWait = (init) => { const s = storage(init); const set = s.setItem; s.setItem = (k, v) => { if (k === KEYS.registerWait) throw new Error("QuotaExceededError (invented)"); return set(k, v); }; return s; };
+
+test("THE FALSIFIER, a refused wait write: the page holds the wait it was told, so its next clicks register nothing, and healthy reuse still works", async () => {
+  let t = T0;
+  let valid = false;
+  const o = office({ check: () => json(200, { valid }), register: () => slowDown(30) });
+  const local = refusingWait({ [KEYS.client]: "stale-client" });
+  const first = await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: o.fetchImpl, now: () => t }).catch((e) => e);
+  assert.ok(first instanceof RegistrationWait); assert.equal(local.getItem(KEYS.registerWait), null, "the write was meant to be refused");
+  for (const dt of [1000, 10_000, 29_999]) {
+    t = T0 + dt;
+    const again = await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: o.fetchImpl, now: () => t }).catch((e) => e);
+    assert.ok(again instanceof RegistrationWait, "a later click was not told the wait");
+    assert.equal(again.until, T0 + 30_000);
+  }
+  assert.equal(o.count("/oauth/register"), 1, "A CLICK DURING THE WAIT REGISTERED (the wait was lost with its refused write)");
+  // the page's memory is this storage's: another browser's storage knows nothing of it
+  assert.equal(await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: storage(), fetchImpl: office().fetchImpl, now: () => t }), "fresh-client");
+  // a healthy id during the held wait is used, registering nothing
+  valid = true;
+  assert.equal(await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: o.fetchImpl, now: () => t }), "stale-client");
+  assert.equal(o.count("/oauth/register"), 1);
+  // over: the next miss registers once, and the held wait is forgotten
+  valid = false; t = T0 + 30_000;
+  const ok = office({ check: () => json(200, { valid: false }) });
+  assert.equal(await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: ok.fetchImpl, now: () => t }), "fresh-client");
+  assert.equal(ok.count("/oauth/register"), 1);
+});
+
+test("THE FALSIFIER, a failed pair check during a wait: the wait goes on being said, nothing is registered or authorized; with no wait, the generic failure as ever", async () => {
+  const NOT_SAID = [json(503, { error: "temporarily_unavailable" }), json(429, { error: "slow_down" }), json(200, { valid: "nope" }), new TypeError("Failed to fetch")];
+  // a wait established by a refusal (kept, or only held after a refused write), then the check can't say
+  for (const make of [storage, refusingWait]) {
+    let check = json(200, { valid: false });
+    const o = office({ check: () => check, register: () => slowDown(30) });
+    const local = make({ [KEYS.client]: "stale-client" });
+    await assert.rejects(chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: o.fetchImpl, now: () => T0 }), RegistrationWait);
+    for (const answer of NOT_SAID) {
+      check = answer;
+      const e = await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: local, fetchImpl: o.fetchImpl, now: () => T0 + 5000 }).catch((x) => x);
+      assert.ok(e instanceof RegistrationWait, `${make.name}: ${answer.status ?? answer.message}: the wait was traded for the generic failure`);
+      assert.equal(e.until, T0 + 30_000);
+      // nor does a sign-in begin: nothing in this tab's session, so nothing goes to authorize with an id nobody verified
+      const session = storage();
+      await assert.rejects(beginSignIn({ redirectUri: CALLBACK, returnTo: "/", local, session, fetchImpl: o.fetchImpl, now: () => T0 + 5000 }), RegistrationWait);
+      assert.equal(session.m.size, 0);
+    }
+    assert.equal(o.count("/oauth/register"), 1, `${make.name}: registered during the wait`);
+    assert.equal(local.getItem(KEYS.client), "stale-client");
+  }
+  // no wait known: the same failures stay the plain error, never a wait
+  for (const answer of NOT_SAID) {
+    const e = await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: storage({ [KEYS.client]: "c" }), fetchImpl: office({ check: () => answer }).fetchImpl, now: () => T0 }).catch((x) => x);
+    assert.ok(e instanceof Error && !(e instanceof RegistrationWait), String(e));
+  }
+  // and a wait that is over is no wait: the failure is plain again
+  const lapsed = storage({ [KEYS.client]: "c", [KEYS.registerWait]: JSON.stringify({ base: "/api", until: T0, supplied: true }) });
+  const e = await chooseClient({ base: "/api", redirectUri: CALLBACK, storage: lapsed, fetchImpl: office({ check: () => json(503, {}) }).fetchImpl, now: () => T0 }).catch((x) => x);
+  assert.ok(!(e instanceof RegistrationWait));
+});
+
 test("showWait: the button's own text says it (its accessible name), and its words come back when the wait is over, registering nothing", () => {
   const timers = []; const cleared = [];
   const setTimer = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
