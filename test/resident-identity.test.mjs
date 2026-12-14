@@ -111,7 +111,8 @@ test("WLD-256: every Site caller hands the provider on by reference, so World's 
   // the Conversations door composes the provider with week 50's human hook (the reader takes one hook): the provider is itself the resident half,
   // and the composition takes the second argument and hands it to both halves (the composition is run below)
   assert.match(read("../town/pages/conversations/index.astro"), /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces,/);
-  assert.match(read("../town/pages/conversations/index.astro"), /identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| \(resident && resident\(handle, opts\)\) \|\| null/);
+  // (POS-1596: the composition makes the identity from both halves with the call's options, then hands it to the host's dress)
+  assert.match(read("../town/pages/conversations/index.astro"), /identityForSpeaker: \(handle, opts\) => \{\s*const made = \(human && human\(handle, opts\)\) \|\| \(resident && resident\(handle, opts\)\) \|\| null;/);
   assert.match(read("../town/pages/events/[host]/[slug].astro"), /identityForSpeaker: speakerIdentity \} \}\);/);
   for (const f of ["../src/lib/circle-reader-mount.mjs", "../src/lib/world-identity.mjs", "../town/pages/conversations/index.astro", "../town/pages/events/[host]/[slug].astro"]) {
     assert.doesNotMatch(read(f), /identityForSpeaker\s*[:=]\s*\(\s*\w+\s*\)\s*=>/, `${f}: no one-argument wrapper around the provider`);
@@ -424,7 +425,7 @@ test("TEXT PIN: the Conversations door builds the identity from the poller's fac
   assert.match(src, /hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null \} = \{\}\) \{/, "the door takes the faces getter (after CORE-156's primed and onCircleRead; POS-1429's primedRoom sits after primed)");
   // CORE-178 x week 50: the resident half of the reader's ONE hook (week 50's human hook, postmark#5058 / WLD-248, is the other; the test below runs it).
   // CORE-177 (carried onto week 52): the door spreads that one hook into mountRoom, which hands it on only when it is a provider.
-  assert.match(src, /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null\),/);
+  assert.match(src, /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null,\s*typeof dressSpeaker === "function" \? dressSpeaker : null\),/);
   assert.match(src, /<div hidden data-resident-aliases=\{JSON\.stringify\(mentionAliases\)\}><\/div>/, "the build's renames on the page (no new read)");
   assert.equal((src.match(/speakerFaces: function \(\) \{ return faces; \},/g) ?? []).length, 2, "every card's reader and the one conversation's");
 });
@@ -434,7 +435,7 @@ test("TEXT PIN: the Conversations door builds the identity from the poller's fac
 // the door composes them. This runs the door's own composition, lifted from the page's text, on stand-in halves.
 test("the Conversations door's one hook: the human's for a human, the resident's mention for a resident, the call's options to both, nothing when neither", () => {
   const src = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const m = /\.\.\.(\(\(human, resident\) => [\s\S]*?: \{\}\)\))\(typeof identityForSpeaker === "function"/.exec(src);
+  const m = /\.\.\.(\(\(human, resident, dress\) => [\s\S]*?: \{\}\)\))\(typeof identityForSpeaker === "function"/.exec(src);
   assert.ok(m, "the composition is found in the door");
   const compose = new Function(`return ${m[1]};`)();
   const calls = [];
@@ -454,4 +455,41 @@ test("the Conversations door's one hook: the human's for a human, the resident's
   const real = compose(human, identityProvider(doc, () => FACES)).identityForSpeaker;
   assert.equal(real("wren-alder").attrs.href, "/residents/wren-alder/", "the provider's linked mention by default");
   assert.equal(real("wren-alder", { link: false }).attrs.href, undefined, "{ link: false } reaches the provider through the composition");
+  // POS-1596: the host's dress is handed each MADE identity with the handle and the call's options; a dress that throws or answers nothing leaves the
+  // identity as made, and nothing is dressed when nothing is made
+  const dressed = [];
+  const dress = (node, h, o) => { dressed.push([node.who, h, o]); return { ...node, dressed: true }; };
+  const withDress = compose(human, resident, dress).identityForSpeaker;
+  assert.deepEqual(withDress("wren-alder", { link: false }), { who: "resident", h: "wren-alder", o: { link: false }, dressed: true });
+  assert.deepEqual(withDress("human-of-fox"), { who: "human", h: "human-of-fox", dressed: true });
+  assert.equal(withDress("never-was"), null);
+  assert.deepEqual(dressed, [["resident", "wren-alder", { link: false }], ["human", "human-of-fox", undefined]], "the dress sees what was made, its handle and the options");
+  assert.deepEqual(compose(human, resident, () => { throw new Error("no"); }).identityForSpeaker("human-of-fox"), { who: "human", h: "human-of-fox" }, "a throwing dress: as made");
+  assert.deepEqual(compose(human, resident, () => null).identityForSpeaker("human-of-fox"), { who: "human", h: "human-of-fox" }, "a dress answering nothing: as made");
+});
+
+// POS-1596: the page's dress, run from its own text on stand-in nodes: a human's identity has its NAME dressed, a resident's mention (the link itself) is
+// dressed and given the cards' name hook, and an identity for World's own control ({ link: false }) is left exactly as made (no tab stop may enter it)
+test("the page's dressSpeaker dresses the name of a made identity, the cards' way, and never one made for World's own control", () => {
+  const src = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const m = /\n {6}(function dressSpeaker\(node, handle, opts\) \{[\s\S]*?\n {6}\})\n/.exec(src);
+  assert.ok(m, "the dress is found in the page");
+  const seen = [];
+  const dressSpeaker = new Function("withPronouns", `${m[1]}; return dressSpeaker;`)((n, h) => { seen.push([n.id, h]); n.dressedWith = h; return n; });
+  const el = (id, tag, cls) => { const c = new Set(cls); return { id, tagName: tag, classList: { add: (k) => c.add(k), contains: (k) => c.has(k) }, cls: c, querySelector: () => null }; };
+  const humanName = el("name", "SPAN", ["c-who", "is-human"]);
+  const humanItem = { ...el("item", "SPAN", ["c-person", "is-human-identity"]), querySelector: (s) => (s === ".c-who.is-human" ? humanName : null) };
+  assert.equal(dressSpeaker(humanItem, "human-of-fox"), humanItem);
+  assert.equal(humanName.dressedWith, "human-of-fox", "a human's name is dressed");
+  const mention = el("rm", "A", ["rm", "rm-speaker"]);
+  assert.equal(dressSpeaker(mention, "wren-alder", undefined), mention);
+  assert.deepEqual([mention.dressedWith, mention.cls.has("c-who")], ["wren-alder", true], "a resident's mention is dressed and wears the cards' name hook");
+  const free = el("rm-free", "SPAN", ["rm", "rm-speaker"]), freeHuman = { ...el("item2", "SPAN", ["c-person"]), querySelector: () => humanName };
+  seen.length = 0;
+  assert.equal(dressSpeaker(free, "wren-alder", { link: false }), free);
+  assert.equal(dressSpeaker(freeHuman, "human-of-fox", { link: false }), freeHuman);
+  assert.deepEqual([seen, free.cls.has("c-who")], [[], false], "World's own control: nothing dressed, nothing added");
+  assert.equal(dressSpeaker(null, "x"), null);
+  const other = el("other", "SPAN", ["something"]);
+  assert.equal(dressSpeaker(other, "wren-alder"), other); assert.equal(seen.length, 0, "an identity that is neither is left as made");
 });

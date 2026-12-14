@@ -120,7 +120,7 @@ test("PIN both hosts mount the World's reader through mountRoom: the Conversatio
   assert.match(CONVO, /import \{ mountRoom, officeSource \} from "@\/lib\/circle-reader-mount\.mjs";/);
   // (CORE-178 in the union of #491: and the speaker identity the door builds from the poller's faces, handed to the same setup)
   // (carried onto week 52: the identity is week 52's ONE hook, the human's else the resident's, spread in only when the host gave either half)
-  assert.match(CONVO, /const m = await mountRoom\(\{[\s\S]*?source,[\s\S]*?onState, onNavigate, circle,[\s\S]*?faceForSpeaker, hostOwnsHeader,[\s\S]*?\.\.\.\(\(human, resident\) => [\s\S]*?\{ identityForSpeaker: [^\n]*\n[\s\S]*?: null\),\s*\}\);/, "the door delegates, passing what it was given");
+  assert.match(CONVO, /const m = await mountRoom\(\{[\s\S]*?source,[\s\S]*?onState, onNavigate, circle,[\s\S]*?faceForSpeaker, hostOwnsHeader,[\s\S]*?\.\.\.\(\(human, resident, dress\) => [\s\S]*?\{ identityForSpeaker: [^\n]*\n[\s\S]*?: null\),\s*\}\);/, "the door delegates, passing what it was given");
   assert.equal(/loadReader\(/.test(CONVO), false, "and does not load the reader itself");
   assert.equal(/createCircleReader\(/.test(CONVO), false, "the door no longer builds the reader itself");
   assert.match(EVENT, /import \{ hostFaces, hostReaderOptions \} from "@\/lib\/conversation-host\.mjs";/);

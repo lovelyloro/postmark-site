@@ -558,6 +558,24 @@ for (const r of residentRoll as any[]) {
           return item;
         } catch (e) { return null; }
       }
+      // THE READER'S NAMES WEAR THEIR PRONOUNS AS THE CARDS' DO (POS-1596, CrimsonLace's H3 on week 52: on the one conversation "desktop hovering does not
+      // display the expected pronouns", a human's tap "does nothing", a resident's tap "immediately opens his resident profile"). The reader draws each
+      // speaker with the identity it is handed (a human by the hook above, a resident by the site's one mention, resident-identity.mjs), and that identity
+      // replaces its own name, so the pronouns the cards' names carry (withPronouns: the title a hover shows, `data-pronouns` a focus or a tap shows) never
+      // reached it. This dresses the name in each identity the same way, from the same sources, and gives a resident's mention the cards' name hook
+      // (`c-who`), so the one tap rule below (a first touch tap shows, a second follows the link) and its stylesheet are the cards' own. An identity for
+      // World's own control (`{ link: false }`, inside a button) is left exactly as made: nothing in it may take a tap or a key there.
+      function dressSpeaker(node, handle, opts) {
+        try {
+          if (!node || (opts && opts.link === false)) return node;
+          var h = String(handle == null ? "" : handle).trim();
+          var name = /^human-of-./.test(h) ? node.querySelector(".c-who.is-human") : node.tagName === "A" && node.classList.contains("rm") ? node : null;
+          if (!name) return node;
+          name.classList.add("c-who");
+          withPronouns(name, h);
+          return node;
+        } catch (e) { return node; }
+      }
 
       function threadNode(t) {
         var card = el("article", "c-thread" + (t.live ? " is-live" : ""));
@@ -1367,6 +1385,7 @@ for (const r of residentRoll as any[]) {
           faceForSpeaker: faceForSpeaker,
           speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these (WLD-248's human hook next)
           identityForSpeaker: identityForSpeaker,
+          dressSpeaker: dressSpeaker,   // POS-1596: each identity's name wears its pronouns as the cards' names do
           noteCaptions: noteCaptionsIn,
           hostOwnsHeader: true,
         }).then(function (m) {
@@ -1516,7 +1535,7 @@ for (const r of residentRoll as any[]) {
         var primed = sel.answer;
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
-          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,
+          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,
           speakerFaces: function () { return faces; },   // CORE-178: the same identity every card's reader wears
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
@@ -1872,12 +1891,44 @@ for (const r of residentRoll as any[]) {
       function closePronouns(except) {
         Array.prototype.forEach.call(document.querySelectorAll("[data-pronouns-open]"), function (n) { if (n !== except) n.removeAttribute("data-pronouns-open"); });
       }
+      // THE SHOWN PRONOUNS STAY WHOLE ON SCREEN (POS-1596: on a phone a resident's "he/him · tap again: profile" ran past the card's right edge and was cut).
+      // The note sits over its name; before it shows (a tap or a focus), it is fitted to the box that would cut it, the nearest scrolling or clipping
+      // ancestor and the window: no wider than that box, moved left as far as it must, and under the name when there is no room above.
+      function fitPronouns(t) {
+        try {
+          var r = t.getBoundingClientRect(), left = 0, right = document.documentElement.clientWidth, top = 0, bottom = document.documentElement.clientHeight, gap = 6;
+          for (var a = t.parentElement; a && a !== document.body; a = a.parentElement) {
+            var cs = getComputedStyle(a);
+            if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { var b = a.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+          }
+          var room = Math.max(0, right - left - 2 * gap), width = Math.min(room, 320);
+          var start = Math.max(left + gap, Math.min(r.left, right - gap - width));
+          t.style.setProperty("--pm-tip-left", Math.round(start - r.left) + "px");
+          t.style.setProperty("--pm-tip-max", Math.floor(width) + "px");
+          // over the name, as ever, unless there is no room there and more under it
+          if (r.top - top < 44 && bottom - r.bottom > r.top - top) t.setAttribute("data-pronouns-below", ""); else t.removeAttribute("data-pronouns-below");
+        } catch (e) { /* the note shows where it always did */ }
+      }
+      document.addEventListener("focusin", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest(".c-who[data-pronouns]") : null;
+        // where the browser's scroll to the focused name lands: this page scrolls smoothly, so the focus's scroll runs on for some frames after this
+        // event. The note is fitted each frame until the name has stopped moving (a second and a half at most); nothing on the page watches the scroll.
+        if (!t || !t.closest(".convo")) return;
+        var last = null, frames = 0;
+        (function step() {
+          if (document.activeElement !== t) return;
+          var top = t.getBoundingClientRect().top;
+          fitPronouns(t);
+          if (++frames < 90 && (frames < 3 || last === null || Math.abs(top - last) > 0.5)) { last = top; requestAnimationFrame(step); }
+        })();
+      });
       document.addEventListener("click", function (ev) {
         var t = ev.target && ev.target.closest ? ev.target.closest(".c-who[data-pronouns]") : null;
         if (!t || !t.closest(".convo")) { closePronouns(null); return; }
         if (!(ev.pointerType === "touch" || ev.pointerType === "pen")) return;
         if (t.hasAttribute("data-pronouns-open")) return;            // the second tap: the link is followed
         closePronouns(t);
+        fitPronouns(t);
         t.setAttribute("data-pronouns-open", "");
         if (t.tagName === "A") ev.preventDefault();
       }, true);
@@ -2067,7 +2118,7 @@ for (const r of residentRoll as any[]) {
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
       canReply: () => tokenIsFresh(__getTok()),
-      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null } = {}) {
+      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, dressSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null } = {}) {
         // CORE-156: the reader's reads go through here so that (1) a circle the page has ALREADY asked the office for is not asked for twice: `primed` is
         // that answer, handed to the reader for its first read of that circle and spent once; and (2) the page is told every circle answer the reader is
         // given (`onCircleRead(id, first, body)`), so it never asks again to learn what the reader just learned. Nothing here asks by itself.
@@ -2110,10 +2161,17 @@ for (const r of residentRoll as any[]) {
           // unchanged): postmark#5058 / WLD-248, the host's human identity (chip and chosen name) for a house's human; else CORE-178 / WLD-248, the
           // site's one resident mention from the faces the poller already read (`speakerFaces`, a getter: residents-meta's residents, or null until
           // they land). The two are complementary (each is null for the other's speakers); a per-call `{ link: false }` (WLD-256) reaches both.
-          ...((human, resident) => (human || resident
-            ? { identityForSpeaker: (handle, opts) => (human && human(handle, opts)) || (resident && resident(handle, opts)) || null }
+          // POS-1596: the host's `dressSpeaker(node, handle, opts)` then gives the made identity's name its pronouns, as the cards' names wear them; a
+          // dress that fails leaves the identity as it was made.
+          ...((human, resident, dress) => (human || resident
+            ? { identityForSpeaker: (handle, opts) => {
+                const made = (human && human(handle, opts)) || (resident && resident(handle, opts)) || null;
+                if (!made || !dress) return made;
+                try { return dress(made, handle, opts) || made; } catch { return made; }
+              } }
             : {}))(typeof identityForSpeaker === "function" ? identityForSpeaker : null,
-            typeof speakerFaces === "function" ? identityProvider(document, speakerFaces, { aliases: residentAliasesOf(document) }) : null),
+            typeof speakerFaces === "function" ? identityProvider(document, speakerFaces, { aliases: residentAliasesOf(document) }) : null,
+            typeof dressSpeaker === "function" ? dressSpeaker : null),
         });
         return m.ok ? { ok: true, reader: m.reader } : m;
       },
@@ -2642,10 +2700,13 @@ for (const r of residentRoll as any[]) {
     .convo .c-who[data-pronouns] { position: relative; }
     .convo .c-who[data-pronouns]:focus { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 3px; }
     .convo a.c-who[data-pronouns][data-pronouns-open]::after { content: attr(data-pronouns) " · tap again: profile"; }
+    /* POS-1596: placed and sized by fitPronouns (the script) so the whole note is on screen; it wraps rather than run out of its box */
     .convo .c-who[data-pronouns]:focus::after, .convo .c-who[data-pronouns][data-pronouns-open]::after {
-      content: attr(data-pronouns); position: absolute; left: 0; bottom: calc(100% + 0.35em); z-index: 3; white-space: nowrap;
+      content: attr(data-pronouns); position: absolute; left: var(--pm-tip-left, 0); bottom: calc(100% + 0.35em); z-index: 3;
+      width: max-content; max-width: var(--pm-tip-max, 20rem); white-space: normal; overflow-wrap: anywhere; text-align: left; text-decoration: none;
       padding: 0.25em 0.55em; border-radius: 6px; font: 0.72rem/1.3 var(--pm-mono); font-style: normal; letter-spacing: 0.02em;
       color: #f6e6c4; background: #0d1426; border: 1px solid rgba(232, 196, 139, 0.45);
     }
+    .convo .c-who[data-pronouns][data-pronouns-below]:focus::after, .convo .c-who[data-pronouns][data-pronouns-below][data-pronouns-open]::after { bottom: auto; top: calc(100% + 0.35em); }
   </style>
 </PostmarkLayout>
