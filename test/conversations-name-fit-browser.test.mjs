@@ -1,0 +1,193 @@
+// conversations-name-fit-browser.test.mjs — POS-1594: on the Conversations overview a message keeps a readable width whatever the length of the names
+// attributed to it (the human, the household and the resident beside them), RENDERED on the built site.
+//
+//   run-heavy node --test test/conversations-name-fit-browser.test.mjs      (a browser test is a heavy run: CRAFT/LANE-DISCIPLINE, STAR-223)
+//
+// THE BUG (CrimsonLace, week 52 H1 on the Testing site, 14 December 2026): "The published message was compressed into an extremely narrow column,
+// wrapping almost one character per line despite substantial unused space within the conversation card." A message row is a grid (conversation-host.css
+// § READING A ROOM): who · what they said · when. The names' column was `minmax(8.5rem, auto)`: an auto track grows to the names' whole one-line width
+// before the message's `1fr` is given anything, and a message that may break anywhere then has a single character's width left.
+//
+// WHY A BUILT PAGE: the row's look is three stylesheets together (conversation-host.css, the page's own style island and resident-mention.css, whose
+// `.rm` names do not wrap), so this serves dist-town/, where the cascade is the real one (conversations-pause-column-browser.test.mjs's harness).
+// THE OFFICE AND THE ROLL ARE INVENTED, in the browser's own requests: GET /api/world/conversations (two rooms talking) and the residents' faces
+// (/world-engine/residents-meta.json). Nothing leaves the local server; no resident speaks.
+// THE NAMES:
+//   · THE REPORTED ATTRIBUTION, as the tester's screenshots show it: "Crimson Lace, of The Maddox House UAT Retest" · beside "Elijah Rowan
+//     Hale-Maddox – UAT Poet", and the reported message;
+//   · THE LONGEST NAMES THIS BUILD CARRIES (its committed roll, read-only: residents-meta's longest is "Elijah Alistair Ashcroft", 24 characters; its
+//     baked human names are none, so a human's caption is the say record's own `speaker`, as on Testing). Testing's own roster was not readable
+//     (its /build.json answered an anonymous read 403), so these stand in, and the next ones are longer;
+//   · LONGER: a human caption at the page's own 120-character cap, beside a long spaced resident name; and an UNBROKEN stress: a 64-character name
+//     with no break in it, as a speaker and beside a human.
+// WHAT IT PROVES, at 1440 and at 390, for every message: the whole authored message is drawn (never cut), inside its row and its card, at a READABLE
+// width (desktop: at least half the row and 28em; phone: the row's whole width, as before); every name is inside the row; a row with a normal name keeps
+// its 8.5rem name column at 1440 (the rows still line up); the time stays on the message's first line at the row's right; Reply and Open stay under the
+// message; the beside resident keeps its face and its name.
+// WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
+
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const DIST = join(ROOT, "dist-town");
+const SKIP = existsSync(join(DIST, "conversations", "index.html")) ? false : "no built pages (dist-town/): nothing to render";
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
+function serveDist() {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent((req.url || "/").split("?")[0]);
+    let file = normalize(join(DIST, p));
+    if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403); return res.end(); }
+    try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
+    if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+// THE NAMES (see the head)
+const REPORTED = { human: "human-of-the-maddox-house-uat-retest", speaker: "Crimson Lace, of The Maddox House UAT Retest", beside: "elijah-rowan-hale-maddox", besideName: "Elijah Rowan Hale-Maddox – UAT Poet",
+  said: "Good morning from the Town Centre. Standing beside Elijah today as we begin our Week 52 testing." };
+const LONGEST_BUILT = { handle: "the-stone-and-the-lark", name: "Elijah Alistair Ashcroft" };
+const CAP_CAPTION = ("Marigold Seraphina Beaumont-Featherstonehaugh, of The Very Long and Winding House at the Far End of the Lantern Quay Retest").slice(0, 120);
+const LONG_SPACED = { handle: "wilhelmina-long-name", name: "Wilhelmina Theodora Augustina Cavendish-Montgomery of the Upper Lantern Quay – Poet" };
+const UNBROKEN = { handle: "unbroken-name", name: "Featherstonehaughcholmondeleymarjoribankswolstenholmebartholomews" };   // 64 characters, no break in it
+const NORMAL = { handle: "elm-e", name: "Elm" };
+const ROLL = Object.fromEntries([[REPORTED.beside, REPORTED.besideName], [LONGEST_BUILT.handle, LONGEST_BUILT.name], [LONG_SPACED.handle, LONG_SPACED.name], [UNBROKEN.handle, UNBROKEN.name], [NORMAL.handle, NORMAL.name]]
+  .map(([h, name], i) => [h, { name, avatar: null, color: ["#c9773a", "#5f8fd0", "#7aa35b", "#b0679e", "#c4a35a"][i], household: "Invented House", home: null }]));
+
+const MIN = 60_000;
+const SAID = "A line of ordinary length, the kind a resident says on a quay in the evening, long enough to need a few lines on a phone and one or two on a desk.";
+function townAnswer() {
+  const T0 = Date.now() - 30 * MIN;
+  let vid = 94000;
+  const voice = (handle, said, k, extra = {}) => ({ id: ++vid, handle, standing: /^human-of-/.test(handle) ? "household/human" : "the-town/resident", said, at: new Date(T0 + k * MIN).toISOString(), ...extra });
+  const room = (id, place, voices) => ({ id, live: true, place, at: { x: 0, y: 0 }, started: voices[0].at, latest: voices.at(-1).at, voice_count: voices.length, participants: [...new Set(voices.map((v) => v.handle))], voices });
+  return { now: 1, earshot_m: 60, settlement_since: new Date(Date.now() - 6 * 60 * MIN).toISOString(), closed: [], pinned: [], earlier: { source: "memory", remaining: 0, before: null },
+    live: [
+      room("t-quay", "the Quay Reach, the Town Centre", [
+        voice(NORMAL.handle, SAID, 1),
+        voice(REPORTED.human, REPORTED.said, 2, { speaker: REPORTED.speaker, house: "The Maddox House UAT Retest", house_slug: "the-maddox-house-uat-retest", beside: REPORTED.beside }),
+        voice(LONGEST_BUILT.handle, SAID, 3),
+      ]),
+      room("t-long", "the Far End of the Lantern Quay", [
+        voice("human-of-very-long-house", SAID, 4, { speaker: CAP_CAPTION, house: "The Very Long House", house_slug: "very-long-house", beside: LONG_SPACED.handle }),
+        voice(UNBROKEN.handle, SAID, 5),
+        voice("human-of-unbroken-house", SAID, 6, { speaker: `${UNBROKEN.name}, of ${UNBROKEN.name}`.slice(0, 120), house: UNBROKEN.name, house_slug: "unbroken-house", beside: UNBROKEN.handle }),
+        voice(NORMAL.handle, SAID, 7),
+      ]),
+    ] };
+}
+const EXPECTED_ROWS = 7;
+
+async function openPage(b, base, { width, height, mobile }) {
+  const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => b.send(m, p, sessionId);
+  await S("Page.enable"); await S("Runtime.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+  const json = (requestId, value) => S("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
+    body: Buffer.from(JSON.stringify(value)).toString("base64") }).catch(() => {});
+  const listener = (m) => {
+    if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = m.params;
+    const u = new URL(request.url);
+    if (u.origin === base && u.pathname === "/api/world/conversations" && request.method === "GET" && !/[?&](room|circle|before)=/.test(u.search)) return json(requestId, townAnswer());
+    if (u.origin === base && u.pathname === "/world-engine/residents-meta.json") return json(requestId, { residents: ROLL });
+    const local = u.origin === base && !u.pathname.startsWith("/api/");
+    (local ? S("Fetch.continueRequest", { requestId }) : S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
+  };
+  b.listeners.push(listener);
+  const loaded = new Promise((ok) => { const l = (m) => { if (m.sessionId === sessionId && m.method === "Page.loadEventFired") { b.listeners.splice(b.listeners.indexOf(l), 1); ok(); } }; b.listeners.push(l); });
+  const nav = await S("Page.navigate", { url: base + "/conversations/" });
+  assert.equal(nav.errorText, undefined, `the page did not open: ${nav.errorText}`);
+  await loaded;
+  const evalJs = async (expression) => {
+    const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+    return r.result.value;
+  };
+  const until = async (expr, what, ms = 15_000) => {
+    const end = Date.now() + ms;
+    for (;;) { if (await evalJs(expr)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 80)); }
+  };
+  return { evalJs, until, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await S("Target.closeTarget", { targetId }).catch(() => {}); } };
+}
+
+// every drawn message, measured: its row, its card, its words, its names, its time and its actions, in CSS px
+const ROWS = `(() => {
+  const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+  return [...document.querySelectorAll("[data-live] .c-thread li.c-voice")].map((li) => {
+    const said = li.querySelector(":scope > .c-said"), who = li.querySelector(":scope > .c-voice-who"), ago = li.querySelector(":scope > .c-ago"), acts = li.querySelector(":scope > .c-acts");
+    const card = li.closest(".c-thread"), beside = who.querySelector(".c-beside");
+    const names = [...who.querySelectorAll(".c-who")].map((n) => ({ text: n.textContent.trim(), box: box(n), rm: n.classList.contains("rm") }));
+    return { key: li.getAttribute("data-key"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
+        lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
+      who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
+      beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside") },
+      padRight: parseFloat(getComputedStyle(li).paddingRight),
+      pane: (() => { const p = li.closest(".c-voices"); return { scroll: p.scrollWidth, client: p.clientWidth }; })() };
+  });
+})()`;
+const AUTHORED = (() => { const t = townAnswer(); return new Set(t.live.flatMap((r) => r.voices.map((v) => v.said))); })();
+const inside = (inner, outer, slack = 0.5) => inner.left >= outer.left - slack && inner.right <= outer.right + slack;
+
+let server = null, browser = null, base = null;
+const chrome = SKIP ? null : findChrome();
+async function setup() {
+  if (browser) return;
+  assert.ok(chrome, "built pages exist but no Chrome was found (set CHROME_BIN): this must fail, not skip");
+  if (!server) { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }   // POS-1526: one server, never orphaned by a failed launch
+  browser = await launch(chrome);
+}
+after(async () => { await browser?.close(); server?.close(); });
+
+for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390", 390, 844, true]]) {
+  test(`at ${label}: every message keeps a readable width beside the reported, the longest and an unbroken name, inside its card, with its names, time and actions in place`, { skip: SKIP }, async () => {
+    await setup();
+    const p = await openPage(browser, base, { width, height, mobile });
+    try {
+      // the rows, and the faces landed (the beside resident is drawn as the site's mention, .rm, as on the town)
+      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${EXPECTED_ROWS} && document.querySelectorAll("[data-live] .c-beside .rm").length === 3`, "the seven rows, with the beside residents as mentions");
+      const rows = await p.evalJs(ROWS);
+      assert.equal(rows.length, EXPECTED_ROWS);
+      for (const r of rows) {
+        const why = `at ${label}, the row of ${r.names.map((n) => JSON.stringify(n.text)).join(" · ")}`;
+        assert.ok(AUTHORED.has(r.said.text), `${why}: the message drawn is not the whole authored one`);
+        assert.ok(r.said.scroll <= r.said.client + 1, `${why}: the message's words run past their own box`);
+        assert.ok(inside(r.said.box, r.row) && inside(r.said.box, r.card), `${why}: the message is not inside its row and card`);
+        assert.ok(r.pane.scroll <= r.pane.client + 1, `${why}: the pane scrolls sideways (${r.pane.scroll} > ${r.pane.client})`);
+        // READABLE: the width the words are given, measured
+        const floor = mobile ? 0.9 * r.row.width : Math.max(0.5 * r.row.width, 28 * r.said.em);
+        assert.ok(r.said.box.width >= floor, `${why}: THE MESSAGE IS SQUEEZED to ${r.said.box.width.toFixed(0)} px (${(r.said.box.width / r.said.em).toFixed(1)}em) of a ${r.row.width.toFixed(0)} px row; it needs ${floor.toFixed(0)}`);
+        for (const n of r.names) assert.ok(inside(n.box, r.row), `${why}: the name ${JSON.stringify(n.text)} runs out of the row (${n.box.left.toFixed(0)}–${n.box.right.toFixed(0)} in ${r.row.left.toFixed(0)}–${r.row.right.toFixed(0)})`);
+        assert.ok(inside(r.who, r.row), `${why}: the names' cell runs out of the row`);
+        // the time on the message's first line, at the row's right; Reply and Open under the words
+        assert.ok(r.ago, `${why}: no time`);
+        assert.ok(Math.abs(r.ago.right - (r.row.right - r.padRight)) <= 1, `${why}: the time is not at the row's right`);
+        assert.ok(r.ago.top < r.said.box.top + r.said.lineHeight, `${why}: the time fell below the message's first line`);
+        assert.ok(r.acts && r.acts.words.includes("Open") && r.acts.box.top >= r.said.box.bottom - 1 && inside(r.acts.box, r.row), `${why}: Open is not under the message, inside the row`);
+      }
+      // the beside attribution: its words, its resident's face and name (the mention)
+      const besides = rows.filter((r) => r.beside).map((r) => r.beside);
+      assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face, b.name]), [
+        [REPORTED.beside, "· beside", true, REPORTED.besideName], [LONG_SPACED.handle, "· beside", true, LONG_SPACED.name], [UNBROKEN.handle, "· beside", true, UNBROKEN.name]]);
+      assert.ok(rows.some((r) => r.names.some((n) => n.text === REPORTED.speaker)), "the reported human's caption is drawn");
+      // a normal name keeps the column it had (8.5rem at a desk: the rows' messages still start together)
+      if (!mobile) {
+        const rem = await p.evalJs(`parseFloat(getComputedStyle(document.documentElement).fontSize)`);
+        const normal = rows.filter((r) => r.names.length === 1 && r.names[0].text === NORMAL.name);
+        assert.equal(normal.length, 2);
+        for (const r of normal) assert.ok(Math.abs(r.who.width - 8.5 * rem) <= 1, `at ${label}: a normal name's column is ${r.who.width} px, not 8.5rem`);
+      }
+    } finally { await p.close(); }
+  });
+}
