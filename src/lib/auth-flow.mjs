@@ -91,7 +91,7 @@ export function waitLabel(wait, { now = Date.now(), clock = (ms) => new Date(ms)
   const limit = `Sign-in limit: ${REGISTRATION_LIMIT.attempts} registrations an hour per ${REGISTRATION_LIMIT.per}.`;
   const secs = Math.max(1, Math.ceil((wait.until - now) / 1000));
   if (!wait.supplied) return `${limit} Try again in an hour, at ${clock(wait.until)}`;
-  return secs < 120 ? `${limit} Try again in ${secs} seconds` : `${limit} Try again at ${clock(wait.until)}`;
+  return secs < 120 ? `${limit} Try again in ${secs} second${secs === 1 ? "" : "s"}` : `${limit} Try again at ${clock(wait.until)}`;
 }
 
 const waitTimers = new WeakMap();
