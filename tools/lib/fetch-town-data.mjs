@@ -1516,13 +1516,19 @@ export const SPARKS_GAP = "sparks.json: the office's public mark register (GET /
 export function sparkViewOfMark(m) {
   const d = m?.data && typeof m.data === "object" && !Array.isArray(m.data) ? m.data : {};
   const pick = (k) => (d[k] === undefined || d[k] === null || d[k] === "" ? {} : { [k]: d[k] });
+  // THE PICTURE (POS-1599, Jetto's ruling on POS-1597, 14 December 2026): "explicit `picture` first, otherwise the mark's `image`, and with neither
+  // there's no picture." An album entry's picture arrives as its mark's `image` (Wright's look, CORE-270: "Rei's picture does not show"), and this
+  // register's view wins over the event reads' (src/lib/sparks.mjs collectSparks), so it carries the fallback itself; the Office's sparkView does the
+  // same (POS-1598). A missing, null or empty value is no value, as `pick` reads it. The value is carried as served: what can be drawn is pictureOf's
+  // (src/lib/calendar.mjs) to say, unchanged.
+  const picture = pick("picture").picture ?? pick("image").image;
   return {
     id: m.slug,
     credit: { by: m.owner ?? d.by ?? null, household: m.household ?? d.household ?? null },
     body: m.body ?? null,
     accepted: true,
     ...(m.locked_window != null ? { accepted_window: Number(m.locked_window) } : {}),
-    ...pick("picture"), ...pick("image_prompt"), ...pick("recounting"),
+    ...(picture === undefined ? {} : { picture }), ...pick("image_prompt"), ...pick("recounting"),
     ...pick("experienced_at"), ...pick("experienced_until"),
     ...pick("rooms"), ...pick("event"), ...pick("circle"), ...pick("circle_path"), ...pick("acts"), ...pick("present"),
     ...(d.parent_spark ? { own_link: d.parent_spark } : {}),
