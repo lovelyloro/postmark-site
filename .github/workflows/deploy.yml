@@ -15,7 +15,9 @@ name: Deploy (snapshot -> dev; release proves the tag, the box publishes prod)
 # its subject cuts no tag (prod just refreshes at the standing tag).
 #
 # Three lanes, one build:
-#   - push to train/**        -> SNAPSHOT build -> dev.postmark.town webroot
+#   - push to the OPEN train  -> SNAPSHOT build -> dev.postmark.town webroot
+#                                (a push to any other train/** builds nothing:
+#                                see the open-train job below; POS-1396)
 #   - push to main (train PR merged; founder-approved) -> cut release tag ->
 #                                RELEASE build at that tag -> prod
 #   - push a release/* tag    -> RELEASE build  -> postmark.town webroot (prod)
@@ -24,8 +26,8 @@ name: Deploy (snapshot -> dev; release proves the tag, the box publishes prod)
 #
 # The one-writer law stands: THIS workflow is the only writer of
 # /var/www/postmark-town-site/ (prod) and /var/www/postmark-dev-site/ (dev).
-# Train push = dev deploy. Approved merge = tag = prod deploy. Nothing else
-# touches prod.
+# Open-train push = dev deploy. Approved merge = tag = prod deploy. Nothing
+# else touches prod.
 
 on:
   push:
@@ -40,9 +42,27 @@ on:
         type: choice
         options: [snapshot, release]
 
+# TWO LOCKS (POS-1396). Groups are repository-wide, shared by workflow-level
+# and job-level concurrency alike (GitHub: "another job or workflow using the
+# same concurrency group in the repository").
+#
+# 1. This one, the run's own, says which runs supersede which. Prod runs share
+#    deploy-prod and the newest cancels the rest, unchanged. A dev run's group
+#    is its own ref's: deploy-dev-<ref> for a push, deploy-dev-dispatch-<ref>
+#    for a dispatched snapshot. So a push to the frozen train, which builds
+#    nothing (open-train, below), never cancels the open train's run. A dev
+#    run never cancels a running one; it waits, and a newer one replaces it
+#    while it waits (one pending per group).
+# 2. The deploy job's, deploy-dev, is the dev webroot's one writer lock: every
+#    dev deploy (a push to any train, a dispatch) takes it, so two rsyncs never
+#    write /var/www/postmark-dev-site/ at once. It is named deploy-dev on
+#    purpose: that is the run-level group of every run of the deploy.yml
+#    before this change (train/2026-w52 keeps that file until it ships), so
+#    those runs and these share one lock. No run's own group above may be
+#    deploy-dev, or that run's deploy job would wait on its own run.
 concurrency:
-  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && 'prod' || 'dev' }}
-  cancel-in-progress: true
+  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && 'prod' || (github.event_name == 'push' && format('dev-{0}', github.ref) || format('dev-dispatch-{0}', github.ref)) }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release' }}
 
 jobs:
   cut-release-tag:
@@ -91,6 +111,40 @@ jobs:
           git push origin "refs/tags/$TAG"
           echo "cut $TAG at $(git rev-parse --short HEAD)"
 
+  # DEV FOLLOWS THE OPEN TRAIN ONLY (POS-1396; postmark-internal SHIPPING.md
+  # § 2.6, Darko 2026-11-23: "Dev keeps following the open train"). From the
+  # freeze until the frozen release ships, two trains take pushes: the open
+  # one, and the frozen release (tested on UAT) taking fixes and take-mains.
+  # A push to the frozen train, or to a train not named for a week
+  # (train/birthday-dev), leaves dev alone, and this job's log, notice and
+  # summary say why. The decision is tools/dev-follow.mjs (the office's
+  # newest-train rule, test/dev-follow.test.mjs); town-seam and deploy run on
+  # a train push only when it says dev=true. A failed read of origin's trains
+  # fails this job, and then nothing deploys. Pushes only: a dispatched
+  # snapshot run is a person's deliberate act and skips this job.
+  open-train:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/train/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      dev: ${{ steps.decide.outputs.dev }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # origin's trains as they are now, not as the push saw them: a newer
+      # train cut since this push makes this one no longer open.
+      - name: Is this push the open train?
+        id: decide
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git ls-remote --heads origin 'refs/heads/train/*' > "$RUNNER_TEMP/train-heads.txt"
+          node tools/dev-follow.mjs --branch "$BRANCH" --heads "$RUNNER_TEMP/train-heads.txt"
+
   # THE SNAPSHOT LANE READS THE TOWN'S POTS FRESH (2026-10-17). The funding
   # seam (pots.json · deeds.json · economy.json) is checkout-coupled: only
   # tools/extract-seam.mjs over a Town checkout can fold it, and the office API
@@ -105,8 +159,12 @@ jobs:
   # job holds the EC2 key, so town code never runs in it; only the three JSON
   # files cross over, as an artifact. Snapshot lane only, by the same test the
   # concurrency group uses: the release lane's data is the box's to refresh.
+  #
+  # On a train push it runs only when open-train says dev=true (skipped
+  # open-train: a dispatched snapshot run, which never asks).
   town-seam:
-    if: ${{ !(startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') }}
+    needs: [open-train]
+    if: ${{ !cancelled() && (needs.open-train.result == 'skipped' || needs.open-train.outputs.dev == 'true') && !(startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -166,11 +224,25 @@ jobs:
           retention-days: 3
 
   deploy:
-    needs: [cut-release-tag, town-seam]
+    needs: [cut-release-tag, town-seam, open-train]
     # town-seam is skipped on the release lane and must succeed on the
     # snapshot lane: a failed fold stops the dev deploy rather than shipping
-    # the committed seam.
-    if: ${{ !cancelled() && (needs.cut-release-tag.result == 'success' || needs.cut-release-tag.result == 'skipped') && (needs.town-seam.result == 'success' || needs.town-seam.result == 'skipped') }}
+    # the committed seam. open-train runs on train pushes only, and there it
+    # must say dev=true (POS-1396): a push to a train that isn't the open one,
+    # or a failed read of the trains, deploys nothing.
+    if: ${{ !cancelled() && (needs.cut-release-tag.result == 'success' || needs.cut-release-tag.result == 'skipped') && (needs.town-seam.result == 'success' || needs.town-seam.result == 'skipped') && (needs.open-train.result == 'skipped' || needs.open-train.outputs.dev == 'true') }}
+    # The dev webroot's writer lock (see the workflow's concurrency, above).
+    # A running deploy is never cancelled here: a newer one waits, so no rsync
+    # is cut off mid-copy, and the newest waiting one replaces older waiters.
+    # The price is a newer deploy waiting out the running one's build and
+    # rsync (6 to 8 minutes) instead of replacing it. Prod's group is unique
+    # to its run, so prod's deploy waits on nothing new: its release lane
+    # builds and stops, and the box publishes prod. A deploy skipped by the
+    # `if` above is meant to take no lock: GitHub's docs don't say so, so the
+    # first frozen-train push during an open-train deploy is the receipt.
+    concurrency:
+      group: ${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && format('deploy-prod-run-{0}', github.run_id) || 'deploy-dev' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Decide the lane
