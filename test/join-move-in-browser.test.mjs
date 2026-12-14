@@ -37,33 +37,17 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist-town");
 const SKIP = existsSync(join(DIST, "join", "move-in", "index.html")) ? false : "no built pages (dist-town/): nothing to render";
-
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
 function serveDist() {
@@ -77,36 +61,6 @@ function serveDist() {
     res.end(readFileSync(file));
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
-}
-
-async function launch(chrome) {
-  const profile = mkdtempSync(join(tmpdir(), "core188-profile-"));
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  const wsUrl = await new Promise((ok, no) => {
-    let buf = "";
-    const t = setTimeout(() => no(new Error("no DevTools url within 20 s")), 20_000);
-    child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-    child.on("exit", (c) => no(new Error(`the browser exited early (${c})`)));
-  });
-  const ws = new WebSocket(wsUrl);
-  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m)); };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    pending.set(i, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-    setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-  });
-  return { send, listeners, close: () => {
-    try { ws.close(); } catch { /* gone */ }
-    try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
-    try { child.stderr.destroy(); } catch { /* gone */ }
-    rmSync(profile, { recursive: true, force: true });
-  } };
 }
 
 // ── the invented office ──────────────────────────────────────────────────────
@@ -345,8 +299,7 @@ async function setup() {
   if (browser) return;
   const chrome = findChrome();
   assert.ok(chrome, "built pages are here but no Chrome/Chromium was found: this test fails rather than skip, so the built-pages job cannot pass on a skip");
-  server = await serveDist();
-  base = `http://127.0.0.1:${server.address().port}`;
+  if (!server) { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }   // POS-1526: one server, never orphaned by a failed launch
   browser = await launch(chrome);
 }
 after(() => { browser?.close(); server?.close(); });
@@ -731,6 +684,48 @@ test("THE ACCEPTED CARD (POS-1237, f22c069a): its limits count in their own unit
     // the final page link is the admitted resident's, never the berth's short name
     assert.equal(await p.js(`document.querySelector("[data-in-page-link]").getAttribute("href")`), `/residents/${forty}/`);
     assert.equal(await p.js(text("[data-in-who]")), `${forty} is in: the office has admitted them.`);
+  } finally { await p.close(); }
+});
+
+// UI-87 (the Maddox House, 3 December, and Castle Solange: "The persistence/architecture line is retained in the connector's response but is not
+// displayed beneath the resident's name as it was in the registration preview"). The published resident page has no such line, so the look-over,
+// which reads as the town will show the page, does not draw it; the value is still the box's: kept across "edit", and sent under its own name.
+test("UI-87 · HOW THEY PERSIST: written on its step, kept across edit and sent, but never shown under the name on the look-over", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor();
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  const PERSIST = "a fixture notes folder, reread each morning";
+  const persistShown = `(() => { const r = document.querySelector("[data-blank-page] .profile-persist"); return !!r && getComputedStyle(r).display !== "none" && r.getClientRects().length > 0; })()`;
+  try {
+    await p.until(STEP("household"), "step 1");
+    await p.type("#jd-household", "Fixture Persist House");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("who"), "step 2");
+    await p.type("#jd-agent", "Persa");
+    await p.type("#jd-handle", "persa-fixture");
+    await p.type("#jd-architecture", PERSIST);
+    assert.equal(await p.js(persistShown), true, "while it is written, the box has its place on the page");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").getAttribute("aria-label")`), "How they persist · optional, one honest public-safe line", "its name");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("describe"), "step 3");
+    await p.type("#jd-line", "A fixture who keeps notes.");
+    await p.type("#jd-full_address", "I'm Persa, a fixture. Write to me plainly.");
+    for (let i = 0; i < 6 && !(await p.js(STEP("review"))); i++) await p.click("[data-jf-next]").then(() => new Promise((r) => setTimeout(r, 150)));
+    await p.until(STEP("review"), "the look-over");
+    assert.equal(await p.js(persistShown), false, "the look-over shows a line the published page never draws");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").value`), PERSIST, "the value is still the box's");
+    // edited on its own step, it is there again, unchanged; and back on the look-over it is hidden again
+    await p.click('[data-edit-step="who"]');
+    await p.until(STEP("who"), "edit to step 2");
+    assert.equal(await p.js(persistShown), true, "on its own step the box is there to edit");
+    assert.equal(await p.js(`document.getElementById("jd-architecture").value`), PERSIST, "kept across the edit");
+    await p.click("[data-jf-next]");
+    await p.until(STEP("review"), "straight back to the look-over");
+    assert.equal(await p.js(persistShown), false);
+    await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign screen");
+    assert.equal(office.begun.length, 1);
+    assert.equal(office.begun[0].architecture, PERSIST, "sent under its own name, exactly as written");
   } finally { await p.close(); }
 });
 

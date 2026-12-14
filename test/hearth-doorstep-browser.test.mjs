@@ -25,33 +25,17 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareEntry } from "../src/lib/hearth/entries.mjs";
+import { PROFILE_PREFIX, findChrome, launch } from "./helpers/chrome.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist-town");
 const SKIP = existsSync(join(DIST, "households")) ? false : "no built pages (dist-town/): nothing to render";
-
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
 
 // ── the household and the invented design ────────────────────────────────────
 
@@ -96,44 +80,6 @@ function serveDist() {
     res.end(body);
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
-}
-
-// DETACHED, so the whole browser is one process group that `close` kills as one. `startMs` is the real 20 s startup limit; the argument exists only so
-// the failure-path tests below need not wait it out. CORE-144's lifecycle (conversations-circles.test.mjs § launch): the child is detached and its stderr
-// piped, so a start that FAILS (the timeout, an early exit, a refused socket) reaps the child, its pipe and its profile, and its timer is cleared, or the
-// dead launch keeps the process alive and the job hangs instead of failing with its real error.
-async function launch(chrome, { startMs = 20_000 } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), "ui59-profile-"));
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  const reap = () => {
-    if (child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } } }
-    try { child.stderr.destroy(); } catch { /* gone */ }
-    rmSync(profile, { recursive: true, force: true });
-  };
-  let ws;
-  try {
-    const wsUrl = await new Promise((ok, no) => {
-      let buf = "";
-      const t = setTimeout(() => no(new Error(`no DevTools url within ${startMs / 1000} s`)), startMs);
-      child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-      child.on("exit", (c) => { clearTimeout(t); no(new Error(`the browser exited early (${c})`)); });
-    });
-    ws = new WebSocket(wsUrl);
-    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error(`the DevTools socket did not open (${wsUrl})`)); });
-  } catch (e) { try { ws?.close(); } catch { /* gone */ } reap(); throw e; }
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  // each CDP call's 30 s timer is cleared when its answer comes, so a settled call holds no timer
-  ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m)); };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    const t = setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-    pending.set(i, (m) => { clearTimeout(t); return m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result); });
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-  });
-  return { send, listeners, close: () => { try { ws.close(); } catch { /* gone */ } reap(); } };
 }
 
 // ── the invented office (POS-1311's shape, the ready producer d391dec7's) ──────
@@ -336,7 +282,7 @@ test("UI-59 FIX 3: a full lens that loses a held resident newer than the build c
 // ── a failed browser start leaves nothing behind (CORE-144's lifecycle, FIX 3 item 1) ──────────────────────────────────────────────────────────────
 // The "browser" is a shell script, so no Chrome is needed and the real limits are not waited out. Each path must FAIL with its real error, promptly, and
 // leave no live child, no open pipe and no profile folder: a timeout (it never reports), an early exit, and a DevTools socket that refuses.
-const profiles = () => readdirSync(tmpdir()).filter((n) => n.startsWith("ui59-profile-")).sort();
+const profiles = () => readdirSync(tmpdir()).filter((n) => n.startsWith(PROFILE_PREFIX)).sort();
 const pipes = () => process.getActiveResourcesInfo().filter((r) => r === "PipeWrap").length;
 async function failedStart(script, startMs, error) {
   const dir = mkdtempSync(join(tmpdir(), "ui59-fake-chrome-"));

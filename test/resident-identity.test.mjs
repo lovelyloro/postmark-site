@@ -112,7 +112,7 @@ test("WLD-256: every Site caller hands the provider on by reference, so World's 
   // and the composition takes the second argument and hands it to both halves (the composition is run below)
   assert.match(read("../town/pages/conversations/index.astro"), /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces,/);
   assert.match(read("../town/pages/conversations/index.astro"), /identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| \(resident && resident\(handle, opts\)\) \|\| null/);
-  assert.match(read("../town/pages/events/[host]/[slug].astro"), /identityForSpeaker: speakerIdentity \}\)/);
+  assert.match(read("../town/pages/events/[host]/[slug].astro"), /identityForSpeaker: speakerIdentity \} \}\);/);
   for (const f of ["../src/lib/circle-reader-mount.mjs", "../src/lib/world-identity.mjs", "../town/pages/conversations/index.astro", "../town/pages/events/[host]/[slug].astro"]) {
     assert.doesNotMatch(read(f), /identityForSpeaker\s*[:=]\s*\(\s*\w+\s*\)\s*=>/, `${f}: no one-argument wrapper around the provider`);
   }
@@ -238,13 +238,16 @@ test("toFace: a page that holds the site's own build faces hands them through as
 test("TEXT PIN: the event page's room caller hands the reader the identity, from the build's faces on its circles section (no new read)", () => {
   const src = readFileSync(new URL("../town/pages/events/[host]/[slug].astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(src, /import \{ mentionAliases, publicFaces \} from "@\/lib\/resident-mentions\.mjs";/, "the build's own faces and renames");
-  assert.match(src, /const speakerFaces = carriesSpeakerFaces\(sections\) \? publicFaces\(residents\.map\(\(r\) => r\.handle\)\) : \{\};/, "F1: carried whenever the section can mount a reader");
-  assert.match(src, /const speakerAliases = carriesSpeakerFaces\(sections\) \? mentionAliases : \{\};/);
-  assert.match(src, /data-rooms=\{JSON\.stringify\(roomIds\)\} data-faces=\{JSON\.stringify\(speakerFaces\)\} data-aliases=\{JSON\.stringify\(speakerAliases\)\}/, "carried on the circles section, with the build's renames");
+  // (the union of #491 into #488 CORE-177: the faces and renames ride as #488's liveFaces/liveAliases, under this one F1 rule, which also covers the roster
+  // repaint; the room is drawn through room-voices.mjs, whose fallback mounts the ONE reader with these options, so the page itself calls no mountRoom)
+  assert.match(src, /const liveFaces = carriesSpeakerFaces\(sections\) \? publicFaces\(residents\.map\(\(r\) => r\.handle\)\) : null;/, "F1: carried whenever the section can mount a reader");
+  assert.match(src, /const liveAliases = carriesSpeakerFaces\(sections\) \? mentionAliases : null;/);
+  assert.match(src, /data-rooms=\{JSON\.stringify\(roomIds\)\} data-faces=\{liveFaces \? JSON\.stringify\(liveFaces\) : undefined\} data-aliases=\{liveAliases \? JSON\.stringify\(liveAliases\) : undefined\}/, "carried on the circles section, with the build's renames");
   assert.match(src, /import \{ identityProvider \} from "@\/lib\/resident-identity\.mjs";/);
   assert.match(src, /const speakerIdentity = identityProvider\(document, \(\) => evFaces, \{ toFace: \(f\) => f, aliases: evAliases \}\);/);
-  assert.match(src, /mountRoom\(\{ doc: document, host: reader, roomId: id, [^\n]*, identityForSpeaker: speakerIdentity \}\)/, "the one mountRoom call hands it on");
-  assert.equal((src.match(/mountRoom\(/g) ?? []).length, 1, "still one reader");
+  assert.match(src, /drawRoomVoices\(\{ doc: document, card: box, reader, roomId: id, [^\n]*aliases: evAliases,\s*readerOptions: \{[^\n]*identityForSpeaker: speakerIdentity \} \}\)/, "the room's one drawing hands it on, with the renames for its drawn lines");
+  assert.equal((src.match(/drawRoomVoices\(/g) ?? []).length, 1, "still one drawing (and through it one reader)");
+  assert.equal((src.match(/mountRoom\(/g) ?? []).length, 0, "the page mounts no reader of its own");
   assert.doesNotMatch(src.slice(src.indexOf("THE CIRCLES ISLAND")), /fetch\([^)]*residents-meta/, "no new read of the residents");
 });
 
@@ -419,7 +422,8 @@ test("TEXT PIN: the Conversations door builds the identity from the poller's fac
   assert.doesNotMatch(door, /import "@\/styles\//, "the door's module imports no stylesheet (the browser harness serves it raw)");
   for (const m of door.matchAll(/^\s*import [^;]*?from "(@\/[^"]+)"/gm)) assert.match(m[1], /^@\/lib\//, `the door imports only @/lib modules: ${m[1]}`);
   assert.match(src, /hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null \} = \{\}\) \{/, "the door takes the faces getter (after CORE-156's primed and onCircleRead; POS-1429's primedRoom sits after primed)");
-  // CORE-178 x week 50: the resident half of the reader's ONE hook (week 50's human hook, postmark#5058 / WLD-248, is the other; the test below runs it)
+  // CORE-178 x week 50: the resident half of the reader's ONE hook (week 50's human hook, postmark#5058 / WLD-248, is the other; the test below runs it).
+  // CORE-177 (carried onto week 52): the door spreads that one hook into mountRoom, which hands it on only when it is a provider.
   assert.match(src, /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null\),/);
   assert.match(src, /<div hidden data-resident-aliases=\{JSON\.stringify\(mentionAliases\)\}><\/div>/, "the build's renames on the page (no new read)");
   assert.equal((src.match(/speakerFaces: function \(\) \{ return faces; \},/g) ?? []).length, 2, "every card's reader and the one conversation's");

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { publicHumanProfile } from "../src/lib/human-profile.mjs";
+import { createRoomDrawing } from "../src/lib/room-drawing.mjs";
 
 const page = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8");
 const start = page.indexOf("var HUMAN_NAMES");
@@ -71,8 +72,46 @@ test("hostile text is cleaned and capped, and a prototype key is not a name", ()
 });
 
 test("the human's face takes its letter from the chosen name", () => {
-  assert.match(page, /function humanMonogram\(handle, caption\) \{\s*return monogramOf\(chosenName\(handle\) \|\| cleanName\(caption, 120\) \|\| \(Object\.prototype\.hasOwnProperty\.call\(CAPTIONS, handle\) \? CAPTIONS\[handle\] : ""\) \|\| handle\.replace\(\/\^human-of-\/, ""\), "\?"\);/);
+  assert.match(page, /function humanMonogram\(handle, caption\) \{\s*return humanInitialOf\(chosenName\(handle\) \|\| cleanName\(caption, 120\) \|\| \(Object\.prototype\.hasOwnProperty\.call\(CAPTIONS, handle\) \? CAPTIONS\[handle\] : ""\) \|\| handle\.replace\(\/\^human-of-\/, ""\)\);/);
   assert.match(page, /var chip = el\("span", "c-face is-human", humanMonogram\(handle\)\);/);
+});
+
+// POS-1562 (Castle Solange, week 50: "[Emily], of Mirror Shard House" takes its letter from the bracket, so her face shows "[" rather than E).
+// Jetto, 12 December: "The human initial skips opening punctuation and takes the first letter or number, and the written name stays exactly as
+// chosen." The page's own helpers are lifted and RUN: the naming code above, then the face's (monogramOf … humanInitialOf).
+const faceStart = page.indexOf("function monogramOf");
+const faceEnd = page.indexOf("function faceNode", faceStart);
+assert.ok(faceStart > -1 && faceEnd > faceStart, "the face's letter code is where this suite expects it");
+const faceBody = page.slice(faceStart, faceEnd);
+function loadFaces(names) {
+  const window = { __pmHumanNames: names };
+  return new Function("window", `${body}\n${faceBody}\nreturn { humanOf, humanMonogram, monogramOf };`)(window);
+}
+const NAMED = (town) => [{ slug: "mirror-shard-house", name: "Mirror Shard House", humanProfile: publicHumanProfile({ town_name: town }) }];
+
+test("POS-1562 · a chosen name that opens with punctuation gives its first letter to the human's face; the name is said exactly as chosen", () => {
+  const f = loadFaces(bake(NAMED("[Ember]")));
+  assert.equal(f.humanMonogram("human-of-mirror-shard-house"), "E", "the bracket is skipped");
+  assert.equal(f.humanOf("human-of-mirror-shard-house"), "[Ember], of Mirror Shard House", "and the written name keeps its bracket");
+  for (const [town, letter] of [["(Ash)", "A"], ["“Quill”", "Q"], ["…wren", "W"], ["— Moth", "M"], ["¿Sol?", "S"]]) {
+    assert.equal(loadFaces(bake(NAMED(town))).humanMonogram("human-of-mirror-shard-house"), letter, `${town} → ${letter}`);
+  }
+});
+
+test("POS-1562 · an ordinary name, a number-led name, a name with no letter, and no name at all keep their faces", () => {
+  assert.equal(loadFaces(bake(NAMED("ember"))).humanMonogram("human-of-mirror-shard-house"), "E", "an ordinary name: its first letter, upper-cased");
+  assert.equal(loadFaces(bake(NAMED("[7] Lanterns"))).humanMonogram("human-of-mirror-shard-house"), "7", "the first letter OR NUMBER");
+  assert.equal(loadFaces(bake(NAMED("Élodie"))).humanMonogram("human-of-mirror-shard-house"), "É", "a letter outside ASCII is a letter");
+  assert.equal(loadFaces(bake(NAMED("🌙"))).humanMonogram("human-of-mirror-shard-house"), "🌙", "no letter or number at all: the first grapheme, as before");
+  const none = loadFaces(bake([{ slug: "fox-hearth", name: "Fox Hearth", humanProfile: null }]));
+  assert.equal(none.humanMonogram("human-of-fox-hearth"), "F", "no chosen name: the slug's letter, as before");
+  assert.equal(none.humanMonogram("human-of-"), "?", "the missing-name floor");
+});
+
+test("POS-1562 · a RESIDENT's initial is untouched: monogramOf still takes the first grapheme", () => {
+  const f = loadFaces({});
+  assert.equal(f.monogramOf("[Ember]", "x"), "[", "the resident disc's helper is not the human's");
+  assert.equal(f.monogramOf("", ""), "?");
 });
 
 // Lyra's brief (postmark#5058): a statement says its own public `speaker` caption; the list and the reader say the newest one read.
@@ -125,11 +164,16 @@ test("the page hands the circle reader a human-only identity, and the late-capti
 });
 
 // Facet's review of #526 at 3fa7dad: a re-caption with unchanged counts must still redraw, and the reader's own answers must teach names.
-const SIG = page.slice(page.indexOf("      function roomSig(t)"), page.indexOf("      // ONE MESSAGE, drawn"));
+// (CORE-177, carried onto week 52: the room drawing, roomSig with it, is the shared src/lib/room-drawing.mjs, and the page hands it its own `humanOf` and
+// `captionOf`; so this runs the shared drawing's real roomSig with the page's own naming code, and pins that the page hands both over)
 function loadSig(names) {
-  const window = { __pmHumanNames: names };
-  return new Function("window", `var faces = null; function canReply() { return false; }\n${body}\n${SIG}\nreturn { roomSig };`)(window);
+  const { humanOf, captionOf } = load(names);
+  const drawing = createRoomDrawing({ doc: null, el: null, faceNode: null, personLink: null, dateTimeOf: null, humanOf, captionOf, canReply: () => false, facesKey: () => null });
+  return { roomSig: drawing.roomSig };
 }
+test("the page hands the shared drawing its own naming code (the captions that decide a redraw)", () => {
+  assert.match(page, /personLink: personLink, humanOf: humanOf,[^\n]*\n[^\n]*\n[^\n]*\n\s*captionOf: captionOf, agoOf: agoOf,/);
+});
 
 test("a room whose lines are re-captioned, with the same ids and counts, is a changed room and redraws", () => {
   const { roomSig } = loadSig(bake(HOUSES));

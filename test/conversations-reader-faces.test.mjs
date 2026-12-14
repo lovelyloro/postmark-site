@@ -115,8 +115,13 @@ test("the page's mount door forwards the provider the same way, and the inline p
   // human identity hook and its captions. The reader is handed ONE hook: the human's, else the resident's mention (each is null for the other's speakers).
   // POS-1429 added `primedRoom` (a #t… room link's one ask, handed on for the reader's first room read), after `primed`.
   assert.match(page, /async mount\(host, roomId, \{ onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null \} = \{\}\)/);
-  assert.match(page, /\.\.\.\(typeof faceForSpeaker === "function" \? \{ faceForSpeaker \} : \{\}\)/, "only when the page gave one");
-  assert.match(page, /\.\.\.\(hostOwnsHeader === true \? \{ hostOwnsHeader: true \} : \{\}\)/, "the header option goes on only when strictly true");
+  // CORE-177 (carried onto week 52): the door mounts through the site's ONE reader setup (mountRoom), with its own CORE-156 source, handing on what it was
+  // given; mountRoom is where the face provider goes on only when given and the header option only when strictly true (the MOUNT pins below), the same
+  // rule for every host. Week 52's ONE identity hook (the composition pinned next) is spread into that same setup only when the host gave either half.
+  assert.match(page, /const m = await mountRoom\(\{\s*doc: document, host, roomId, source,[\s\S]*?faceForSpeaker, hostOwnsHeader,[\s\S]*?\.\.\.\(\(human, resident\) => [\s\S]*?: null\),\s*\}\);/,
+    "the door hands its source, both options and the one identity hook to the one setup, as given");
+  assert.match(MOUNT, /\.\.\.\(hostOwnsHeader === true \? \{ hostOwnsHeader: true \} : \{\}\)/, "the header option goes on only when strictly true");
+  assert.match(MOUNT, /\.\.\.\(typeof identityForSpeaker === "function" \? \{ identityForSpeaker \} : \{\}\)/, "the identity goes on only when it is a provider");
   assert.match(page, /\{ identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| \(resident && resident\(handle, opts\)\) \|\| null \}/, "one hook: the human's, else the resident's, the per-call options to both");
   assert.match(page, /\(typeof identityForSpeaker === "function" \? identityForSpeaker : null,\s*typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null\)/, "each half only when the host gave it");
   assert.match(page, /rec\.ready = h\.mount\(host, String\(t\.id\), \{[\s\S]*?\},\s*faceForSpeaker: faceForSpeaker,\s*speakerFaces: function \(\) \{ return faces; \},[^\n]*\n\s*identityForSpeaker: identityForSpeaker,[^\n]*\n\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true,/, "ensureReader is a card's one mount, and the page says it owns the header (after the card's own onNavigate)");
@@ -129,9 +134,12 @@ test("the page's mount door forwards the provider the same way, and the inline p
 });
 
 test("the face sits in the byline's own flow (about 20px, no gutter), and the human chip keeps the page's dashed style", () => {
-  const css = page.match(/\.convo \.cr-head-line > \.c-face \{([^}]*)\}/)?.[1] ?? "";
+  // CORE-177: the faces' rules moved, word for word, to the stylesheet the Conversations page and the event page both import
+  const HOST_CSS = readFileSync(new URL("../src/styles/conversation-host.css", import.meta.url), "utf8");
+  assert.match(page, /^import "@\/styles\/conversation-host\.css";$/m, "the Conversations page wears it");
+  const css = HOST_CSS.match(/\.convo \.cr-head-line > \.c-face \{([^}]*)\}/)?.[1] ?? "";
   assert.match(css, /width: 20px; height: 20px/);
   assert.match(css, /display: inline-grid/);
   assert.ok(!/position:\s*absolute|padding-left|margin-left/.test(css), "no gutter on the statement");
-  assert.match(page, /\.convo \.c-face\.is-human \{/);
+  assert.match(HOST_CSS, /\.convo \.c-face\.is-human \{/);
 });

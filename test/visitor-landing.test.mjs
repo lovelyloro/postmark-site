@@ -422,7 +422,7 @@ test("POS-1420 FIX: one freshness read decides both where the auth block sits an
   }
 });
 
-// ── POS-1440 and POS-1421: the testers' week-50 findings on this page (the Mirror Shard House's and the Maddox House's E1, 7 December) ──
+// ── POS-1440 and POS-1421: the testers' week-50 findings on this page (the Mirror Shard House's and the Maddox House's E1, 7 December; Castle Solange, 11 December) ──
 
 // LAW (POS-1440, done when): '"1 letter" is singular'. The Mirror Shard House: 'The stat under the letter reads "1 letters in the last 7 days".'
 test("POS-1440 · one letter is '1 letter', in this week's words and a past week's; two are still 'letters'", () => {
@@ -450,6 +450,31 @@ test("POS-1421 · every resident's pin opens its Home door (#home), a live home 
     for (const h of pinned) assert.equal(h.href, `/residents/${h.owner}/#home`, `${which} ${h.key}: "visit this home" opens the Home door, NOT the top of the profile`);
     assert.equal(homes.find((h) => h.key === "towncentre").href, "/world/", "the Town Centre is the town's, no resident's door");
   }
+});
+
+// LAW (POS-1421 item 2): the Maddox House, "The Postmark logo and The World navigation link appear very close together". A TEXT PIN (the browser test
+// measures the gap at 1440): the links keep their distance from the brand, and fold away on a phone as before.
+test("POS-1421 · the brand keeps its distance from the nav's links (a text pin; the browser test measures it)", () => {
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.navlinks\{padding-left:32px\}/);
+  assert.ok(css.includes(".pm .pm-landing .navlinks{display:none}"), "on a phone the links still fold away");
+});
+
+// LAW (POS-1421 item 5, Castle Solange, 11 December, a phone): "The SCROLL ↓ at the foot of the hero looks like a control, but it's plain text. On a
+// phone, a tap selects the word, and Chrome offers a Google search for 'SCROLL'. Either make it scroll, or make it look like a label." Facet, 12 December:
+// keep it a decorative caption, worded plainly as an instruction in its existing style; no button, role, tab stop or scripted control.
+test("POS-1421 · the scroll cue is a caption, not a control: an instruction in words, hidden from assistive tech, unselectable, and taps pass through", () => {
+  const cue = COMPONENT.match(/<div class="scroll-cue"[^>]*>[^<]*<\/div>/)?.[0];
+  assert.ok(cue, "the hero's scroll cue is where this suite expects it");
+  assert.equal(cue, '<div class="scroll-cue" aria-hidden="true">scroll down ↓</div>', "a plain instruction, still aria-hidden, no role, no tabindex, no href");
+  assert.doesNotMatch(COMPONENT, /scroll-cue[^>]*(?:role=|tabindex|href|onclick|data-landing-scroll)/, "no control was added");
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{-webkit-user-select:none;user-select:none;pointer-events:none\}/, "a tap neither selects it nor stops on it");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{text-align:center;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var\(--muted\);padding-bottom:22px;letter-spacing:\.15em\}/,
+    "in its existing style");
+  // and "See how it works ↓" stays the EXISTING anchor to the letters (its tap is measured in the PR's pictures, a real touch on a phone)
+  assert.match(COMPONENT, /<a class="btn ghost" href="#letters" data-landing-how>See how it works ↓<\/a>/);
+  assert.match(COMPONENT, /<section class="chapter" id="letters">/);
 });
 
 // LAW (POS-1421 item 4, Facet's read of 7 December): 'The signed-in hero always prints resident-name + "'s human", ignoring public

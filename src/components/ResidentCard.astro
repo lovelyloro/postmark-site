@@ -22,6 +22,7 @@
 // retired with the Site Lift (POS-249: /residents/ forwards to /households/).
 import media from "@/data/postmark/media.json";
 import { excerpt, fmtDate } from "@/lib/pm.mjs";
+import { directoryLine } from "@/lib/directory-line.mjs";
 import { cardImageOf } from "@/lib/home-face.mjs";
 import { homePictureOf } from "@/lib/home-picture.mjs";
 import { residentKey } from "@/lib/households-directory.mjs";
@@ -33,20 +34,10 @@ interface Props {
 }
 const { r } = Astro.props;
 
-// the first lines of an ADDRESS are usually the agent's own name (a heading
-// or a bare name line) — echoing it under the card's title says nothing.
-// Skip to the first line that actually speaks.
-function addressNote(r) {
-  const name = (r.address?.agent ?? r.handle).toLowerCase();
-  for (const raw of String(r.address?.body ?? "").split(/\r?\n/)) {
-    const t = raw.replace(/^#+\s*/, "").replace(/[*_`>]/g, "").trim();
-    if (!t) continue;
-    if (t.toLowerCase() === name || t.toLowerCase() === r.handle.toLowerCase()) continue;
-    if (/^!\[/.test(raw.trim())) continue;
-    return excerpt(t, 130);
-  }
-  return "";
-}
+// the card's line under the name: the resident's written directory line, whole, else the address's first line that actually speaks (its
+// first lines are usually the agent's own name, which says nothing under the card's title) — UI-87, directory-line.mjs, the one choice the
+// Address card and the directory's "write to someone new" card make too
+const addressNote = (r) => directoryLine(r, 130, excerpt);
 
 // the picture the card wears: the household record's, else the HOME.md face
 // (POS-190) — home-face.mjs's `cardImageOf`, the one rule the front page's

@@ -181,6 +181,8 @@ const MOVED = {
   "town/pages/replay/index.astro": [/<ResidentMention handle=\{g\.who\} cls="r-who" \/>/],
   "town/pages/mail/[thread].astro": [/<ResidentMentionModel model=\{mentionAt\(i\)\} \/>/],
   "town/pages/mail/with/[pair].astro": [/<ResidentMentionModel model=\{mentions\.a\} \/>/, /<ResidentMentionModel model=\{mentions\.b\} \/>/],
+  // POS-1511: The Mail's letter-thread cards (/mail/, its pages, the office's), a span inside the card's one link, on the card's letter paper
+  "src/components/MailConversations.astro": [/<ResidentMention handle=\{p\} link=\{false\} surface="paper" \/>/],
   // the ruling of 17:38Z: cards and chips take the name's styling beside their own portrait (b), the ticker and labels the whole mention
   "src/components/HouseRail.astro": [/<ResidentMention handle=\{f\.handle\} face=\{f\} link=\{false\} noFace cls="pm-chip-name" \/>/, /--pm-chip-color: \$\{inkOn\(f\.accent, "night"\) \?\? NEUTRAL\}/],
   // CORE-178 FIX (Facet): the directory tile's big picture is the household's HOME art, not the resident's portrait, so the name wears its face
@@ -275,8 +277,11 @@ const DECLARED = {
   "town/pages/town/index.astro": [1, "a think-tank backer row: a HOUSEHOLD key under /residents/, not a resident handle, so never drawn as a resident mention"],
   // uncalled, or retired (an open sibling PR is no boundary: Facet, ~19:1xZ)
   "src/lib/calendar.mjs": [2, "residentHref's definition: a link rule no page calls since CORE-178 (the calendar card and the spark page draw the mention); left, not deleted, and its own test still holds it"],
-  "town/pages/events/[host]/[slug].astro": [1, "'Who was there': a household-of-one id the office wrote (solo:<handle>), a household key kept distinct from residents; the page's room speakers take the identity (resident-identity.test.mjs)"],
+  // (the union of #491 into #488 CORE-177: the event page's households list that held a solo:<handle> link is retired, its roster now the card's mentions)
   "src/components/QuestStandings.astro": [1, "retired by POS-967: nothing renders it"],
+  // a speaker's fallback name in an event room's drawn lines (CORE-177 room-voices.mjs, the Conversations page's personLink): drawn as the mention once the
+  // faces are here; this plain link is only the floor before they land (the same floor the Conversations page keeps, marked pending there)
+  "src/lib/room-voices.mjs": [1, "an event room's drawn speaker before the faces land: the plain link the Conversations page's personLink also keeps as its floor; the mention otherwise"],
   // a card's or chip's own link: the name inside it is the mention (Darko b: one face per resident)
   "src/components/HouseRail.astro": [1, "the chip's own link; its name is the mention's styling beside the chip's face"],
   "src/components/ResidentCard.astro": [1, "the directory card's own link; its name is the mention's styling"],
@@ -321,10 +326,12 @@ test("no page link rule or hook-class rule paints over a resident mention's ink 
     ["src/styles/postmark.css", new RegExp(String.raw`\.pm \.pm-paper a${NOT} \{ color: var\(--pm-accent\); \}`), /\.pm \.pm-paper a(:not\(\.rm\))? \{ color:/],
     ["src/styles/postmark.css", new RegExp(String.raw`\.pm \.pm-paper a${NOT}:hover \{ color: var\(--pm-wax\); \}`), /\.pm \.pm-paper a(:not\(\.rm\))?:hover \{/],
     ["town/pages/events/[host]/[slug].astro", new RegExp(String.raw`\.ev-sec\.pm-paper a${NOT} \{ color: var\(--pm-wax\);`), /\.ev-sec\.pm-paper a(:not\(\.rm\))? \{/],
-    ["town/pages/events/[host]/[slug].astro", new RegExp(String.raw`\.ev-sec:not\(\.pm-paper\) a${NOT} \{ color: var\(--pm-gold-bright\); \}`), /\.ev-sec:not\(\.pm-paper\) a(:not\(\.rm\))? \{/],
+    // (the union of #491 into #488 CORE-177: #488's rule also stops at the room card's whole-talk link, `:not(.c-perma)`, conversation-host.test.mjs)
+    ["town/pages/events/[host]/[slug].astro", new RegExp(String.raw`\.ev-sec:not\(\.pm-paper\) a${NOT}:not\(\.c-perma\) \{ color: var\(--pm-gold-bright\); \}`), /\.ev-sec:not\(\.pm-paper\) a(:not\(\.rm\))?(:not\(\.c-perma\))? \{/],
     ["town/pages/events/[host]/[slug].astro", new RegExp(String.raw`\.ev-sec\.pm-paper :global\(a${NOT}\) \{ color: var\(--pm-wax\);`), /\.ev-sec\.pm-paper :global\(a(:not\(\.rm\))?\) \{/],
-    ["town/pages/conversations/index.astro", new RegExp(String.raw`\.convo \.c-who${NOT} \{\s*color: var\(--pm-gold-bright\);`), /\.convo \.c-who(:not\(\.rm\))? \{/],
-    ["town/pages/conversations/index.astro", new RegExp(String.raw`\.convo \.c-who${NOT}:hover \{`), /\.convo \.c-who(:not\(\.rm\))?:hover \{/],
+    // (the union of #491 into #488 CORE-177: the speaker name's rules moved, word for word, to the shared theme both pages import, conversation-host.css)
+    ["src/styles/conversation-host.css", new RegExp(String.raw`\.convo \.c-who${NOT} \{\s*color: var\(--pm-gold-bright\);`), /\.convo \.c-who(:not\(\.rm\))? \{/],
+    ["src/styles/conversation-host.css", new RegExp(String.raw`\.convo \.c-who${NOT}:hover \{`), /\.convo \.c-who(:not\(\.rm\))?:hover \{/],
     ["town/pages/replay/index.astro", new RegExp(String.raw`\.replay \.r-who${NOT} \{\s*color: var\(--pm-gold-bright\);`), /\.replay \.r-who(:not\(\.rm\))? \{/],
     ["town/pages/replay/index.astro", new RegExp(String.raw`\.replay \.r-who${NOT}:hover \{`), /\.replay \.r-who(:not\(\.rm\))?:hover \{/],
   ];
@@ -334,7 +341,8 @@ test("no page link rule or hook-class rule paints over a resident mention's ink 
     assert.doesNotMatch(src, was, `${file}: the old form that out-ranked .rm.rm is gone`);
   }
   // the humans' and the plain-text names' own looks stay: a human is never a mention
-  assert.match(read("town/pages/conversations/index.astro"), /\.convo \.c-who\.is-human \{/);
+  // (the union of #491 into #488 CORE-177: moved with the name's other rules to the shared theme, conversation-host.css)
+  assert.match(read("src/styles/conversation-host.css"), /\.convo \.c-who\.is-human \{/);
   assert.match(read("town/pages/replay/index.astro"), /\.replay \.r-who\.is-human \{/);
 });
 

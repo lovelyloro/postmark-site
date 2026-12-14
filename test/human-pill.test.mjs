@@ -110,3 +110,31 @@ test("the site writes nothing: no POST, key or token reaches the profile, and th
   assert.ok(!/fetch\(|method:\s*["']P|authorization|Bearer|localStorage/i.test(files), "no write path, no token");
   assert.match(read("src/lib/human-profile.mjs"), /oauth\/human\?household=/);
 });
+
+// POS-1562 (Castle Solange, week 50, on a phone: "What the edit link holds ('your town name, pronouns and a short line') is hover text. On a touch
+// phone, a long-press opens Android's link menu instead, so a phone user never sees it."). Where nothing hovers, the SAME link says what it holds, in
+// its title's own words; a hovering pointer keeps the short word and the title. No new control. The accessible name CONTAINS the whole visible
+// wording of each branch (Facet's own review of #610: the touch phone shows "edit your town name, pronouns and a short line", and a name of only
+// "edit the household human's profile" no longer held the words a reader sees or a voice user says), then keeps what the link is for. The
+// rendered proof is the PR's pictures (390, a touch phone, against 1440).
+test("POS-1562 · on a touch screen the owner's edit link says what it holds, in the same link, with no new control", () => {
+  const rail = read("src/components/HouseRail.astro");
+  const link = rail.match(/<a class="pm-subrail-human" data-house-human-edit[\s\S]*?<\/a>/)?.[0];
+  assert.ok(link, "the owner's entry is where this suite expects it");
+  assert.match(link, /title="set your human profile: your town name, pronouns and a short line, on the office's own page \(a browser sign-in\)"/, "the hover title stays for a pointer");
+  assert.match(link, /\{entry\.set \? "edit" : "set your human profile"\}<span class="pm-subrail-human-why">\{entry\.set \? " your town name, pronouns and a short line" : ": your town name, pronouns and a short line"\}<\/span>/,
+    "the purpose, in the title's own words, inside the same link");
+  // each branch's accessible name holds that branch's whole visible wording (the touch reading, which contains the pointer's short word), as one run
+  const [, setName, unsetName] = link.match(/aria-label=\{entry\.set \? "([^"]*)" : "([^"]*)"\}/) ?? [];
+  assert.ok(setName && unsetName, "the accessible name is the aria-label, one for each branch");
+  assert.ok(setName.startsWith("edit your town name, pronouns and a short line"), `set: "${setName}" holds the visible "edit your town name, pronouns and a short line"`);
+  assert.ok(unsetName.startsWith("set your human profile: your town name, pronouns and a short line"), `not yet set: "${unsetName}" holds the visible words`);
+  assert.match(setName, /the household human's profile/, "and still says whose profile it is");
+  assert.match(unsetName, /the household's human/);
+  assert.equal((link.match(/<a /g) ?? []).length, 1, "one link: no second control");
+  assert.match(link, /<a class="pm-subrail-human" data-house-human-edit href=\{entry\.href\} hidden/, "still shipped hidden, shown only by the owner check");
+  const css = rail.slice(rail.indexOf("<style>"));
+  assert.match(css, /\.pm-subrail-human-why \{ display: none; \}/, "a hovering pointer keeps the short word");
+  assert.match(css, /@media \(hover: none\) \{\s*\.pm-subrail-human-why \{ display: inline; \}/, "where nothing hovers, the words show");
+  assert.match(css, /\.pm-subrail-human \{ flex: 0 1 auto; max-width: 100%;/, "and the pill may wrap, never widen the row");
+});

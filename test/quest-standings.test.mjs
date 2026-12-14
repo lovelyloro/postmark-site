@@ -10,7 +10,7 @@
 // ✦ beside it. The fix is a modifier on the standings row only, with a named
 // grid area for every child and the two quest fields free to wrap. These are
 // source reads, because `npm test` runs without a build; the rendered proof
-// at 375 and 1280 is qa-shots/quest-standings-shots.mjs.
+// at 375 and 1280 is qa-shots/_archived/quest-standings-shots.mjs.
 
 import test from "node:test";
 import assert from "node:assert/strict";
