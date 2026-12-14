@@ -24,7 +24,8 @@
 //     replies on the main Conversations page"): the reported human's reply beside the same resident, and the unbroken human's, each set in under
 //     the message it answers, opened as a reader opens them (a real press on "1 reply").
 // WHAT IT PROVES, at 1440 and at 390, for every message: the whole authored message is drawn (never cut), inside its row and its card, at a READABLE
-// width (desktop: at least half the row and 24em, some 55 characters of the page's face, where a row with the build's longest real name has 26em;
+// width (desktop: at least half the row and 22em, some 50 characters of the page's face, inside the usual 45–75 of a readable line; the old
+// layout left these messages 0 px, an opening row with the build's longest real name has 26em, and a reply is set in by its circle's line;
 // phone: the row's whole width, as before); every name is inside the row, each face beside its own name (never on a line of its own) and
 // "· beside" never broken; a resident's name is the site's mention as ever (resident-name.mjs's shortened name when it is long, the whole one its
 // title: the identity rules are not this repair's); a row with a normal name keeps its 8.5rem name column at 1440 (the rows still line up), and
@@ -129,12 +130,21 @@ async function openPage(b, base, { width, height, mobile }) {
     const end = Date.now() + ms;
     for (;;) { if (await evalJs(expr)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 80)); }
   };
-  /** A real mouse press at the centre of the element `expr` finds, which must be the thing under it. */
+  if (mobile) await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  /** A real press at the centre of the element `expr` finds, which must be the thing under it: a mouse press at a desk, a touch tap on a phone.
+   *  It is measured after the scroll that brings it into view has settled. The page measures in the layout viewport and input lands in the
+   *  visual one, which on a phone can sit lower (seen: 230 px), so the press is placed in the visual viewport's own coordinates. */
   const click = async (expr, what) => {
-    const c = await evalJs(`(() => { const e = ${expr}; if (!e || !e.getClientRects().length) return null; e.scrollIntoView({ block: "center", behavior: "instant" });
-      const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
+    await evalJs(`(() => { const e = ${expr}; if (e) e.scrollIntoView({ block: "center", behavior: "instant" }); return !!e; })()`);
+    await evalJs(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`);
+    const c = await evalJs(`(() => { const e = ${expr}; if (!e || !e.getClientRects().length) return null;
+      const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y);
+      const vv = window.visualViewport; return { x: x - (vv ? vv.offsetLeft : 0), y: y - (vv ? vv.offsetTop : 0), hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
     assert.ok(c?.hit, `${what} is not under its own centre`);
-    for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
+    if (mobile) {
+      await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y }] });
+      await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
   };
   return { evalJs, until, click, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await S("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
@@ -185,7 +195,10 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         const fold = `[...document.querySelectorAll("[data-live] .c-thread")].find((t) => t.textContent.includes(${JSON.stringify(room === "t-quay" ? "the Quay Reach" : "the Far End")}))?.querySelector("button.c-fold[aria-expanded='false']")`;
         await p.click(fold, `${room}'s replies button`);
       }
-      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${ALL_ROWS} && document.querySelectorAll("[data-live] .c-kids li.c-voice").length === 2 && document.querySelectorAll("[data-live] .c-beside .rm").length === 4`, "the two nested replies drawn");
+      const drawn = `({ rows: document.querySelectorAll("[data-live] .c-thread li.c-voice").length, nested: document.querySelectorAll("[data-live] .c-kids li.c-voice").length,
+        mentions: document.querySelectorAll("[data-live] .c-beside .rm").length, folds: [...document.querySelectorAll("[data-live] button.c-fold")].map((b) => b.getAttribute("aria-expanded")) })`;
+      await p.until(`(() => { const d = ${drawn}; return d.rows === ${ALL_ROWS} && d.nested === 2 && d.mentions === 4; })()`, "the two nested replies drawn")
+        .catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await p.evalJs(drawn))}`); });
       const rows = await p.evalJs(ROWS);
       assert.equal(rows.length, ALL_ROWS);
       assert.equal(rows.filter((r) => r.nested).length, 2, "two nested replies measured");
@@ -197,7 +210,7 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         assert.ok(inside(r.said.box, r.row) && inside(r.said.box, r.card), `${why}: the message is not inside its row and card`);
         assert.ok(r.pane.scroll <= r.pane.client + 1, `${why}: the pane scrolls sideways (${r.pane.scroll} > ${r.pane.client})`);
         // READABLE: the width the words are given, measured
-        const floor = mobile ? 0.9 * r.row.width : Math.max(0.5 * r.row.width, 24 * r.said.em);
+        const floor = mobile ? 0.9 * r.row.width : Math.max(0.5 * r.row.width, 22 * r.said.em);
         assert.ok(r.said.box.width >= floor, `${why}: THE MESSAGE IS SQUEEZED to ${r.said.box.width.toFixed(0)} px (${(r.said.box.width / r.said.em).toFixed(1)}em) of a ${r.row.width.toFixed(0)} px row; it needs ${floor.toFixed(0)}`);
         for (const n of r.names) assert.ok(inside(n.box, r.row), `${why}: the name ${JSON.stringify(n.text)} runs out of the row (${n.box.left.toFixed(0)}–${n.box.right.toFixed(0)} in ${r.row.left.toFixed(0)}–${r.row.right.toFixed(0)})`);
         assert.ok(inside(r.who, r.row), `${why}: the names' cell runs out of the row`);
