@@ -42,16 +42,27 @@ on:
         type: choice
         options: [snapshot, release]
 
-# Prod runs share one group. A dev push's group is its own train's
-# (deploy-dev-refs/heads/train/<name>): a newer push to the same train
-# cancels the older run, but a push to another train never cancels this one.
-# Without that, a push to the frozen train, which builds nothing (open-train,
-# below), would still cancel a running open-train deploy and leave dev on its
-# previous build, or half-copied (POS-1396). A dispatched snapshot run keeps
-# deploy-dev.
+# TWO LOCKS (POS-1396). Groups are repository-wide, shared by workflow-level
+# and job-level concurrency alike (GitHub: "another job or workflow using the
+# same concurrency group in the repository").
+#
+# 1. This one, the run's own, says which runs supersede which. Prod runs share
+#    deploy-prod and the newest cancels the rest, unchanged. A dev run's group
+#    is its own ref's: deploy-dev-<ref> for a push, deploy-dev-dispatch-<ref>
+#    for a dispatched snapshot. So a push to the frozen train, which builds
+#    nothing (open-train, below), never cancels the open train's run. A dev
+#    run never cancels a running one; it waits, and a newer one replaces it
+#    while it waits (one pending per group).
+# 2. The deploy job's, deploy-dev, is the dev webroot's one writer lock: every
+#    dev deploy (a push to any train, a dispatch) takes it, so two rsyncs never
+#    write /var/www/postmark-dev-site/ at once. It is named deploy-dev on
+#    purpose: that is the run-level group of every run of the deploy.yml
+#    before this change (train/2026-w52 keeps that file until it ships), so
+#    those runs and these share one lock. No run's own group above may be
+#    deploy-dev, or that run's deploy job would wait on its own run.
 concurrency:
-  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && 'prod' || (github.event_name == 'push' && format('dev-{0}', github.ref) || 'dev') }}
-  cancel-in-progress: true
+  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && 'prod' || (github.event_name == 'push' && format('dev-{0}', github.ref) || format('dev-dispatch-{0}', github.ref)) }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release' }}
 
 jobs:
   cut-release-tag:
@@ -220,6 +231,18 @@ jobs:
     # must say dev=true (POS-1396): a push to a train that isn't the open one,
     # or a failed read of the trains, deploys nothing.
     if: ${{ !cancelled() && (needs.cut-release-tag.result == 'success' || needs.cut-release-tag.result == 'skipped') && (needs.town-seam.result == 'success' || needs.town-seam.result == 'skipped') && (needs.open-train.result == 'skipped' || needs.open-train.outputs.dev == 'true') }}
+    # The dev webroot's writer lock (see the workflow's concurrency, above).
+    # A running deploy is never cancelled here: a newer one waits, so no rsync
+    # is cut off mid-copy, and the newest waiting one replaces older waiters.
+    # The price is a newer deploy waiting out the running one's build and
+    # rsync (6 to 8 minutes) instead of replacing it. Prod's group is unique
+    # to its run, so prod's deploy waits on nothing new: its release lane
+    # builds and stops, and the box publishes prod. A deploy skipped by the
+    # `if` above is meant to take no lock: GitHub's docs don't say so, so the
+    # first frozen-train push during an open-train deploy is the receipt.
+    concurrency:
+      group: ${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && format('deploy-prod-run-{0}', github.run_id) || 'deploy-dev' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Decide the lane
