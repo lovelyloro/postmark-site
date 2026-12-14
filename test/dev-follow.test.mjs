@@ -6,8 +6,8 @@
 // dev.postmark.town alone and its run says why; a push to the open train still deploys dev".
 //
 // What these read: the pure decision (tools/dev-follow.mjs), its CLI as the workflow runs it (a
-// real `git ls-remote --heads`-shaped file, $GITHUB_OUTPUT in a temp dir), deploy.yml's concurrency
-// group (its expression lifted out and run), and deploy.yml's text for the wiring no behavioural
+// real `git ls-remote --heads`-shaped file, $GITHUB_OUTPUT in a temp dir), deploy.yml's two
+// concurrency locks (their expressions lifted out and run), and deploy.yml's text for the wiring no behavioural
 // test here reaches (labelled as pins). Nothing reaches GitHub or the
 // box. The train names are invented shapes, not a read of origin.
 
@@ -170,32 +170,74 @@ test("pin: the open-train job runs on train pushes, reads origin's trains, and a
   assert.ok(body.includes("set -euo pipefail"), "a failed ls-remote fails the job");
 });
 
-// The workflow's concurrency group, LIFTED AND RUN: the `group:` line's expression is sliced out of
-// deploy.yml and evaluated as JavaScript for each event shape (GitHub's &&, || and string == read the
-// same way for these operands). Only the identifiers below may appear, or the test refuses to guess.
-function concurrencyGroup({ ref, event, channel }) {
-  const line = WORKFLOW.split("\n").find((l) => l.startsWith("  group: deploy-${{ "));
-  assert.ok(line, "deploy.yml has a workflow-level concurrency group");
-  const expr = /^ {2}group: deploy-\$\{\{ (.*) \}\}$/.exec(line)?.[1];
-  assert.ok(expr, `the group line has one expression: ${line}`);
-  const idents = new Set(expr.replace(/'[^']*'/g, "''").match(/[A-Za-z_][\w.]*/g));
-  for (const id of idents) assert.ok(["startsWith", "format", "github.ref", "github.event_name", "inputs.channel"].includes(id), `an identifier this test can't evaluate: ${id}`);
+// THE TWO LOCKS, LIFTED AND RUN: the workflow's own `concurrency:` (the run's lock) and the deploy
+// job's (the dev webroot's writer lock) are sliced out of deploy.yml, and each `${{ }}` is evaluated
+// as JavaScript for every event shape (GitHub's &&, || and string == read the same way for these
+// operands). Only the identifiers below may appear, or the test refuses to guess. What GitHub does
+// with the groups is GitHub's: "another job or workflow using the same concurrency group in the
+// repository" waits; that a job skipped by its `if` takes no group is not in the docs, and is
+// left to the first live frozen-train push during an open-train deploy.
+const OLD_FILE_DEV_GROUP = "deploy-dev"; // the run-level dev group of deploy.yml before POS-1396, which train/2026-w52 keeps until it ships
+const IDENTS = ["startsWith", "format", "github.ref", "github.event_name", "github.run_id", "inputs.channel", "true", "false"];
+
+function evalValue(raw, ctx) {
+  const m = /^(.*?)\$\{\{ (.*) \}\}(.*)$/.exec(raw);
+  if (!m) return raw === "true" ? true : raw === "false" ? false : raw;
+  const [, before, expr, after] = m;
+  for (const id of new Set(expr.replace(/'[^']*'/g, "''").match(/[A-Za-z_][\w.]*/g))) {
+    assert.ok(IDENTS.includes(id), `an identifier this test can't evaluate: ${id}`);
+  }
   const startsWith = (s, p) => String(s ?? "").toLowerCase().startsWith(String(p).toLowerCase());
   const format = (f, ...a) => f.replace(/\{(\d+)\}/g, (_, i) => String(a[Number(i)] ?? ""));
-  const run = new Function("github", "inputs", "startsWith", "format", `return (${expr.replace(/==/g, "===")});`);
-  return `deploy-${run({ ref, event_name: event }, { channel }, startsWith, format)}`;
+  const v = new Function("github", "inputs", "startsWith", "format", `return (${expr.replace(/==/g, "===")});`)(
+    { ref: ctx.ref, event_name: ctx.event, run_id: ctx.runId ?? 1 }, { channel: ctx.channel }, startsWith, format);
+  return before === "" && after === "" ? v : `${before}${v}${after}`;
 }
 
-test("concurrency: a push to one train never shares a group with a push to another, and prod keeps its one group", () => {
-  const w52 = concurrencyGroup({ ref: "refs/heads/train/2026-w52", event: "push" });
-  const w53 = concurrencyGroup({ ref: "refs/heads/train/2026-w53", event: "push" });
-  assert.notEqual(w52, w53, "a frozen-train push must not cancel the open train's running deploy");
-  assert.equal(w53, "deploy-dev-refs/heads/train/2026-w53");
-  assert.equal(concurrencyGroup({ ref: "refs/heads/train/2026-w53", event: "push" }), w53, "a newer push to the same train still supersedes the older run");
-  assert.equal(concurrencyGroup({ ref: "refs/heads/train/2026-w52", event: "workflow_dispatch", channel: "snapshot" }), "deploy-dev", "a dispatched snapshot keeps deploy-dev");
-  assert.equal(concurrencyGroup({ ref: "refs/heads/main", event: "push" }), "deploy-prod");
-  assert.equal(concurrencyGroup({ ref: "refs/tags/release/2026-w52", event: "push" }), "deploy-prod");
-  assert.equal(concurrencyGroup({ ref: "refs/heads/train/2026-w53", event: "workflow_dispatch", channel: "release" }), "deploy-prod");
+function lock(text, indent, ctx, where) {
+  const block = new RegExp(`\\n${indent}concurrency:\\n${indent}  group: (.*)\\n${indent}  cancel-in-progress: (.*)\\n`).exec(text);
+  assert.ok(block, `${where} has a concurrency block (group, then cancel-in-progress)`);
+  return { group: evalValue(block[1], ctx), cancel: evalValue(block[2], ctx) };
+}
+const runLock = (ctx) => lock(WORKFLOW.slice(0, WORKFLOW.indexOf("\njobs:\n") + 1), "", ctx, "the workflow");
+const writerLock = (ctx) => lock(job("deploy"), "    ", ctx, "the deploy job");
+
+const PUSH = (train) => ({ ref: `refs/heads/train/${train}`, event: "push" });
+const DISPATCH = (train, channel) => ({ ref: `refs/heads/train/${train}`, event: "workflow_dispatch", channel });
+const DEV_RUNS = [PUSH("2026-w52"), PUSH("2026-w53"), PUSH("2026-w54"), PUSH("birthday-dev"), DISPATCH("2026-w52", "snapshot"), DISPATCH("2026-w53", "snapshot")];
+const PROD_RUNS = [{ ref: "refs/heads/main", event: "push" }, { ref: "refs/tags/release/2026-w52", event: "push" }, DISPATCH("2026-w53", "release")];
+
+test("concurrency, the run's lock: a push to one train never cancels another train's run, and prod is unchanged", () => {
+  const w52 = runLock(PUSH("2026-w52"));
+  const w53 = runLock(PUSH("2026-w53"));
+  assert.notEqual(w52.group, w53.group, "a frozen-train push must not cancel the open train's running deploy");
+  assert.equal(w53.group, "deploy-dev-refs/heads/train/2026-w53");
+  assert.equal(runLock(PUSH("2026-w53")).group, w53.group, "a newer push to the same train still supersedes the older (waiting) run");
+  assert.equal(runLock(DISPATCH("2026-w52", "snapshot")).group, "deploy-dev-dispatch-refs/heads/train/2026-w52");
+  for (const ctx of DEV_RUNS) assert.equal(runLock(ctx).cancel, false, `a dev run waits rather than cancelling a running one: ${JSON.stringify(ctx)}`);
+  for (const ctx of PROD_RUNS) assert.deepEqual(runLock(ctx), { group: "deploy-prod", cancel: true }, `prod unchanged: ${JSON.stringify(ctx)}`);
+});
+
+test("concurrency, the writer's lock: every dev deploy takes deploy-dev, the old file's lock, and never cancels a running one", () => {
+  for (const ctx of DEV_RUNS) {
+    const w = writerLock(ctx);
+    assert.equal(w.group, OLD_FILE_DEV_GROUP, `one writer for dev's webroot, shared with train/2026-w52's old runs: ${JSON.stringify(ctx)}`);
+    assert.equal(w.cancel, false, "a running rsync is never cut off mid-copy");
+  }
+  for (const ctx of PROD_RUNS) {
+    const a = writerLock({ ...ctx, runId: 101 }).group;
+    const b = writerLock({ ...ctx, runId: 102 }).group;
+    assert.notEqual(a, OLD_FILE_DEV_GROUP, "prod's deploy never waits on dev's writer");
+    assert.notEqual(a, b, "prod's writer group is its run's own, so prod waits on nothing new");
+  }
+});
+
+test("concurrency: no run waits on itself (its own group is never its deploy job's), and no run's own group is deploy-dev", () => {
+  for (const ctx of [...DEV_RUNS, ...PROD_RUNS]) {
+    const run = runLock(ctx).group;
+    assert.notEqual(run, writerLock(ctx).group, `the run's group and its deploy job's differ: ${JSON.stringify(ctx)}`);
+    assert.notEqual(run, OLD_FILE_DEV_GROUP, `a new-file run never holds the writer lock for its whole run: ${JSON.stringify(ctx)}`);
+  }
 });
 
 test("pin: town-seam and deploy both need open-train and run only on its yes (or when it was skipped)", () => {
