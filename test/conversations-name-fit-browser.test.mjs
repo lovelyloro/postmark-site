@@ -19,7 +19,10 @@
 //     baked human names are none, so a human's caption is the say record's own `speaker`, as on Testing). Testing's own roster was not readable
 //     (its /build.json answered an anonymous read 403), so these stand in, and the next ones are longer;
 //   · LONGER: a human caption at the page's own 120-character cap, beside a long spaced resident name; and an UNBROKEN stress: a 64-character name
-//     with no break in it, as a speaker and beside a human.
+//     with no break in it, as a speaker and beside a human;
+//   · NESTED REPLIES (the tester's H2 witness, the same day: "The previously reported desktop narrow-column formatting defect also affects nested
+//     replies on the main Conversations page"): the reported human's reply beside the same resident, and the unbroken human's, each set in under
+//     the message it answers, opened as a reader opens them (a real press on "1 reply").
 // WHAT IT PROVES, at 1440 and at 390, for every message: the whole authored message is drawn (never cut), inside its row and its card, at a READABLE
 // width (desktop: at least half the row and 24em, some 55 characters of the page's face, where a row with the build's longest real name has 26em;
 // phone: the row's whole width, as before); every name is inside the row, each face beside its own name (never on a line of its own) and
@@ -79,16 +82,20 @@ function townAnswer() {
         voice(NORMAL.handle, SAID, 1),
         voice(REPORTED.human, REPORTED.said, 2, { speaker: REPORTED.speaker, house: "The Maddox House UAT Retest", house_slug: "the-maddox-house-uat-retest", beside: REPORTED.beside }),
         voice(LONGEST_BUILT.handle, SAID, 3),
+        // H2's witness: the human's reply beneath the original message, beside the same resident (a NESTED reply, drawn when its circle opens)
+        voice(REPORTED.human, REPLY_SAID, 3.5, { speaker: REPORTED.speaker, house: "The Maddox House UAT Retest", house_slug: "the-maddox-house-uat-retest", beside: REPORTED.beside, reply_to: 94001 }),
       ]),
       room("t-long", "the Far End of the Lantern Quay", [
         voice("human-of-very-long-house", SAID, 4, { speaker: CAP_CAPTION, house: "The Very Long House", house_slug: "very-long-house", beside: LONG_SPACED.handle }),
         voice(UNBROKEN.handle, SAID, 5),
-        voice("human-of-unbroken-house", SAID, 6, { speaker: `${UNBROKEN.name}, of ${UNBROKEN.name}`.slice(0, 120), house: UNBROKEN.name, house_slug: "unbroken-house", beside: UNBROKEN.handle }),
+        // the unbroken names on a nested reply too
+        voice("human-of-unbroken-house", SAID, 6, { speaker: `${UNBROKEN.name}, of ${UNBROKEN.name}`.slice(0, 120), house: UNBROKEN.name, house_slug: "unbroken-house", beside: UNBROKEN.handle, reply_to: 94006 }),
         voice(NORMAL.handle, SAID, 7),
       ]),
     ] };
 }
-const EXPECTED_ROWS = 7;
+const REPLY_SAID = "Replying beneath the first message, still beside Elijah, to see how a reply sits in the overview on a desk and on a phone.";
+const ROOT_ROWS = 6, ALL_ROWS = 8;
 
 async function openPage(b, base, { width, height, mobile }) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
@@ -122,7 +129,14 @@ async function openPage(b, base, { width, height, mobile }) {
     const end = Date.now() + ms;
     for (;;) { if (await evalJs(expr)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 80)); }
   };
-  return { evalJs, until, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await S("Target.closeTarget", { targetId }).catch(() => {}); } };
+  /** A real mouse press at the centre of the element `expr` finds, which must be the thing under it. */
+  const click = async (expr, what) => {
+    const c = await evalJs(`(() => { const e = ${expr}; if (!e || !e.getClientRects().length) return null; e.scrollIntoView({ block: "center", behavior: "instant" });
+      const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
+    assert.ok(c?.hit, `${what} is not under its own centre`);
+    for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
+  };
+  return { evalJs, until, click, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await S("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 
 // every drawn message, measured: its row, its card, its words, its names, its time and its actions, in CSS px
@@ -132,7 +146,7 @@ const ROWS = `(() => {
     const said = li.querySelector(":scope > .c-said"), who = li.querySelector(":scope > .c-voice-who"), ago = li.querySelector(":scope > .c-ago"), acts = li.querySelector(":scope > .c-acts");
     const card = li.closest(".c-thread"), beside = who.querySelector(".c-beside");
     const names = [...who.querySelectorAll(".c-who")].map((n) => ({ text: n.textContent.trim(), box: box(n), rm: n.classList.contains("rm"), lines: (n.querySelector(".rm-name") ?? n).getClientRects().length }));
-    return { key: li.getAttribute("data-key"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
+    return { key: li.getAttribute("data-key"), nested: !!li.closest(".c-kids"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
         lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
       who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
       beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, title: beside.querySelector(".c-who")?.getAttribute("title") ?? null,
@@ -165,9 +179,17 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
     const p = await openPage(browser, base, { width, height, mobile });
     try {
       // the rows, and the faces landed (the beside resident is drawn as the site's mention, .rm, as on the town)
-      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${EXPECTED_ROWS} && document.querySelectorAll("[data-live] .c-beside .rm").length === 3`, "the seven rows, with the beside residents as mentions");
+      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${ROOT_ROWS} && document.querySelectorAll("[data-live] .c-beside .rm").length === 2`, "the opening messages, with the beside residents as mentions");
+      // each room's replies, opened as a reader opens them: a real press on its "1 reply"
+      for (const room of ["t-quay", "t-long"]) {
+        const fold = `[...document.querySelectorAll("[data-live] .c-thread")].find((t) => t.textContent.includes(${JSON.stringify(room === "t-quay" ? "the Quay Reach" : "the Far End")}))?.querySelector("button.c-fold[aria-expanded='false']")`;
+        await p.click(fold, `${room}'s replies button`);
+      }
+      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${ALL_ROWS} && document.querySelectorAll("[data-live] .c-kids li.c-voice").length === 2 && document.querySelectorAll("[data-live] .c-beside .rm").length === 4`, "the two nested replies drawn");
       const rows = await p.evalJs(ROWS);
-      assert.equal(rows.length, EXPECTED_ROWS);
+      assert.equal(rows.length, ALL_ROWS);
+      assert.equal(rows.filter((r) => r.nested).length, 2, "two nested replies measured");
+      assert.ok(rows.filter((r) => r.nested).every((r) => r.row.left > rows.find((x) => !x.nested).row.left + 4), `at ${label}: the nested replies are not set in`);
       for (const r of rows) {
         const why = `at ${label}, the row of ${r.names.map((n) => JSON.stringify(n.text)).join(" · ")}`;
         assert.ok(AUTHORED.has(r.said.text), `${why}: the message drawn is not the whole authored one`);
@@ -190,14 +212,19 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         assert.ok(r.ago, `${why}: no time`);
         assert.ok(Math.abs(r.ago.right - (r.row.right - r.padRight)) <= 1, `${why}: the time is not at the row's right`);
         assert.ok(r.ago.top < r.said.box.top + r.said.lineHeight, `${why}: the time fell below the message's first line`);
-        assert.ok(r.acts && r.acts.words.includes("Open") && r.acts.box.top >= r.said.box.bottom - 1 && inside(r.acts.box, r.row), `${why}: Open is not under the message, inside the row`);
+        // an opening message carries Open under its words; a nested reply carries none (Open sits on an opening message; Reply needs a signed-in
+        // reader), and whatever it carries sits under its words too
+        if (!r.nested) assert.ok(r.acts && r.acts.words.includes("Open"), `${why}: no Open`);
+        if (r.acts) assert.ok(r.acts.box.top >= r.said.box.bottom - 1 && inside(r.acts.box, r.row), `${why}: the actions are not under the message, inside the row`);
       }
       // the beside attribution: its words, its resident's face and name (the mention)
       const besides = rows.filter((r) => r.beside).map((r) => r.beside);
       // the whole name, shown, or (the mention's own rule for a long one) shortened with its whole name as the title
       const wholeOrShortened = (b, whole) => b.name === whole || (b.name.endsWith("…") && b.title === whole && whole.startsWith(b.name.slice(0, -1).trimEnd()));
-      assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face]), [[REPORTED.beside, "· beside", true], [LONG_SPACED.handle, "· beside", true], [UNBROKEN.handle, "· beside", true]]);
-      for (const [b, whole] of [[besides[0], REPORTED.besideName], [besides[1], LONG_SPACED.name], [besides[2], UNBROKEN.name]])
+      // in drawing order: the reported human's nested reply (its circle sits under the message it answers), their opening message, the long
+      // caption's, and the unbroken human's nested reply
+      assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face]), [[REPORTED.beside, "· beside", true], [REPORTED.beside, "· beside", true], [LONG_SPACED.handle, "· beside", true], [UNBROKEN.handle, "· beside", true]]);
+      for (const [b, whole] of [[besides[0], REPORTED.besideName], [besides[1], REPORTED.besideName], [besides[2], LONG_SPACED.name], [besides[3], UNBROKEN.name]])
         assert.ok(wholeOrShortened(b, whole), `at ${label}: the beside resident is named ${JSON.stringify(b.name)} (title ${JSON.stringify(b.title)}), not ${JSON.stringify(whole)}`);
       assert.equal(besides[0].name, REPORTED.besideName, "the reported beside name is short enough to be shown whole, as on Testing");
       assert.ok(rows.some((r) => r.names.some((n) => n.text === REPORTED.speaker)), "the reported human's caption is drawn");
