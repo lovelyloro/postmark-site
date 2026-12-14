@@ -2629,8 +2629,13 @@ for (const r of residentRoll as any[]) {
     .convo .c-voices:has([data-say-dock]) { max-height: none; }
     .convo .c-say-dock > .c-say { max-width: none; margin: 0; }
     .convo .c-say-dock .c-say-law { font-size: 0.76rem; margin-bottom: 0.45em; }
-    /* point 4: a human's line says whose shoulder it came from, "· beside Kogane" with Kogane's small face; it wraps under the name when narrow */
-    .convo .c-voice-who:has(> .c-beside) { flex-wrap: wrap; }
+    /* point 4: a human's line says whose shoulder it came from, "· beside Kogane" with Kogane's small face, on its own line under the name.
+       POS-1594: the names' column is narrow now (conversation-host.css), so these two lines are laid out, not left to wrap: the face beside the
+       caption, the caption wrapping in its own column; then "· beside", the resident's face and their name, the name wrapping in its own column.
+       "beside" never breaks; only a name breaks inside a word, and only when one is too long for its column. */
+    .convo .c-voice-who:has(> .c-beside) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.2em 0.45em; }
+    .convo .c-voice-who > .c-beside { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto minmax(0, 1fr); overflow-wrap: normal; }
+    .convo .c-beside > .c-who { overflow-wrap: anywhere; }
     .convo .c-beside { display: inline-flex; align-items: center; gap: 0.3em; min-width: 0; font-size: 0.82rem; color: rgba(232, 196, 139, 0.7); }
     .convo .c-beside > .c-face { width: 18px; height: 18px; font-size: 0.58rem; box-sizing: border-box; }
     /* point 2: pronouns on the name's hover (its title), a key (a focused name) or a tap (the first touch tap opens the name), never on the line itself */

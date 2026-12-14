@@ -22,10 +22,11 @@
 //     with no break in it, as a speaker and beside a human.
 // WHAT IT PROVES, at 1440 and at 390, for every message: the whole authored message is drawn (never cut), inside its row and its card, at a READABLE
 // width (desktop: at least half the row and 24em, some 55 characters of the page's face, where a row with the build's longest real name has 26em;
-// phone: the row's whole width, as before); every name is inside the row; a resident's name is the site's mention as ever (resident-name.mjs's
-// shortened name when it is long, the whole one its title: the identity rules are not this repair's); a row with a normal name keeps
-// its 8.5rem name column at 1440 (the rows still line up), and the build's longest real name stays whole on one line there; the time stays on the message's first line at the row's right; Reply and Open stay under the
-// message; the beside resident keeps its face and its name.
+// phone: the row's whole width, as before); every name is inside the row, each face beside its own name (never on a line of its own) and
+// "· beside" never broken; a resident's name is the site's mention as ever (resident-name.mjs's shortened name when it is long, the whole one its
+// title: the identity rules are not this repair's); a row with a normal name keeps its 8.5rem name column at 1440 (the rows still line up), and
+// the build's longest real name stays whole on one line there; the time stays on the message's first line at the row's right; Reply and Open stay
+// under the message; the beside resident keeps its face and its name.
 // WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
 
 import test, { after } from "node:test";
@@ -135,7 +136,12 @@ const ROWS = `(() => {
         lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
       who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
       beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, title: beside.querySelector(".c-who")?.getAttribute("title") ?? null,
-        face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside") },
+        face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside"),
+        // the lead's own lines ("· beside" must not break) and the resident's face against their name
+        leadLines: (() => { const rg = document.createRange(); rg.selectNodeContents(beside.firstChild); return new Set([...rg.getClientRects()].map((q) => Math.round(q.top))).size; })(),
+        faceBox: beside.querySelector(":scope > .c-face") && box(beside.querySelector(":scope > .c-face")), nameBox: beside.querySelector(".c-who") && box(beside.querySelector(".c-who")) },
+      // the speaker's face against the speaker's name (the face rides beside the name, never on a line of its own)
+      speakerFace: who.querySelector(":scope > .c-face") && box(who.querySelector(":scope > .c-face")), speakerName: who.querySelector(":scope > .c-who") && box(who.querySelector(":scope > .c-who")),
       padRight: parseFloat(getComputedStyle(li).paddingRight),
       pane: (() => { const p = li.closest(".c-voices"); return { scroll: p.scrollWidth, client: p.clientWidth }; })() };
   });
@@ -173,6 +179,13 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         assert.ok(r.said.box.width >= floor, `${why}: THE MESSAGE IS SQUEEZED to ${r.said.box.width.toFixed(0)} px (${(r.said.box.width / r.said.em).toFixed(1)}em) of a ${r.row.width.toFixed(0)} px row; it needs ${floor.toFixed(0)}`);
         for (const n of r.names) assert.ok(inside(n.box, r.row), `${why}: the name ${JSON.stringify(n.text)} runs out of the row (${n.box.left.toFixed(0)}–${n.box.right.toFixed(0)} in ${r.row.left.toFixed(0)}–${r.row.right.toFixed(0)})`);
         assert.ok(inside(r.who, r.row), `${why}: the names' cell runs out of the row`);
+        // TIDY NAMES: each face beside its own name (it shares the name's lines, to the right of it nothing, to its left the name), and "· beside" whole
+        const beside = (face, name) => face && name && face.bottom > name.top + 1 && face.top < name.bottom - 1 && face.right <= name.left + 1;
+        assert.ok(beside(r.speakerFace, r.speakerName), `${why}: the speaker's face is not beside the speaker's name`);
+        if (r.beside) {
+          assert.equal(r.beside.leadLines, 1, `${why}: "· beside" is broken across lines`);
+          assert.ok(beside(r.beside.faceBox, r.beside.nameBox), `${why}: the beside resident's face is not beside their name`);
+        }
         // the time on the message's first line, at the row's right; Reply and Open under the words
         assert.ok(r.ago, `${why}: no time`);
         assert.ok(Math.abs(r.ago.right - (r.row.right - r.padRight)) <= 1, `${why}: the time is not at the row's right`);
