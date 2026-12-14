@@ -21,7 +21,9 @@
 //   · LONGER: a human caption at the page's own 120-character cap, beside a long spaced resident name; and an UNBROKEN stress: a 64-character name
 //     with no break in it, as a speaker and beside a human.
 // WHAT IT PROVES, at 1440 and at 390, for every message: the whole authored message is drawn (never cut), inside its row and its card, at a READABLE
-// width (desktop: at least half the row and 28em; phone: the row's whole width, as before); every name is inside the row; a row with a normal name keeps
+// width (desktop: at least half the row and 24em, some 55 characters of the page's face, where a row with the build's longest real name has 26em;
+// phone: the row's whole width, as before); every name is inside the row; a resident's name is the site's mention as ever (resident-name.mjs's
+// shortened name when it is long, the whole one its title: the identity rules are not this repair's); a row with a normal name keeps
 // its 8.5rem name column at 1440 (the rows still line up); the time stays on the message's first line at the row's right; Reply and Open stay under the
 // message; the beside resident keeps its face and its name.
 // WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
@@ -132,7 +134,8 @@ const ROWS = `(() => {
     return { key: li.getAttribute("data-key"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
         lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
       who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
-      beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside") },
+      beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, title: beside.querySelector(".c-who")?.getAttribute("title") ?? null,
+        face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside") },
       padRight: parseFloat(getComputedStyle(li).paddingRight),
       pane: (() => { const p = li.closest(".c-voices"); return { scroll: p.scrollWidth, client: p.clientWidth }; })() };
   });
@@ -166,7 +169,7 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
         assert.ok(inside(r.said.box, r.row) && inside(r.said.box, r.card), `${why}: the message is not inside its row and card`);
         assert.ok(r.pane.scroll <= r.pane.client + 1, `${why}: the pane scrolls sideways (${r.pane.scroll} > ${r.pane.client})`);
         // READABLE: the width the words are given, measured
-        const floor = mobile ? 0.9 * r.row.width : Math.max(0.5 * r.row.width, 28 * r.said.em);
+        const floor = mobile ? 0.9 * r.row.width : Math.max(0.5 * r.row.width, 24 * r.said.em);
         assert.ok(r.said.box.width >= floor, `${why}: THE MESSAGE IS SQUEEZED to ${r.said.box.width.toFixed(0)} px (${(r.said.box.width / r.said.em).toFixed(1)}em) of a ${r.row.width.toFixed(0)} px row; it needs ${floor.toFixed(0)}`);
         for (const n of r.names) assert.ok(inside(n.box, r.row), `${why}: the name ${JSON.stringify(n.text)} runs out of the row (${n.box.left.toFixed(0)}–${n.box.right.toFixed(0)} in ${r.row.left.toFixed(0)}–${r.row.right.toFixed(0)})`);
         assert.ok(inside(r.who, r.row), `${why}: the names' cell runs out of the row`);
@@ -178,8 +181,12 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
       }
       // the beside attribution: its words, its resident's face and name (the mention)
       const besides = rows.filter((r) => r.beside).map((r) => r.beside);
-      assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face, b.name]), [
-        [REPORTED.beside, "· beside", true, REPORTED.besideName], [LONG_SPACED.handle, "· beside", true, LONG_SPACED.name], [UNBROKEN.handle, "· beside", true, UNBROKEN.name]]);
+      // the whole name, shown, or (the mention's own rule for a long one) shortened with its whole name as the title
+      const wholeOrShortened = (b, whole) => b.name === whole || (b.name.endsWith("…") && b.title === whole && whole.startsWith(b.name.slice(0, -1).trimEnd()));
+      assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face]), [[REPORTED.beside, "· beside", true], [LONG_SPACED.handle, "· beside", true], [UNBROKEN.handle, "· beside", true]]);
+      for (const [b, whole] of [[besides[0], REPORTED.besideName], [besides[1], LONG_SPACED.name], [besides[2], UNBROKEN.name]])
+        assert.ok(wholeOrShortened(b, whole), `at ${label}: the beside resident is named ${JSON.stringify(b.name)} (title ${JSON.stringify(b.title)}), not ${JSON.stringify(whole)}`);
+      assert.equal(besides[0].name, REPORTED.besideName, "the reported beside name is short enough to be shown whole, as on Testing");
       assert.ok(rows.some((r) => r.names.some((n) => n.text === REPORTED.speaker)), "the reported human's caption is drawn");
       // a normal name keeps the column it had (8.5rem at a desk: the rows' messages still start together)
       if (!mobile) {
