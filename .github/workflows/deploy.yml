@@ -14,15 +14,13 @@ name: Deploy (snapshot -> dev; release proves the tag, the box publishes prod)
 # collide. Main only moves by approved PR; a main push with no train name in
 # its subject cuts no tag (prod just refreshes at the standing tag).
 #
-# Four lanes, one build:
+# Three lanes, one build:
 #   - push to train/**        -> SNAPSHOT build -> dev.postmark.town webroot
 #   - push to main (train PR merged; founder-approved) -> cut release tag ->
 #                                RELEASE build at that tag -> prod
 #   - push a release/* tag    -> RELEASE build  -> postmark.town webroot (prod)
-#   - schedule (30 min)       -> RELEASE build at the LATEST release/* tag with
-#                                FRESH town data -> prod. Content refresh != code
-#                                release: prod's code moves only when a human
-#                                approves; prod's letters keep the town's pulse.
+# (The 30-minute content refresh is the box's postmark-site-refresh.timer since
+# 3314921a; this workflow has no schedule.)
 #
 # The one-writer law stands: THIS workflow is the only writer of
 # /var/www/postmark-town-site/ (prod) and /var/www/postmark-dev-site/ (dev).
@@ -43,7 +41,7 @@ on:
         options: [snapshot, release]
 
 concurrency:
-  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.channel == 'release') && 'prod' || 'dev' }}
+  group: deploy-${{ (startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') && 'prod' || 'dev' }}
   cancel-in-progress: true
 
 jobs:
@@ -108,7 +106,7 @@ jobs:
   # files cross over, as an artifact. Snapshot lane only, by the same test the
   # concurrency group uses: the release lane's data is the box's to refresh.
   town-seam:
-    if: ${{ !(startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.channel == 'release') }}
+    if: ${{ !(startsWith(github.ref, 'refs/tags/release/') || github.ref == 'refs/heads/main' || inputs.channel == 'release') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -178,7 +176,7 @@ jobs:
       - name: Decide the lane
         id: lane
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.channel }}" = "release" ] || [ "${{ github.ref }}" = "refs/heads/main" ] || case "${{ github.ref }}" in refs/tags/release/*) true;; *) false;; esac; then
+          if [ "${{ inputs.channel }}" = "release" ] || [ "${{ github.ref }}" = "refs/heads/main" ] || case "${{ github.ref }}" in refs/tags/release/*) true;; *) false;; esac; then
             echo "channel=release" >> "$GITHUB_OUTPUT"
             echo "webroot=/var/www/postmark-town-site/" >> "$GITHUB_OUTPUT"
           else
@@ -229,23 +227,20 @@ jobs:
       # before settlement/S45 existed, and the keeper's pin-bump lane runs on
       # site main, which a release build never looks at. Blessing S45 changed
       # nothing prod served. The pin becomes rebuild-time DATA instead: the
-      # scheduled build resolves the world's newest settlement/S<n> tag itself,
-      # every 30 minutes. Data at crossing pace, code at release pace — the same
-      # split the town-data overlay above already makes.
+      # release lane resolves the world's newest settlement/S<n> tag itself (and
+      # the box's 30-minute refresh does the same, WORLD-PIN.md). Data at
+      # crossing pace, code at release pace — the same split the town-data
+      # overlay above already makes.
       #
       # THIRD TENSE, NAMED: the resolver itself comes from main, like the
-      # workflow file it is called from (Actions reads deploy.yml off the
-      # default branch on a schedule run, while `git checkout $TAG` above moved
-      # the tree to the tag). Deploy machinery travels with the lane, not with
+      # workflow file it is called from (a push to main runs deploy.yml from
+      # main, while `git checkout $TAG` above moved the tree to the tag). Deploy machinery travels with the lane, not with
       # the release. Without this, main's workflow would call a script the
-      # standing tag has never heard of. The `||` is the bootstrap: until a
-      # release tag carries this change, the resolver is simply absent and the
-      # pin stays at the floor, which is what every release before it shipped.
+      # standing tag has never heard of.
       - name: Take the world-pin resolver from main (deploy machinery, not site code)
         if: steps.lane.outputs.channel == 'release' && steps.pin.outputs.skip != 'true'
         run: |
-          git checkout origin/main -- tools/resolve-world-pin.mjs tools/lib/world-pin.mjs \
-            || echo "no world-pin resolver on main yet — the pin holds at the release floor"
+          git checkout origin/main -- tools/resolve-world-pin.mjs tools/lib/world-pin.mjs
 
       - uses: actions/setup-node@v4
         if: steps.pin.outputs.skip != 'true'
@@ -268,14 +263,7 @@ jobs:
       - name: Resolve the world pin from the newest settlement tag (release lane)
         id: worldpin
         if: steps.lane.outputs.channel == 'release' && steps.pin.outputs.skip != 'true'
-        run: |
-          if [ -f tools/resolve-world-pin.mjs ]; then
-            node tools/resolve-world-pin.mjs
-          else
-            echo "world-pin resolver absent at this tag — holding at the release floor"
-            echo "decision=hold" >> "$GITHUB_OUTPUT"
-            echo "reason=resolver-absent" >> "$GITHUB_OUTPUT"
-          fi
+        run: node tools/resolve-world-pin.mjs
 
       # The advance is an overlay on top of the floor, never a rewrite of the
       # pin file: the keeper's ceremony (bumping package.json on site main at
@@ -393,14 +381,11 @@ jobs:
       # argument, and the 2026-08-24 freeze in the overlay step's comment above
       # for what a one-sha stamp cannot express.
       # The stamper is deploy machinery like the world-pin resolver above: the
-      # release lane's tree sits at the tag, which predates this file, so take
-      # it from main — and if it is somehow still absent, skip with a word
-      # rather than fail the deploy (the sentinel reads absence as UNKNOWN,
-      # never as green).
+      # release lane's tree sits at the tag, so take it from main.
       - name: Take the build stamper from main (deploy machinery, not site code)
         if: steps.lane.outputs.channel == 'release' && steps.pin.outputs.skip != 'true'
         run: |
-          git checkout origin/main -- tools/build-stamp.mjs             || echo "no build stamper on main yet — /build.json stays absent"
+          git checkout origin/main -- tools/build-stamp.mjs
       - name: Stamp the build (/build.json)
         if: steps.pin.outputs.skip != 'true'
         env:
@@ -412,12 +397,7 @@ jobs:
           # lane (no resolver). The stamper reads the world SHA itself from this
           # tree's package-lock.json — the receipt, not a claim passed by hand.
           BUILD_WORLD_REF: ${{ steps.worldpin.outputs.decision == 'advance' && format('settlement/S{0}', steps.worldpin.outputs.settlement) || '' }}
-        run: |
-          if [ -f tools/build-stamp.mjs ]; then
-            node tools/build-stamp.mjs --out dist-town/build.json
-          else
-            echo "stamper absent at this ref — /build.json not emitted (sentinel reads UNKNOWN)"
-          fi
+        run: node tools/build-stamp.mjs --out dist-town/build.json
 
       # ONE WRITER OWNS PROD (founder-ruled 2026-08-27, completed 2026-08-30).
       # The 08-27 retirement (3314921a) moved prod content to the box's

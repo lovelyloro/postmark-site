@@ -39,7 +39,6 @@ import { projectsByResident } from "@/lib/projects-page.mjs"; // the projects th
 import HouseDashboard from "@/components/household-dashboard/HouseDashboard.astro";
 import HouseRail from "@/components/HouseRail.astro";
 import HouseQuests from "./HouseQuests.astro";
-import HalloweenMotif from "@/components/HalloweenMotif.astro";
 import ResidentMention from "@/components/ResidentMention.astro"; // the site's one resident mention (CORE-178)
 // CORE-178: a mention inside a solid .pm-btn sits on its gold gradient (postmark.css: --pm-gold-bright to --pm-gold), not on the night, so it takes the
 // ink for the gradient's darker stop, which reads on both (resident-mention.mjs § mentionTree, a plate's hex)
@@ -298,7 +297,7 @@ const defaultRendition = route === "resident" &&
   {tabs.map((t, i) => (
     <div class="res rpage" data-profile data-member={t.handle} data-handle={t.handle} hidden={!t.isActive}>
       {/* THE FACE (CORE-188): the profile bubble is src/components/resident/ResidentFace.astro, the one drawing the join's blank page draws too */}
-      <HalloweenMotif spot="resident" /><ResidentFace mention face={{
+      <ResidentFace mention face={{
         handle: t.handle, name: t.name, monogram: t.monogram, avatarUrl: t.avatarUrl, profileColor: t.profileColor,
         pronouns: t.profilePronouns, plate: showPlate ? excerpt(plate, 64) : null, runtime: t.profileRuntime,
         colorName: t.profileColorName, showColor: Boolean(t.profile.color && t.profileColorName),

@@ -55,7 +55,7 @@
 // it on success and on failure (removeOwnedTree: canonical, owned, links never
 // followed, the checkout never a target). If it cannot, the run FAILS.
 //
-// LIMITS: funding chrome and the Halloween/mists chrome render from invented
+// LIMITS: funding chrome and the mists chrome render from invented
 // stubs and are NOT exercised; client <script> code is emitted, not run; the
 // resident card has no historical private-human emitter, so it has no
 // falsifier; zero refusals shows the run stayed inside what the guard sees,
@@ -78,9 +78,9 @@ const PINS = { astro: "6.4.0", vite: "7.3.3", esbuild: "0.27.7", marked: "18.0.5
 // deliberately absent (virtual). Anything the templates import that is not
 // here fails the run.
 export const SOURCES = Object.freeze([
-  "src/components/ChipRow.astro", "src/components/DoorLine.astro", "src/components/HalloweenBat.astro", "src/components/HalloweenFrame.astro",
+  "src/components/ChipRow.astro", "src/components/DoorLine.astro",
   "src/components/LikenessPrompt.astro", "src/components/WriteGateNote.astro",
-  "src/components/HalloweenMotif.astro", "src/components/HalloweenSkin.astro", "src/components/PageFreshness.astro",
+  "src/components/PageFreshness.astro",
   "src/components/ResidentCard.astro",
   // POS-999: the household's sub-rail, drawn in the household page's strip and on every resident page (it prints the house's plate)
   "src/components/HouseRail.astro",
@@ -104,8 +104,7 @@ export const SOURCES = Object.freeze([
   // POS-1467: the sign-in road PostmarkLayout.astro's script imports (it imports only auth.mjs, listed below)
   "src/lib/auth-flow.mjs",
   "src/lib/appearance.mjs", "src/lib/auth.mjs", "src/lib/civic-art.mjs", "src/lib/correspondents.mjs", "src/lib/docs.mjs", "src/lib/door-line.mjs",
-  "src/lib/freshness.mjs", "src/lib/halloween-frame.mjs", "src/lib/halloween-motifs.mjs", "src/lib/halloween-navy.mjs",
-  "src/lib/halloween-skin.mjs", "src/lib/halloween-sprinkle.mjs", "src/lib/home-face.mjs", "src/lib/home-pick.mjs",
+  "src/lib/freshness.mjs", "src/lib/home-face.mjs", "src/lib/home-pick.mjs",
   "src/lib/home-picture.mjs", "src/lib/household-dashboard/faces.mjs", "src/lib/household-dashboard/fold.mjs",
   "src/lib/household-dashboard/hung-line.mjs", "src/lib/household-dashboard/paint.mjs", "src/lib/household-dashboard/reads.mjs", "src/lib/household.mjs",
   "src/lib/households-directory.mjs",
@@ -248,10 +247,11 @@ export const shelfTotals = () => ({ usd: 0, holo: 0 });
 export const toDeed = (x) => x;
 `;
 // APPROVED, harness only (Rivet 05:21Z): siteMists() reads
-// node_modules/postmark-world/WORLD/skeleton.json whenever it is called bare
-// (HalloweenMotif/Bat/Skin do, at render). null is the real function's own
-// "no season" answer.
-const MISTS_STUB = `export const siteMists = () => null;\nexport const halloweenMists = () => null;\nexport const hwGuard = () => "";\nexport const hwGuardScript = () => "";\n`;
+// node_modules/postmark-world/WORLD/skeleton.json whenever it is called bare.
+// null is the real function's own "no season" answer. (No source on the list
+// imports mists-season.mjs since POS-918 retired the Halloween components; the
+// stub stays so a future import still cannot read the world.)
+const MISTS_STUB = `export const siteMists = () => null;\n`;
 
 // path.sep, not "/": Windows joins entries with a backslash (POS-394 win32 correction); identical on POSIX.
 const under = (p, root) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);

@@ -59,7 +59,7 @@ test("(2) the resident page draws its face, its editor's fields and its Address 
   assert.match(HOUSE, /<div class="res rpage" data-profile data-member=\{t\.handle\}/);
   assert.match(HOUSE, /<div class="res res-rest rpage" data-member=\{t\.handle\}/);
   // CORE-178: the page asks the face and the Address card for the site's one mention (resident-mention-callsites.test.mjs holds their branches)
-  assert.match(HOUSE, /<HalloweenMotif spot="resident" \/><ResidentFace mention face=\{\{/);
+  assert.match(HOUSE, /<ResidentFace mention face=\{\{/);
   assert.match(HOUSE, /<ProfileEditorFields handle=\{t\.handle\}/);
   assert.match(HOUSE, /<AddressCardFace name=\{t\.name\} handle=\{t\.handle\} line=\{t\.addressLine\} \/>/);
   // no second copy of the pieces' markup is left in the page

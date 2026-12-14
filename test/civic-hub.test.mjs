@@ -1405,7 +1405,7 @@ test("the pots block says when its data was made", () => {
 // FOUR OF THE SIX ARE REMOVALS, and this file's own precedent applies: a
 // removal with no falsifier is a paragraph waiting to be helpfully restored.
 // The other two (air, and nothing scrolling sideways) are rendered facts and
-// their falsifiers live in qa-shots/civic-minimal-shots.mjs, where a browser
+// their falsifiers live in qa-shots/_archived/civic-minimal-shots.mjs, where a browser
 // can actually answer them — a stylesheet cannot be asked what size the text
 // came out.
 
@@ -1595,7 +1595,7 @@ test("RULE 5 (source half): one body size, declared once and read everywhere", (
   // THE FOUNDER'S RULE, verbatim: "Type scale: plaque big (as now), labels
   // small caps, everything else one body size — no third and fourth sizes."
   //
-  // THE RENDERED HALF OF THIS LAW IS IN qa-shots/civic-minimal-shots.mjs, and
+  // THE RENDERED HALF OF THIS LAW IS IN qa-shots/_archived/civic-minimal-shots.mjs, and
   // it is the half that actually binds — a stylesheet cannot be asked what size
   // the text came out, and this page has twice shipped a declaration that was
   // dropped by every browser while reading as correct in source.
@@ -1643,7 +1643,7 @@ test("RULE 6 (source half): the dialog is sized to the viewport and its code wra
   // the sprite scales with the dialog."
   //
   // THE RENDERED HALF — the scrollWidth assertions at three widths with the
-  // dialog OPEN — is in qa-shots/civic-minimal-shots.mjs. This half pins the
+  // dialog OPEN — is in qa-shots/_archived/civic-minimal-shots.mjs. This half pins the
   // declarations, because the fault they fix was invisible to reading exactly
   // once: `overflow-x: auto` on the call was present, correct, and unreachable,
   // because the grid track grew instead of the code scrolling.

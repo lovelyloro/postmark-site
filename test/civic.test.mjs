@@ -205,7 +205,7 @@ test("markBody takes the plaque and leaves the frontmatter", () => {
 //
 // The law it protected did not vanish, it moved up a level and got stricter:
 // the vignette must render NO description, asserted on the rendered page in
-// qa-shots/hub-shots.mjs where the old prose could actually come back.
+// qa-shots/_archived/hub-shots.mjs where the old prose could actually come back.
 
 // MOVED, not dropped: "the pen is read from the world package, not from a path
 // typed here" now sits beside the walk's own laws below, where the reader it
