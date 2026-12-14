@@ -526,7 +526,7 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
     // dance the MCP connectors do; resurrected from the pages era (ade25b8),
     // now that GET /me answers with the household's handles.
     import { AS, KEYS, parseCallback, tokenIsFresh } from "@/lib/auth.mjs";
-    import { beginSignIn, finishSignIn } from "@/lib/auth-flow.mjs";
+    import { RegistrationWait, beginSignIn, finishSignIn, showWait } from "@/lib/auth-flow.mjs";
     import { householdHome } from "@/lib/house-home.mjs";
 
     const root = document.querySelector("[data-auth]");
@@ -613,7 +613,11 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
       signinBtn.addEventListener("click", async () => {
         try {
           location.href = await beginSignIn({ redirectUri, returnTo: location.pathname + location.search, local: localStorage, session: sessionStorage });
-        } catch (e) { signinBtn.textContent = "sign-in unavailable"; }
+        } catch (e) {
+          // POS-1590: refused at the office's registration limit, the door says which limit and when to try again; any other failure, as before
+          if (e instanceof RegistrationWait) showWait(signinBtn, e, { label: "Sign in" });
+          else signinBtn.textContent = "sign-in unavailable";
+        }
       });
 
       signoutBtn.addEventListener("click", () => {
@@ -1217,6 +1221,9 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
     border: 0; border-radius: 999px; padding: 6px 13px; cursor: pointer;
   }
   .pm-auth-btn:hover { filter: brightness(1.06); }
+  /* POS-1590: while the door names the registration limit and the wait (auth-flow.mjs showWait), its longer words wrap inside a width the
+     header row can hold, phone or desktop, instead of pushing past the edge or squeezing the nav; "Sign in" itself is as it was */
+  .pm-auth-btn[data-signin-wait] { max-width: min(34em, 60vw); line-height: 1.3; border-radius: 12px; text-align: center; }
   .pm-auth-who {
     display: inline-flex; align-items: center; gap: 0.5em;
     font-family: ui-monospace, Consolas, monospace; font-size: 0.66rem;

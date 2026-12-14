@@ -16,6 +16,14 @@
 //   · VALID REUSE: a confirmed id is used with no registration; A CALLBACK MISMATCH is the same false, and recovers the same way;
 //   · FAILED CHECKS (400, 429, 503, a malformed or unreadable 200, an Access page, the network) and A FAILED REGISTRATION: the reader stays
 //     on the page, the door says "sign-in unavailable", nothing is registered on an error, nothing is retried, and the cache is untouched;
+//   · THE REGISTRATION LIMIT (POS-1590, on the office's POS-1589 refusal: 429 slow_down, Retry-After, Access-Control-Expose-Headers):
+//     both doors name the limit and when to try again, on the button itself (its text is its accessible name), with the office's wait or,
+//     when it gives none, the stated hour; a click during the wait shows the wait and registers nothing; a healthy cached id is used as
+//     ever during a wait. THE ELEVENTH BROWSER: eleven browsers (each its own Chrome context and storage) behind ONE fixture address, its
+//     office across origins with the office's own CORS answers: ten stale browsers recover, the eleventh is refused with the office's
+//     own short wait, its clicks in both doors register nothing, the ten stay healthy, and once the wait is over nothing registers by
+//     itself, and one explicit click signs it in. A BROWSER THAT REFUSES THE WAIT'S WRITE still holds it for the page; A PAIR CHECK
+//     THAT CAN'T SAY during a wait leaves the door saying the wait (with no wait known, "sign-in unavailable" as ever).
 //   · CROSS-TAB AND A CHANGED BASE: while this tab is away at authorize, ANOTHER TAB rewrites the shared client id and points the browser
 //     at another office; the root exchange still goes to the office the flow began at, with its own client and callback, and never registers.
 //   · A REFUSED TOKEN WRITE (a full or forbidden localStorage) on the root callback, after an accepted exchange, still finishes the callback:
@@ -50,30 +58,58 @@ function serveDist() {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-const CODE_OF = (status) => ({ 200: "OK", 201: "Created", 302: "Found", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 429: "Too Many Requests", 503: "Service Unavailable" })[status] ?? "";
+// THE OFFICE'S CORS, as its server answers every door (office src/server.mjs): any origin, and a preflight naming its methods and headers
+const OFFICE_CORS = { "access-control-allow-origin": "*" };
+const OFFICE_PREFLIGHT = { ...OFFICE_CORS, "access-control-allow-methods": "GET, HEAD, POST, PATCH, OPTIONS", "access-control-allow-headers": "authorization, content-type, accept, x-postmark-channel", "access-control-max-age": "86400" };
+/** The office on another origin (another port): the browser's preflights reach it here, and are counted; its answers come from `answer`. */
+function serveOfficeDoor() {
+  const door = { preflights: 0 };
+  door.server = http.createServer((req, res) => {
+    if (req.method === "OPTIONS") { door.preflights++; res.writeHead(204, OFFICE_PREFLIGHT); return res.end(); }
+    res.writeHead(404, { "content-type": "text/plain" }); res.end("not the office: its answers come from the test");
+  });
+  return new Promise((ok) => door.server.listen(0, "127.0.0.1", () => ok(door)));
+}
+
+// THE REGISTRATION LIMIT'S REFUSAL, exactly as the merged office sends it (POS-1589, c1d3cd7e; office src/oauth.mjs regWait)
+const REG_PER_HOUR = 10;
+const slowDown = (wait, headers = { "retry-after": String(wait), "access-control-expose-headers": "Retry-After" }) => ({ status: 429, type: "application/json", headers,
+  raw: JSON.stringify({ error: "slow_down", error_description: `registration is limited to ${REG_PER_HOUR} attempts per address per rolling hour, refused ones included; try again in ${wait}s` }) });
+/**
+ * ONE ADDRESS: every browser behind it reaches the same office paperwork and the same registration limit, the office's own arithmetic
+ * (every attempt counted, refused ones included; the wait until an attempt sent then would be admitted) on the office's clock in seconds,
+ * which the test sets.
+ */
+const address = () => ({ clients: new Map(), n: 0, hits: [], clock: 0, registered: 0, refused: [] });
+const LIMIT = "Sign-in limit: 10 registrations an hour per address.";
+
+const CODE_OF = (status) => ({ 200: "OK", 201: "Created", 204: "No Content", 302: "Found", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 429: "Too Many Requests", 503: "Service Unavailable" })[status] ?? "";
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 
 /**
  * The invented office. `check` / `register` override an answer ({ status, body } or { status, raw, type }, or "network"); `atAuthorize`
  * runs while authorize holds the tab (the other tab's interference). `known` seeds its paperwork: { id: [callbacks] }.
- * Every call is recorded with the office prefix it reached ("/api", "/door-api", …).
+ * Every call is recorded with the office prefix it reached ("/api", "/door-api", …). `behind` (an `address()`) makes this browser one of
+ * several behind one address: their paperwork and the registration limit are the address's.
  */
-function office({ known = {}, check = null, register = null, atAuthorize = null } = {}) {
-  const o = { calls: [], clients: new Map(Object.entries(known)), codes: new Map(), n: 0, check, register, atAuthorize };
+function office({ known = {}, check = null, register = null, atAuthorize = null, behind = null } = {}) {
+  const o = { calls: [], clients: behind?.clients ?? new Map(), codes: new Map(), n: 0, check, register, atAuthorize, behind };
+  for (const [id, uris] of Object.entries(known)) o.clients.set(id, uris);
   o.count = (what) => o.calls.filter((c) => c.what === what).length;
   o.of = (what) => o.calls.filter((c) => c.what === what);
   return o;
 }
 
 /** Answer one paused request as the office would; null when it is not the office's. */
-async function answer(o, base, request) {
+async function answer(o, origins, request) {
   const u = new URL(request.url);
-  const m = u.origin === base && /^(.*)\/oauth\/(client-check|register|authorize|token)$/.exec(u.pathname);
+  const m = origins.includes(u.origin) && /^(.*)\/oauth\/(client-check|register|authorize|token)$/.exec(u.pathname);
   if (!m) return null;
   const [, at, what] = m;
+  if (request.method === "OPTIONS") { o.preflights = (o.preflights ?? 0) + 1; return { status: 204, type: "text/plain", raw: "", headers: OFFICE_PREFLIGHT }; }   // a preflight the browser let us see
   const q = Object.fromEntries(u.searchParams);
   const body = request.postData ?? (request.postDataEntries ?? []).map((e) => Buffer.from(e.bytes ?? "", "base64").toString()).join("");
-  const call = { what, at, method: request.method, q, body };
+  const call = { what, at, origin: u.origin, method: request.method, q, body };
   o.calls.push(call);
   const json = (status, value, headers = {}) => ({ status, type: "application/json", raw: JSON.stringify(value), headers });
   if (what === "client-check") {
@@ -83,8 +119,16 @@ async function answer(o, base, request) {
   }
   if (what === "register") {
     if (o.register) return o.register;
+    const a = o.behind;
+    if (a) {
+      // the office's limit (POS-1589 regWait): the attempt is counted first; past ten in the hour it is refused, with the wait until the
+      // (n-10)th oldest counted hit ages out
+      const t = a.clock; a.hits = a.hits.filter((x) => x > t - 3600); a.hits.push(t);
+      if (a.hits.length > REG_PER_HOUR) { const wait = Math.max(1, a.hits[a.hits.length - REG_PER_HOUR] + 3600 - t); a.refused.push(wait); call.refused = wait; return slowDown(wait); }
+      a.registered++;
+    }
     const reg = JSON.parse(body || "{}");
-    const id = `fresh-client-${++o.n}`;
+    const id = `fresh-client-${a ? ++a.n : ++o.n}`;
     o.clients.set(id, reg.redirect_uris ?? []);
     call.issued = id;
     return json(201, { client_id: id, redirect_uris: reg.redirect_uris });
@@ -112,9 +156,9 @@ async function answer(o, base, request) {
   return json(200,{ access_token: "invented-session-token", token_type: "Bearer", expires_in: 3600 });
 }
 
-/** One tab; the office answers its office calls, the local server its pages, and everything else is refused. */
-async function openPage(b, base, o, { width = 1440, height = 900, init = null } = {}) {
-  const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
+/** One tab (in its own browser's `context`, if given); the office answers its office calls, the local server its pages, and everything else is refused. */
+async function openPage(b, base, o, { width = 1440, height = 900, init = null, context = null } = {}) {
+  const { targetId } = await b.send("Target.createTarget", { url: "about:blank", ...(context ? { browserContextId: context } : {}) });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
@@ -125,11 +169,11 @@ async function openPage(b, base, o, { width = 1440, height = 900, init = null } 
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
     try {
-      const a = await answer(o, base, request);
+      const a = await answer(o, [base, officeDoor].filter(Boolean), request);
       if (a === "network") return await S("Fetch.failRequest", { requestId, errorReason: "ConnectionRefused" });
       if (a) {
         const headers = [{ name: "content-type", value: a.type ?? "application/json" }, { name: "cache-control", value: "no-store" },
-          ...Object.entries(a.headers ?? {}).map(([name, value]) => ({ name, value }))];
+          ...Object.entries({ ...OFFICE_CORS, ...(a.headers ?? {}) }).map(([name, value]) => ({ name, value }))];
         return await S("Fetch.fulfillRequest", { requestId, responseCode: a.status, responsePhrase: CODE_OF(a.status), responseHeaders: headers, body: Buffer.from(a.raw ?? "").toString("base64") });
       }
       const u = new URL(request.url);
@@ -165,7 +209,15 @@ async function openPage(b, base, o, { width = 1440, height = 900, init = null } 
     await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   };
-  return { go, evalJs, peek, until, click, escape, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
+  /** What assistive technology is told the element is called (Chrome's accessibility tree), to hold against what is shown. */
+  const name = async (selector) => {
+    await S("Accessibility.enable");
+    const { root } = await S("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await S("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const { nodes } = await S("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
+    return nodes[0]?.name?.value ?? null;
+  };
+  return { go, evalJs, peek, until, click, escape, name, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
 }
 
 const TOUR = `(() => { const s = document.querySelector(".wv-tour-scrim"); return !!s && s.getClientRects().length > 0; })()`;
@@ -182,7 +234,7 @@ const DOORS = {
   world: { path: "/world/", button: "[data-wa-signin]", signedIn: `(() => { const o = document.querySelector("[data-wa-signout]"); return !!o && !o.hidden; })()`, ready: pastTheTour },
 };
 
-let server = null, browser = null, base = null;
+let server = null, browser = null, base = null, officeServer = null, officeDoor = null;
 const chrome = SKIP ? null : findChrome();
 async function setup() {
   if (browser) return;
@@ -190,15 +242,16 @@ async function setup() {
   // POS-1526: one server for the file. A setup whose launch failed leaves it for the next setup to reuse, never orphaned listening (which held
   // the test process open as surely as the leaked browser did), and `after` closes it.
   if (!server) { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }
+  if (!officeServer) { officeServer = await serveOfficeDoor(); officeDoor = `http://127.0.0.1:${officeServer.server.address().port}`; }
   browser = await launch(chrome);
 }
-after(() => { browser?.close(); server?.close(); });
+after(() => { browser?.close(); server?.close(); officeServer?.server.close(); });
 
-/** A door's page, with this browser's shared storage reset to `local` (signed out) before the page that is tested loads. */
-async function atDoor(o, door, local = {}, { init = null } = {}) {
-  const p = await openPage(browser, base, o, { init });
+/** A door's page, with this browser's shared storage reset to `local` (signed out) before the page that is tested loads; `keep` leaves it as it is (another tab). */
+async function atDoor(o, door, local = {}, { init = null, context = null, keep = false } = {}) {
+  const p = await openPage(browser, base, o, { init, context });
   await p.go(door.path);
-  await p.evalJs(`localStorage.clear(); sessionStorage.clear(); ${Object.entries(local).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(" ")}`);
+  if (!keep) await p.evalJs(`localStorage.clear(); sessionStorage.clear(); ${Object.entries(local).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(" ")}`);
   await p.go(door.path);
   await p.until(`(() => { const e = document.querySelector(${JSON.stringify(door.button)}); return !!e && !e.hidden && e.getClientRects().length > 0; })()`, "the signed-out door");
   await door.ready?.(p);
@@ -309,8 +362,9 @@ test("FAILED CHECKS at both doors: no answer to act on is not a miss; nothing is
 
 test("A FAILED REGISTRATION at both doors: a confirmed miss registers once, and a refusal is not retried; the reader stays", { skip: SKIP }, async () => {
   await setup();
+  // (a refusal at the registration limit says more: THE REGISTRATION LIMIT, below)
   for (const [name, door] of Object.entries(DOORS)) {
-    for (const [why, a] of [["429 slow_down", { status: 429, type: "application/json", raw: JSON.stringify({ error: "slow_down" }) }], ["the network", "network"]]) {
+    for (const [why, a] of [["400 invalid_client_metadata", { status: 400, type: "application/json", raw: JSON.stringify({ error: "invalid_client_metadata" }) }], ["the network", "network"]]) {
       const o = office({ register: a });
       const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" });
       try {
@@ -319,6 +373,183 @@ test("A FAILED REGISTRATION at both doors: a confirmed miss registers once, and 
         assert.deepEqual(s, { path: door.path, client: "stale-client", flow: null, state: null });
       } finally { await p.close(); }
     }
+  }
+});
+
+// THE DOOR'S WORDS DURING A WAIT: the limit, then when to try again (seconds while short; the stated hour when the office gave no wait)
+const IN_SECONDS = /^Sign-in limit: 10 registrations an hour per address\. Try again in (\d+) seconds?$/;
+const IN_AN_HOUR = /^Sign-in limit: 10 registrations an hour per address\. Try again in an hour, at \S.*$/;
+const secondsIn = (text) => Number(IN_SECONDS.exec(text)?.[1]);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Click, and see the door name the limit and the wait on its own button (what it shows is what it is named): no authorize, nothing begun. */
+async function waits(p, o, door, words, why) {
+  const sel = JSON.stringify(door.button);
+  const checked = o.count("client-check"), end = Date.now() + 15_000;
+  const cached = await p.evalJs(`!!localStorage.getItem("pm.oauth.client_id")`);
+  await p.click(door.button);
+  while (cached && o.count("client-check") === checked && Date.now() < end) await pause(30);   // this click's own answer, not the last one's
+  await p.until(`${words}.test(document.querySelector(${sel}).textContent.trim())`, `the limit and the wait (${why})`);
+  await pause(400);   // long enough for a registration, a retry or a navigation that shouldn't happen
+  assert.equal(o.count("authorize"), 0, `${why}: the reader was sent to authorize`);
+  const s = await p.evalJs(`(() => { const b = document.querySelector(${sel}); return { text: b.textContent.trim(), until: Number(b.dataset.signinWait), path: location.pathname,
+    client: localStorage.getItem("pm.oauth.client_id"), flow: sessionStorage.getItem("pm.oauth.flow"), state: sessionStorage.getItem("pm.oauth.state") }; })()`);
+  assert.match(s.text, words, why);
+  assert.equal(await p.name(door.button), s.text, `${why}: the button is named otherwise than it shows`);
+  return s;
+}
+
+test("THE REGISTRATION LIMIT at both doors: the office's refusal names the limit and its wait (given none, the stated hour) on the button, and a click during it registers nothing", { skip: SKIP }, async () => {
+  await setup();
+  for (const [name, door] of Object.entries(DOORS)) {
+    for (const [why, refusal, words, wait] of [["the office's Retry-After: 30", slowDown(30), IN_SECONDS, 30], ["no Retry-After", slowDown(30, {}), IN_AN_HOUR, 3600]]) {
+      const o = office({ register: refusal });
+      const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" });
+      try {
+        const s = await waits(p, o, door, words, `${name}, ${why}`);
+        const left = (s.until - Date.now()) / 1000;
+        assert.ok(left > wait - 5 && left <= wait, `${name}, ${why}: the wait kept is ${left} s, not the ${wait} s it should be`);
+        if (words === IN_SECONDS) assert.ok(secondsIn(s.text) <= 30 && secondsIn(s.text) >= 28, `${name}: the office's 30 s wait is not the one shown: ${s.text}`);
+        assert.deepEqual({ path: s.path, client: s.client, flow: s.flow, state: s.state }, { path: door.path, client: "stale-client", flow: null, state: null }, `${name}, ${why}: the reader left, the cache changed, or a flow was begun`);
+        for (let k = 2; k <= 4; k++) await waits(p, o, door, words, `${name}, ${why}, click ${k}`);
+        assert.equal(o.count("register"), 1, `${name}, ${why}: A CLICK DURING THE WAIT REGISTERED`);
+        assert.equal(o.count("client-check"), 4, `${name}, ${why}: each click asks first whether the cached id is healthy`);
+      } finally { await p.close(); }
+    }
+  }
+});
+
+test("A HEALTHY CLIENT DURING A WAIT, at both doors: a cached id the office confirms is used and nothing is registered, though the browser is waiting on the limit", { skip: SKIP }, async () => {
+  await setup();
+  for (const [name, door] of Object.entries(DOORS)) {
+    const o = office({ known: { "kept-client": [base + "/"] }, register: slowDown(30) });
+    const p = await atDoor(o, door, { "pm.oauth.client_id": "kept-client", "pm.oauth.register_wait": JSON.stringify({ base: "/api", until: Date.now() + 600_000, supplied: true }) });
+    try {
+      const after = await signIn(p, o, door);
+      assert.equal(o.count("register"), 0, `${name}: a healthy client was registered`);
+      assert.deepEqual(road(o), { authorize: { at: "/api", client: "kept-client", callback: base + "/" }, token: { at: "/api", client: "kept-client", callback: base + "/" } }, `${name}: the wait stood in the way of a healthy id`);
+      assert.equal(after.token?.access_token, "invented-session-token", `${name}: the reader is signed in`);
+    } finally { await p.close(); }
+  }
+});
+
+// A BROWSER THAT REFUSES THE WAIT'S WRITE: localStorage reads and writes, sessionStorage too, but the wait's own key is refused (full, or
+// forbidden), and a mark is left so the test knows the refusal happened.
+const REFUSE_WAIT_WRITE = `(() => {
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) {
+    if (this === window.localStorage && k === "pm.oauth.register_wait") { set.call(window.sessionStorage, "invented.wait-write-refused", "1"); throw new DOMException("invented: the quota is full", "QuotaExceededError"); }
+    return set.call(this, k, v);
+  };
+})();`;
+
+test("A REFUSED WAIT WRITE, at both doors: the page holds the wait it was told, so its next clicks say it and register nothing", { skip: SKIP }, async () => {
+  await setup();
+  for (const [name, door] of Object.entries(DOORS)) {
+    const o = office({ register: slowDown(30) });
+    const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" }, { init: REFUSE_WAIT_WRITE });
+    try {
+      const s = await waits(p, o, door, IN_SECONDS, `${name}, the wait's write refused`);
+      assert.ok(secondsIn(s.text) <= 30 && secondsIn(s.text) >= 28, `${name}: ${s.text}`);
+      for (let k = 2; k <= 4; k++) await waits(p, o, door, IN_SECONDS, `${name}, the wait's write refused, click ${k}`);
+      assert.equal(o.count("register"), 1, `${name}: A CLICK DURING THE WAIT REGISTERED (the wait was lost with its refused write)`);
+      const kept = await p.evalJs(`({ refused: sessionStorage.getItem("invented.wait-write-refused"), stored: localStorage.getItem("pm.oauth.register_wait"), client: localStorage.getItem("pm.oauth.client_id") })`);
+      assert.deepEqual(kept, { refused: "1", stored: null, client: "stale-client" }, `${name}: the write was not refused, or the cache changed`);
+    } finally { await p.close(); }
+  }
+});
+
+test("A FAILED PAIR CHECK DURING A WAIT, at both doors: the door goes on saying the wait, registers nothing and authorizes nothing", { skip: SKIP }, async () => {
+  await setup();
+  const FAILS = NOT_A_MISS.filter(([w]) => /503|isn't JSON|network/.test(w));
+  for (const [name, door] of Object.entries(DOORS)) {
+    for (const [why, failure] of name === "header" ? FAILS : FAILS.slice(0, 1)) {
+      const o = office({ register: slowDown(30) });
+      const p = await atDoor(o, door, { "pm.oauth.client_id": "stale-client" });
+      try {
+        const s = await waits(p, o, door, IN_SECONDS, `${name}, the refusal`);
+        o.check = failure;   // the office's pair check now can't say
+        for (let k = 2; k <= 3; k++) {
+          const again = await waits(p, o, door, IN_SECONDS, `${name}, ${why} during the wait, click ${k}`);
+          assert.equal(again.until, s.until, `${name}, ${why}: another wait`);
+          assert.deepEqual({ flow: again.flow, state: again.state, client: again.client }, { flow: null, state: null, client: "stale-client" }, `${name}, ${why}: a flow was begun or the cache changed`);
+        }
+        assert.equal(o.count("client-check"), 3);
+        assert.equal(o.count("register"), 1, `${name}, ${why}: registered during the wait`);
+      } finally { await p.close(); }
+    }
+  }
+});
+
+test("THE ELEVENTH BROWSER behind one address, its office across origins: ten stale browsers recover; the eleventh is told the office's own wait at both doors and registers nothing until it is over; then one click signs it in", { skip: SKIP }, async () => {
+  await setup();
+  const at = address(), offices = [], contexts = [];
+  const officeAt = officeDoor + "/api";   // another origin: the browser applies CORS, so the wait is read only because the office exposes it
+  const stale = { "pm.oauth.client_id": "stale-client", "pm.office.base": officeAt };
+  const aBrowser = async () => { const { browserContextId } = await browser.send("Target.createBrowserContext", {}); contexts.push(browserContextId); return browserContextId; };
+  const officeFor = () => { const o = office({ behind: at }); offices.push(o); return o; };
+  try {
+    const ten = [];
+    for (let i = 1; i <= 10; i++) {
+      const door = i % 2 ? DOORS.header : DOORS.world;
+      at.clock = i - 1;
+      const context = await aBrowser(), o = officeFor();
+      const p = await atDoor(o, door, stale, { context });
+      try {
+        const after = await signIn(p, o, door);
+        assert.equal(o.count("register"), 1, `browser ${i}: a stale browser registers once`);
+        assert.equal(after.client, o.of("register")[0].issued, `browser ${i}: the new id is cached`);
+        assert.equal(after.token?.access_token, "invented-session-token", `browser ${i} is signed in`);
+        assert.ok(o.calls.every((c) => c.origin === officeDoor), `browser ${i}: an office call went elsewhere`);
+        ten.push({ context, client: after.client });
+      } finally { await p.close(); }
+    }
+    assert.equal(at.registered, 10);
+    // nearly an hour on, by the office's clock: all ten are still inside its hour, and a slot opens 40 s after the eleventh is refused
+    at.clock = 3561;
+    const eleventh = await aBrowser(), o = officeFor();
+    const header = await atDoor(o, DOORS.header, stale, { context: eleventh });
+    let world = null;
+    try {
+      const s = await waits(header, o, DOORS.header, IN_SECONDS, "the eleventh, at the header");
+      assert.deepEqual(at.refused, [40], "the office did not refuse the eleventh with its 40 s wait");
+      assert.ok(secondsIn(s.text) <= 40 && secondsIn(s.text) >= 37, `the office's short wait is not the one shown: ${s.text}`);
+      for (let k = 2; k <= 4; k++) await waits(header, o, DOORS.header, IN_SECONDS, `the eleventh, at the header, click ${k}`);
+      // the other door, in another tab of the same browser: the same wait, and no registration
+      world = await atDoor(o, DOORS.world, {}, { context: eleventh, keep: true });
+      for (let k = 1; k <= 2; k++) {
+        const w = await waits(world, o, DOORS.world, IN_SECONDS, `the eleventh, at the World, click ${k}`);
+        assert.ok(secondsIn(w.text) <= 40 && w.until === s.until, `the World shows another wait: ${w.text}`);
+      }
+      assert.equal(o.count("register"), 1, "A CLICK DURING THE WAIT REGISTERED");
+      assert.equal(at.hits.length, 11, "the address's hour was spent again during the wait");
+      // the ten stay healthy during the wait: the first signs in again with its own id, and nothing is registered
+      const o1 = officeFor();
+      const p1 = await atDoor(o1, DOORS.header, { "pm.oauth.client_id": ten[0].client, "pm.office.base": officeAt }, { context: ten[0].context });
+      try {
+        const again = await signIn(p1, o1, DOORS.header);
+        assert.equal(o1.count("register"), 0, "a healthy browser registered during the wait");
+        assert.equal(again.client, ten[0].client);
+      } finally { await p1.close(); }
+      assert.ok(Date.now() < s.until, "the wait was over before its checks were done (the test is too slow for its 40 s)");
+      // the wait over: each door has its own words back, and nothing registers by itself
+      await header.until(`document.querySelector("[data-auth-signin]").textContent.trim() === "Sign in"`, "the header's own words back", 60_000);
+      await world.until(`document.querySelector("[data-wa-signin]").textContent.trim() === "Sign in with GitHub"`, "the World's own words back", 10_000);
+      assert.equal(await header.name(DOORS.header.button), "Sign in");
+      await pause(1500);
+      assert.equal(o.count("register"), 1, "something registered by itself when the wait was over");
+      // one explicit click, at the office's time the slot opens
+      at.clock = 3601;
+      const after = await signIn(header, o, DOORS.header);
+      assert.equal(o.count("register"), 2); assert.equal(at.registered, 11);
+      assert.equal(after.client, o.of("register")[1].issued);
+      assert.equal(after.token?.access_token, "invented-session-token", "the eleventh is signed in");
+      assert.equal(await header.evalJs(`localStorage.getItem("pm.oauth.register_wait")`), null, "the wait outlived the registration");
+      const preflights = officeServer.preflights + offices.reduce((n, x) => n + (x.preflights ?? 0), 0);
+      assert.ok(preflights > 0, "no registration was preflighted: the office was not across origins");
+    } finally { await header.close(); await world?.close(); }
+  } finally {
+    for (const browserContextId of contexts) await browser.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   }
 });
 
