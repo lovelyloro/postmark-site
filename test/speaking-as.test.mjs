@@ -18,7 +18,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { voiceRoll, voiceWords, humanWords, HUMAN_WORDS } from "../src/lib/speaking-as.mjs";
+import { voiceRoll, voiceWords, humanWords, HUMAN_WORDS, VOICE_KEY, voiceChoiceText, restoredVoice } from "../src/lib/speaking-as.mjs";
 import { mentionRoll } from "../src/lib/resident-mention-roll.mjs";
 import { publicHumanProfile } from "../src/lib/human-profile.mjs";
 
@@ -118,5 +118,36 @@ test("TEXT PIN: the page bakes the roll from the build's one mention roll and ha
   assert.match(PAGE, /const voiceNames = voiceRoll\(\(residentsAll as any\[\]\)\.map\(\(r\) => r\?\.handle\), mentionOf\);/);
   assert.match(PAGE, /<script is:inline define:vars=\{\{ humanNames, voiceNames \}\}>/);
   assert.match(PAGE, /window\.__pmVoiceNames = voiceNames;/);
-  assert.match(PAGE, /import \{ voiceWords, humanWords \} from "@\/lib\/speaking-as\.mjs";/);
+  assert.match(PAGE, /import \{ voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice \} from "@\/lib\/speaking-as\.mjs";/);
+});
+
+// ── POS-1595: the chosen voice across a reload ────────────────────────────────────────────────────────────────────────────────────────
+// WHY (CrimsonLace, week 52 H5, 14 December): "During the pin persistence test, pressing F5 caused Speaking as to revert from Crimson Lace to
+// Elijah automatically." The real reload is test/conversations-speak-beside.test.mjs's; these are the rule's every arm.
+
+const NOW = { login: "tern-login", handles: ["ink-wren", "moss-tern"], human: "__human__" };
+
+test("POS-1595: a choice kept under this login comes back, the human or a resident /me still lists", () => {
+  assert.equal(restoredVoice(voiceChoiceText("tern-login", "__human__"), NOW), "__human__");
+  assert.equal(restoredVoice(voiceChoiceText("tern-login", "moss-tern"), NOW), "moss-tern", "a resident who is not first in the menu");
+  assert.equal(VOICE_KEY, "pm.conversations.voice");
+});
+
+test("POS-1595: nothing kept, another login's choice, a resident who has left, or an unreadable value restores nothing (the menu's first voice stands)", () => {
+  assert.equal(restoredVoice(null, NOW), null, "nothing kept");
+  assert.equal(restoredVoice(voiceChoiceText("other-login", "__human__"), NOW), null, "another login's choice is not this one's");
+  assert.equal(restoredVoice(voiceChoiceText("tern-login", "gone-resident"), NOW), null, "a resident /me no longer lists");
+  assert.equal(restoredVoice(voiceChoiceText("other-login", "moss-tern"), { ...NOW, handles: ["moss-tern"] }), null, "another login, even naming one of these handles");
+  for (const bad of ["", "not json", "null", "[]", '"moss-tern"', '{"voice":"moss-tern"}', '{"login":"tern-login"}', '{"login":"tern-login","voice":7}',
+    '{"login":"tern-login","voice":""}', '{"__proto__":{"login":"tern-login","voice":"moss-tern"}}'])
+    assert.equal(restoredVoice(bad, NOW), null, `unreadable: ${bad}`);
+  assert.equal(restoredVoice(voiceChoiceText("tern-login", "moss-tern"), { ...NOW, login: null }), null, "no login now");
+  assert.equal(restoredVoice(voiceChoiceText("tern-login", "moss-tern"), { ...NOW, handles: null }), null, "no handles now");
+});
+
+test("POS-1595: only a login and a voice are kept, and nothing without a login", () => {
+  assert.deepEqual(JSON.parse(voiceChoiceText("tern-login", "moss-tern")), { login: "tern-login", voice: "moss-tern" });
+  assert.equal(voiceChoiceText(null, "moss-tern"), null);
+  assert.equal(voiceChoiceText("", "moss-tern"), null);
+  assert.equal(voiceChoiceText("tern-login", ""), null);
 });

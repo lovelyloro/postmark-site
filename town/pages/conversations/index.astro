@@ -2094,7 +2094,8 @@ for (const r of residentRoll as any[]) {
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
-    import { voiceWords, humanWords } from "@/lib/speaking-as.mjs";
+    // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
+    import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
 
     const OFFICE_BASE = officeBase();
 
@@ -2301,7 +2302,14 @@ for (const r of residentRoll as any[]) {
       // points 3 and 7: ", in the Swallets" / ", at the Origin"; else the office's refusal in its words, else plainly unread (never a made-up place)
       paintShoulder(besidePlace(where) ? ", " + besidePlace(where) : " — " + (why || PLACE_UNREAD));
     }
-    asEl?.addEventListener("change", () => { paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
+    // POS-1595: an explicit choice is kept in this tab under the login boot read (speaking-as.mjs § the chosen voice); a browser that keeps
+    // nothing keeps it for this page only
+    let voiceLogin = null;
+    function rememberVoice() {
+      const kept = voiceChoiceText(voiceLogin, asEl.value);
+      if (kept) { try { sessionStorage.setItem(VOICE_KEY, kept); } catch { /* nothing kept: the choice lasts this page */ } }
+    }
+    asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
     withEl?.addEventListener("change", () => { if (!withEl.value) return; beside = withEl.value; syncSend(); refreshShoulder(); });
     // the faces landed after the box was drawn: its resident's name and face become the ones the lines wear
     document.addEventListener("pm:faces-ready", () => paintShoulder());
@@ -2467,7 +2475,11 @@ for (const r of residentRoll as any[]) {
       // and the block is absent entirely without the registry view; both fall
       // back to the login rather than to nothing.
       seedVoices(me.handles, me.households?.[me.handles[0]]?.slug ?? me.household);
-      seedBeside(me.handles);                 // UI-9: whom the human speaks beside, among these same residents
+      // POS-1595: the voice this login chose before a reload, once /me's voices are in the menu; none, or one no longer theirs, leaves the first
+      voiceLogin = typeof me.household === "string" && me.household ? me.household : null;
+      const kept = (() => { try { return restoredVoice(sessionStorage.getItem(VOICE_KEY), { login: voiceLogin, handles: me.handles, human: HUMAN }); } catch { return null; } })();
+      if (kept !== null) asEl.value = kept;
+      seedBeside(me.handles);                // UI-9: whom the human speaks beside, among these same residents
       syncCount();
       only(form);
       if (isHuman()) refreshShoulder(); else syncSend();

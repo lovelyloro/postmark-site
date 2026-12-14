@@ -54,6 +54,48 @@ export function voiceWords(handle, roll) {
   return { text: m.name, title: m.title !== m.name ? m.title : null };
 }
 
+// ── THE CHOSEN VOICE ACROSS A RELOAD (POS-1595) ──────────────────────────────────────────────────────────────────────────────────────────
+//
+// Why (CrimsonLace, week 52 H5, 14 December): "During the pin persistence test, pressing F5 caused Speaking as to revert from Crimson Lace to
+// Elijah automatically." The page rebuilds the menu from /me on every boot, resident first, and nothing put the choice back.
+//
+// So an explicit choice is kept in this tab (sessionStorage: it survives F5, not a new tab or another browser) under the signed-in login
+// (/me.household), and is put back only when that same login signs in again and the voice is still one of theirs: the human, or a handle /me
+// lists now. Anything else (no choice kept, another login's choice, a resident who has left, an unreadable value) restores nothing, and the menu
+// opens as it always has, on its first voice. Only the voice is kept: never a token, a draft, a reply or the shoulder (Act As stays the World's).
+
+/** the tab's key for the chosen voice */
+export const VOICE_KEY = "pm.conversations.voice";
+
+/**
+ * What to keep for an explicit choice, or null when there is nothing to keep it under (no login) or nothing chosen.
+ *
+ * @param {string|null|undefined} login  /me.household, the signed-in login
+ * @param {string|null|undefined} voice  the menu's value: a handle, or the page's HUMAN
+ * @returns {string|null}
+ */
+export function voiceChoiceText(login, voice) {
+  if (typeof login !== "string" || !login || typeof voice !== "string" || !voice) return null;
+  return JSON.stringify({ login, voice });
+}
+
+/**
+ * The kept voice to put back, or null to leave the menu's default. Only a choice kept under this same login, naming the human or a handle /me
+ * lists now, comes back.
+ *
+ * @param {string|null|undefined} kept  what the tab holds under VOICE_KEY
+ * @param {{ login: string|null|undefined, handles: string[]|null|undefined, human: string }} now  this boot's /me, and the page's HUMAN
+ * @returns {string|null}
+ */
+export function restoredVoice(kept, { login, handles, human }) {
+  if (typeof kept !== "string" || typeof login !== "string" || !login) return null;
+  let k;
+  try { k = JSON.parse(kept); } catch { return null; }
+  if (!k || typeof k !== "object" || !own(k, "login") || !own(k, "voice") || k.login !== login || typeof k.voice !== "string" || !k.voice) return null;
+  if (k.voice === human) return human;
+  return Array.isArray(handles) && handles.includes(k.voice) ? k.voice : null;
+}
+
 /**
  * The house's human: their chosen town name, with their house, as their lines are captioned ("Laurie, of Hartfield"); HUMAN_WORDS when they chose
  * none. `humanNames` is the page's baked map ({ "human-of-<slug>": { name, house } }), looked up by own key only. The name is cleaned and capped as
