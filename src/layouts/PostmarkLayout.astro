@@ -526,7 +526,7 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
     // dance the MCP connectors do; resurrected from the pages era (ade25b8),
     // now that GET /me answers with the household's handles.
     import { AS, KEYS, parseCallback, tokenIsFresh } from "@/lib/auth.mjs";
-    import { beginSignIn, finishSignIn } from "@/lib/auth-flow.mjs";
+    import { RegistrationWait, beginSignIn, finishSignIn, showWait } from "@/lib/auth-flow.mjs";
     import { householdHome } from "@/lib/house-home.mjs";
 
     const root = document.querySelector("[data-auth]");
@@ -613,7 +613,11 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
       signinBtn.addEventListener("click", async () => {
         try {
           location.href = await beginSignIn({ redirectUri, returnTo: location.pathname + location.search, local: localStorage, session: sessionStorage });
-        } catch (e) { signinBtn.textContent = "sign-in unavailable"; }
+        } catch (e) {
+          // POS-1590: refused at the office's registration limit, the door says which limit and when to try again; any other failure, as before
+          if (e instanceof RegistrationWait) showWait(signinBtn, e, { label: "Sign in" });
+          else signinBtn.textContent = "sign-in unavailable";
+        }
       });
 
       signoutBtn.addEventListener("click", () => {

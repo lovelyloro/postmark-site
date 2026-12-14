@@ -9,7 +9,8 @@
 //   · no cached id registers as it always has;
 //   · anything else (a refused, malformed or unreadable answer, a 400, 429 or 503, the network, Access) is not a miss: nothing is
 //     registered, nothing is retried, and the reader stays on the site (the entry point says sign-in is unavailable).
-// The office caps registration at ten an hour per caller, so a loop here would lock a browser out.
+// The office caps registration at ten an hour per caller, so a loop here would lock a browser out. A registration refused at that
+// limit is the one failure that says more: the door names the limit and when to try again (§ THE REGISTRATION LIMIT, POS-1590).
 //
 // A FLOW IS ITS OWN, NOT THE SHARED CACHE'S: the office base, the client id and the exact callback a sign-in began with are
 // frozen beside its PKCE state in THIS tab's sessionStorage (KEYS.flow), and the callback exchanges with exactly those. Another
@@ -44,11 +45,81 @@ export async function checkClient({ base, clientId, redirectUri, fetchImpl = glo
   return body.valid ? "valid" : "miss";
 }
 
-/** One registration at <base>; its client id, or a throw (a refusal, or an answer with no id). */
-export async function registerClient({ base, redirectUri, fetchImpl = globalThis.fetch }) {
+// ── THE REGISTRATION LIMIT (POS-1590, on the office's POS-1589 contract) ─────────────────────────────────────────────────────────────
+// The office takes ten registrations per address per rolling hour, refused attempts included, and refuses the eleventh with
+// 429 {"error":"slow_down", …} and Retry-After: <seconds>, exposed to the browser. When many browsers behind one address go stale
+// together (a rebuilt store, another office), each registers once, and the eleventh is refused. That browser is now TOLD: its door
+// names the limit and when to try again, and it registers NOWHERE until then, however often it is clicked and in whichever of its
+// tabs (the wait is kept in localStorage, KEYS.registerWait, per office base). A cached id the office still confirms is used as ever,
+// wait or no wait: the wait only stands between a sign-in and a NEW registration. When the wait is over nothing registers by itself;
+// the next click does. A refusal with no usable Retry-After waits the office's whole hour, and says so.
+/** The limit, as the office states it (POS-1589). */
+export const REGISTRATION_LIMIT = Object.freeze({ attempts: 10, per: "address", windowSeconds: 3600 });
+/** The wait the site states when the refusal names none it can use: the office's whole rolling hour. */
+export const FALLBACK_WAIT_SECONDS = 3600;
+
+/** A Retry-After the site honours: a whole number of seconds, 1 to a day; anything else (absent, a date, nonsense) is null. */
+export function retryAfterSeconds(value) {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (!/^\d{1,6}$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 && n <= 86400 ? n : null;
+}
+
+/** The office refused a registration at its limit: wait until `until` (ms); `supplied` says whether the office said so or the site did. */
+export class RegistrationWait extends Error {
+  constructor({ base, until, supplied }) {
+    super("registration limit: wait");
+    this.name = "RegistrationWait";
+    Object.assign(this, { base, until, supplied: !!supplied });
+  }
+}
+
+function readWait(storage, base, now) {
+  let w = null;
+  try { w = JSON.parse(storage.getItem(KEYS.registerWait) || "null"); } catch { w = null; }
+  if (!w || typeof w !== "object" || w.base !== base || typeof w.until !== "number") return null;
+  if (w.until <= now()) { try { storage.removeItem(KEYS.registerWait); } catch { /* it lapses anyway */ } return null; }
+  return new RegistrationWait(w);
+}
+
+/**
+ * The words a door shows instead of its "Sign in" while a wait stands: the limit, and when to try again. Its button's own text, so
+ * what a reader sees is what a screen reader names. `clock` writes a time of day for the reader (their own zone).
+ */
+export function waitLabel(wait, { now = Date.now(), clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) } = {}) {
+  const limit = `Sign-in limit: ${REGISTRATION_LIMIT.attempts} registrations an hour per ${REGISTRATION_LIMIT.per}.`;
+  const secs = Math.max(1, Math.ceil((wait.until - now) / 1000));
+  if (!wait.supplied) return `${limit} Try again in an hour, at ${clock(wait.until)}`;
+  return secs < 120 ? `${limit} Try again in ${secs} seconds` : `${limit} Try again at ${clock(wait.until)}`;
+}
+
+const waitTimers = new WeakMap();
+/**
+ * A door shows a standing wait on its own button (its text is its accessible name, so what is seen is what is named) and gets its own
+ * words back when the wait is over. Nothing registers then: the next click does. Both doors (PostmarkLayout, WorldSignIn) call this.
+ */
+export function showWait(button, wait, { label, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  clearTimer(waitTimers.get(button));
+  button.textContent = waitLabel(wait, { now: now() });
+  button.dataset.signinWait = String(wait.until);
+  waitTimers.set(button, setTimer(() => { button.textContent = label; delete button.dataset.signinWait; }, Math.max(0, wait.until - now())));
+}
+
+/**
+ * One registration at <base>; its client id, or a throw (a refusal, or an answer with no id). A refusal at the office's limit (429) is a
+ * RegistrationWait carrying when to try again: its Retry-After, or the stated fallback.
+ */
+export async function registerClient({ base, redirectUri, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
   const res = await fetchImpl(`${base}/oauth/register`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(registration(redirectUri)),
   });
+  if (res && res.status === 429) {
+    let header = null;
+    try { header = res.headers?.get?.("retry-after") ?? null; } catch { header = null; }
+    const secs = retryAfterSeconds(header);
+    throw new RegistrationWait({ base, until: now() + (secs ?? FALLBACK_WAIT_SECONDS) * 1000, supplied: secs !== null });
+  }
   if (!res || !res.ok) throw new Error("register " + (res ? res.status : "unreachable"));
   let id = null;
   try { id = (await res.json())?.client_id; } catch { id = null; }
@@ -58,9 +129,11 @@ export async function registerClient({ base, redirectUri, fetchImpl = globalThis
 
 /**
  * The client id this sign-in uses: the cached one if the office confirms it for this callback, else (a confirmed miss, or none
- * cached) one fresh registration, cached. Throws, having registered nothing, when the check cannot say.
+ * cached) one fresh registration, cached. Throws, having registered nothing, when the check cannot say, or (a RegistrationWait) when
+ * a registration is needed while the office's limit still stands for this base; a refusal at the limit is kept, so it stands for
+ * every later click and tab until it is over.
  */
-export async function chooseClient({ base, redirectUri, storage, fetchImpl = globalThis.fetch }) {
+export async function chooseClient({ base, redirectUri, storage, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
   let cached = null;
   try { cached = storage.getItem(KEYS.client); } catch { cached = null; }
   if (cached) {
@@ -68,8 +141,15 @@ export async function chooseClient({ base, redirectUri, storage, fetchImpl = glo
     if (verdict === "valid") return cached;
     if (verdict !== "miss") throw new Error("client-check: no answer to act on");
   }
-  const id = await registerClient({ base, redirectUri, fetchImpl });
-  try { storage.setItem(KEYS.client, id); } catch { /* the flow below still carries it */ }
+  const waiting = readWait(storage, base, now);
+  if (waiting) throw waiting;
+  let id;
+  try { id = await registerClient({ base, redirectUri, fetchImpl, now }); }
+  catch (e) {
+    if (e instanceof RegistrationWait) { try { storage.setItem(KEYS.registerWait, JSON.stringify({ base: e.base, until: e.until, supplied: e.supplied })); } catch { /* this click still says it */ } }
+    throw e;
+  }
+  try { storage.setItem(KEYS.client, id); storage.removeItem(KEYS.registerWait); } catch { /* the flow below still carries it */ }
   return id;
 }
 
@@ -82,9 +162,9 @@ const challenge = async (v, cryptoImpl) => b64url(await cryptoImpl.subtle.digest
  * this tab's PKCE state. Returns the authorize URL to go to; throws (writing nothing) when no client can be had, so the caller
  * stays on the page.
  */
-export async function beginSignIn({ redirectUri, returnTo, local, session, fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto }) {
+export async function beginSignIn({ redirectUri, returnTo, local, session, fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, now = () => Date.now() }) {
   const base = officeBase(local);
-  const clientId = await chooseClient({ base, redirectUri, storage: local, fetchImpl });
+  const clientId = await chooseClient({ base, redirectUri, storage: local, fetchImpl, now });
   const verifier = rand(cryptoImpl);
   const state = rand(cryptoImpl);
   const codeChallenge = await challenge(verifier, cryptoImpl);

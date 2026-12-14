@@ -62,7 +62,7 @@
   // mirrors the layout's login island — the kickoff half only, since the code
   // exchange happens on "/" and we return here with the token already stored.
   import { KEYS, tokenIsFresh } from "@/lib/auth.mjs";
-  import { beginSignIn } from "@/lib/auth-flow.mjs";
+  import { RegistrationWait, beginSignIn, showWait } from "@/lib/auth-flow.mjs";
   import { PHONE_QUERY, seatFold } from "@/lib/world-nav-seat.mjs";
 
   const root = document.getElementById("pm-world-auth");
@@ -89,7 +89,11 @@
       try {
         // come back to /world/ after "/" has exchanged the code
         location.href = await beginSignIn({ redirectUri, returnTo: location.pathname + location.search, local: localStorage, session: sessionStorage });
-      } catch (e) { signinBtn.textContent = "sign-in unavailable"; }
+      } catch (e) {
+        // POS-1590: refused at the office's registration limit, the door says which limit and when to try again; any other failure, as before
+        if (e instanceof RegistrationWait) showWait(signinBtn, e, { label: "Sign in with GitHub" });
+        else signinBtn.textContent = "sign-in unavailable";
+      }
     });
 
     signoutBtn.addEventListener("click", () => {
