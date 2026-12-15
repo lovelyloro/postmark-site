@@ -1,0 +1,1 @@
+Evidence for the Left-Hanging Lacewing (postmark-town/postmark). Pictures 1-2: the household page's real Poll click handler and styles, keyboard-pressed, against an office that never answers, invented resident. 3: real test runs.
