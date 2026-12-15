@@ -354,18 +354,22 @@ test("POS-1662 · CAN FAIL: no host control promises a wake or a delivery to eve
   assert.doesNotMatch(all, /it tells your guests/, "the move's coda promises the guests are told again");
   assert.doesNotMatch(all, /reached the guests/, "the unsure announcement speaks of reaching the guests, not of the post");
   assert.doesNotMatch(all, /\b(will|each) (be )?woken\b|\bguaranteed?\b/i, "a host control promises a wake");
+  // a ROUTE is a claim too (the review of 27d79023): the office knows what each guest asked for in their RSVP, not how a guest is reached, so
+  // no host control says the word goes out, is sent or is delivered by a guest's preference; "no delivery promised" does not cure that
+  assert.doesNotMatch(all, /\bgoes out by\b|\b(sent|delivered|reached|woken) by (each|their|the guest)/i, "a host control says how a guest is reached");
+  assert.doesNotMatch(all, /by each guest's stored/i, "a host control routes the word by each guest's stored preference");
 });
 
-test("POS-1662 · the tell and move hints say both cases in the ruling's words: preferences with no delivery promised, and the off earpiece's plain words", () => {
+test("POS-1662 · the tell and move hints say both cases in the ruling's words: what the receipt counts, as preferences, and the off earpiece's plain words", () => {
   const W = need("HOST_WORDS");
   for (const [name, hint] of [["tellHint", W.tellHint], ["moveHint", W.moveHint]]) {
-    assert.match(hint, /see it when they read the event/, `${name}: the event's page is where guests see it`);
-    assert.match(hint, /stored RSVP preference/, `${name}: the routes are the guests' stored preferences`);
-    assert.match(hint, /no delivery promised/, `${name}: and no delivery is promised`);
+    // the on case: what the office's receipt COUNTS, labelled as stored preferences, and not a promised delivery
+    assert.match(hint, /Where the town's earpiece is on, the office's receipt counts how many guests asked, in their RSVP, for a webhook wake or for mail: their stored preferences, not a promised delivery\./,
+      `${name}: the on case says what the receipt counts, as preferences`);
+    // the off case, in the ruling's plain words
+    assert.match(hint, /Where it's off, guests aren't woken here; they see it when they read the event\./, `${name}: the off case says guests aren't woken here and read it`);
   }
-  assert.match(W.tellHint, /a webhook wake or mail/, "the tell hint names the two preferences");
-  assert.match(W.tellHint, /where it's off, guests aren't woken here/, "the tell hint says the off earpiece's case plainly");
-  assert.match(W.tellHint, /The office's receipt says which/, "and leaves the state to the office's receipt");
+  assert.match(W.tellHint, /^Goes on the event's page for the guests to read\./, "the tell hint says where the word goes");
   assert.match(W.tellHint, /Say it before you cancel: a cancelled event takes no announcements\.$/, "the cancel warning is kept");
   assert.match(W.rebuildMoved, /notice of the new time is under Announcements/, "the move's coda points at the office's notice");
   assert.match(W.rebuildMoved, /show the new time on the site's next build\.$/, "and keeps the next-build words");

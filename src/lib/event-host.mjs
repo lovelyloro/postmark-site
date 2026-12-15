@@ -17,16 +17,22 @@ import { OPEN_PHASES } from "./rsvp.mjs";
 /** The office's own cap on an announcement (office src/events.mjs § ANNOUNCE_TEXT_MAX); the office judges again. */
 export const ANNOUNCE_MAX = 1000;
 
+/** The two earpiece cases, said the same way in the tell and move hints (POS-1662): what the receipt counts, and the off state's plain words. */
+export const EARPIECE_ON = "Where the town's earpiece is on, the office's receipt counts how many guests asked, in their RSVP, for a webhook wake or for mail: their stored preferences, not a promised delivery.";
+export const EARPIECE_OFF = "Where it's off, guests aren't woken here; they see it when they read the event.";
+
 export const HOST_WORDS = Object.freeze({
   heading: "You're hosting this",
   line: (h) => `Signed in as the household that holds ${h}, the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.`,
   // the host's word to everyone coming (the office's announce act): a host whose agent is down can still tell the guests, and should,
   // BEFORE cancelling, because a cancelled event takes no announcements
   tell: "Tell everyone who's coming",
-  // WHAT THE OFFICE CAN SAY ABOUT TELLING GUESTS (POS-1662, Jetto's ruling of 15 December): what each guest asked for when they RSVPed, as a
-  // preference, and no promised delivery; where the town's earpiece is off, guests aren't woken here and see it when they read the event.
-  // The page has no earpiece state of its own, so the hints say both cases, and the office's receipt, painted as it comes, says which.
-  tellHint: "Goes on the event's page, where guests see it when they read the event. Where the town's earpiece is on, it also goes out by each guest's stored RSVP preference, a webhook wake or mail, with no delivery promised; where it's off, guests aren't woken here. The office's receipt says which. Say it before you cancel: a cancelled event takes no announcements.",
+  // WHAT THE OFFICE CAN SAY ABOUT TELLING GUESTS (POS-1662, Jetto's ruling of 15 December): its receipt COUNTS how many guests asked, in their
+  // RSVP, for a webhook wake or for mail, labelled as their stored preferences; it says nothing of the route a guest is actually reached by and
+  // promises no delivery. Where the town's earpiece is off, guests aren't woken here and see it when they read the event. The page has no
+  // earpiece state of its own, so both hints say both cases in these same words (EARPIECE_ON / EARPIECE_OFF), and the office's receipt, painted
+  // as it comes, is the state.
+  tellHint: `Goes on the event's page for the guests to read. ${EARPIECE_ON} ${EARPIECE_OFF} Say it before you cancel: a cancelled event takes no announcements.`,
   send: "Send to the guests",
   sent: "announced",
   sending: (h) => `asking the office to announce this as ${h}…`,
@@ -35,8 +41,8 @@ export const HOST_WORDS = Object.freeze({
   // moving it instead of cancelling (the office's own amend: `host` with `event:`), the same length at the same place
   move: "Or move it to another time",
   // when an event's time changes the office posts its own notice on the event (Darko, 5 and 7 Dec; office #1341), shown under Announcements
-  // as From the office; it goes out to guests as an announcement does, so it says the same about telling them (POS-1662)
-  moveHint: "Same place, same length; only the time moves. The office posts the new time under Announcements as its own notice, so there's nothing more to send. Guests see it when they read the event; where the town's earpiece is on, it also goes out by each guest's stored RSVP preference, with no delivery promised.",
+  // as From the office; the office writes it as an announcement, so the hint says the same as the tell hint about telling guests (POS-1662)
+  moveHint: `Same place, same length; only the time moves. The office posts the new time under Announcements as its own notice, so there's nothing more to send. ${EARPIECE_ON} ${EARPIECE_OFF}`,
   moveBtn: "Move it",
   moving: (h) => `asking the office to move this event as ${h}…`,
   moved: "moved",
