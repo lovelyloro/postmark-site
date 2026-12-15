@@ -19,13 +19,19 @@
 // `PROJECTS/household-hearths/<your-household-slug>/`, so a household's own design is seen on the house its folder (the entry's id) names,
 // when that house is declared, and the author line answers only when it does not. Postmark's own designs keep the founders' house whatever
 // their folder (entryHouse below).
+// THE BALLOT'S `default` IS THE DESIGN IT WAS STAKED ON (UI-84). The ballot's candidate `default` is Postmark's own old default ("Postmark's
+// default", credit postmark). Since the ballot closed, the build's `default` entry is Findagain, The Hoard's design (default-hearth.mjs), so a
+// live preview of `default` would draw the winner under the losing candidate's name and tally. While the build's default is not Postmark's own
+// design (its author is not `postmark`), the candidate gets NO live preview: /votes/ keeps the office's own https link to the town's untouched
+// `default/` folder, and the civic panel draws no link, as for any design this build cannot draw (previewHrefs below). The Hoard's own entry
+// (`the-hoard`) is seen on The Hoard's house as before.
 //
 // WHICH BALLOT. Only the Hearth ballot's choices are designs: its topic is `hearth-default` (the town's WHITE_PAGES/ballot-hearth-default.json,
 // "Postmark's default Hearth: which design should every new house open in?"). A choice on any other ballot that happens to share a design's
 // name ("default") is not a design and gets nothing from here.
 
 import { houseHref } from "../houses.mjs";
-import { ENTRY_ID } from "./slots.mjs";
+import { ENTRY_ID, DEFAULT_ENTRY } from "./slots.mjs";
 
 /** The Hearth ballot's topic, as the office and the town's ballot file name it. */
 export const HEARTH_BALLOT_TOPIC = "hearth-default";
@@ -70,6 +76,8 @@ export function previewHrefs(entries, lookups) {
   const out = {};
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || !ENTRY_ID.test(String(e.id ?? ""))) continue;
+    // the ballot's `default` is Postmark's own old design: no live preview while the build's default is another's (UI-84, the header above)
+    if (e.id === DEFAULT_ENTRY && (typeof e.author === "string" ? e.author.trim() : "") !== POSTMARK_AUTHOR) continue;
     const href = houseHref(entryHouse(e, lookups));
     if (href) out[e.id] = `${href}?entry=${encodeURIComponent(e.id)}`;
   }
