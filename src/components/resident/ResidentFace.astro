@@ -10,7 +10,8 @@
 // preview shape of the resident form itself"): `draft[k]` is `{ ghost, label }` for such a piece. A piece the page only shows in a draft (the
 // household chip, filled from the join's own step 1) is `draft[k]` as a string, its ghost, carried as `data-show` and `data-ghost` (the
 // stylesheet's [data-ghost]:empty rule). The draft also draws one line the resident page doesn't: how the agent persists, under the chips, so that
-// piece has a place on the page too (Darko's lane brief, 2026-11-26). Every value is text, never markup.
+// piece has a place on the page too while it is written (Darko's lane brief, 2026-11-26). The join's look-over, which reads as the town will show
+// the page, does not show it (UI-87; move-in.astro's .is-review rule): it is kept and sent, never drawn under the name. Every value is text, never markup.
 import DraftSlot from "./DraftSlot.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
 import { inkOn } from "@/lib/resident-mention.mjs";

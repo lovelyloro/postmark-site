@@ -83,15 +83,16 @@ test("THE PUBLISHED REGISTRY: the Pen leaves each row's member list; every other
   assert.equal(publicRegistry("not a registry"), "not a registry");
 });
 
-test("EVERY WRITER: the roll the build walks, the snapshot it lends from, both extract-town emitters, and the published registry all go through the one eligibility", () => {
+// Until 2026-12-13 this also held extract-town's legacy emit (`const residentsOut = residentsOnly(town.residents).map(`),
+// retired with its --legacy-data path (POS-918 F-19); the title said "both extract-town emitters".
+test("EVERY WRITER: the roll the build walks, the snapshot it lends from, the extract-town emitter, and the published registry all go through the one eligibility", () => {
   const data = read("tools/lib/fetch-town-data.mjs");
   assert.match(data, /import \{ residentsOnly \} from "\.\.\/\.\.\/src\/lib\/non-residents\.mjs";/);
   assert.match(data, /const residentHandles = residentsOnly\(rollRes\.roll\)\.map\(\(r\) => r\.handle\)\.sort\(\);/, "the Pen is never in the roll the build walks: no card read, no row, no count");
   assert.match(data, /const snapshotResidents = residentsOnly\(ensureArray\(readSnapshot\("residents\.json", \[\]\), "snapshot residents\.json"\)\);/, "an older snapshot never lends the Pen's row back");
   const extract = read("tools/extract-town.mjs");
   assert.match(extract, /import \{ residentsOnly \} from "\.\.\/src\/lib\/non-residents\.mjs";/);
-  assert.match(extract, /const snapshot = residentsOnly\(JSON\.parse\(readFileSync\(residentsPath, "utf8"\)\)\);/, "the non-legacy overlay emit");
-  assert.match(extract, /const residentsOut = residentsOnly\(town\.residents\)\.map\(/, "the legacy normal emit");
+  assert.match(extract, /const snapshot = residentsOnly\(JSON\.parse\(readFileSync\(residentsPath, "utf8"\)\)\);/, "the overlay emit");
   assert.match(read("tools/lib/public-registry.mjs"), /row\.residents = residentHandlesOnly\(row\.residents\)/);
   assert.match(read("src/lib/houses.mjs"), /const residents = residentsOnly\(allResidents\);/);
   assert.match(read("src/lib/houses.mjs"), /const declared = residentHandlesOnly\(dec\.residents \?\? \[\]\);/);

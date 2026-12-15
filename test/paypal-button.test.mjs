@@ -21,7 +21,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SDK_HOST, sdkUrl, customIdFor, wholeUsd, orderFor, mountPaypal, CUSTOM_MAX } from "../src/lib/paypal.mjs";
+import { SDK_HOST, sdkUrl, customIdFor, wholeUsd, orderFor, mountPaypal, CUSTOM_MAX, PAYPAL_PAUSED, PAUSED_LINE, offeredClientId } from "../src/lib/paypal.mjs";
 
 const PAGE = readFileSync(new URL("../town/pages/fund/[pot].astro", import.meta.url), "utf8");
 
@@ -169,7 +169,9 @@ test("2 · only a whole number of dollars, at least one, opens PayPal", async ()
 // ── 3 ───────────────────────────────────────────────────────────────────────
 
 test("3 · the page offers PayPal only with the build's public client ID, and only inside the open pot's money moment", () => {
-  assert.match(PAGE, /const PAYPAL_CLIENT_ID = import\.meta\.env\.PUBLIC_PAYPAL_CLIENT_ID \?\? "";/);
+  // Until 2026-12-13 this asserted the page read the client ID bare (`import.meta.env.PUBLIC_PAYPAL_CLIENT_ID ?? ""`);
+  // since UI-92 it reads it through the pause switch, and § 4 below holds the switch itself.
+  assert.match(PAGE, /const PAYPAL_CLIENT_ID = offeredClientId\(import\.meta\.env\.PUBLIC_PAYPAL_CLIENT_ID\);/);
   const at = PAGE.indexOf("{PAYPAL_CLIENT_ID && (");
   assert.ok(at > 0, "the PayPal choice is gated on the client ID");
   const open = PAGE.indexOf("{open && (<>");
@@ -185,4 +187,55 @@ test("3 · no element on the page is id=\"paypal\": an id becomes a window prope
   // pressing the button answered "Buttons is not a function".
   assert.ok(!/\bid=["']paypal["']/.test(PAGE), 'the page carries id="paypal"');
   assert.match(PAGE, /id="pay-paypal"/);
+});
+
+// ── 4 · PayPal is paused on the pot pages for now (UI-92) ──────────────────────
+// LAW (UI-92, Darko's yes of 2026-12-13): "take the PayPal option off the pot pages today as a hotfix, with card and
+// USDC staying and one line saying PayPal is paused"; the line is "PayPal is paused for now. Card and USDC work as before."
+// and it is "a switch, not a removal": one setting turns PayPal back on.
+
+test("4 · the switch: paused, the page is handed no client ID (so no button, no panel, no SDK); unpaused, the build's own, as before", () => {
+  assert.equal(PAYPAL_PAUSED, true, "UI-92: PayPal is paused on the pot pages for now");
+  assert.equal(offeredClientId("sb-client-id"), "", "the default follows the switch: paused, the page carries no client ID");
+  assert.equal(offeredClientId("sb-client-id", true), "", "paused: no client ID, whatever the build carries");
+  assert.equal(offeredClientId("sb-client-id", false), "sb-client-id", "unpaused: the build's client ID, exactly as before the pause");
+  assert.equal(offeredClientId(undefined, false), "", "unpaused with no client ID in the build: no PayPal, as before");
+  assert.equal(offeredClientId(null, false), "");
+});
+
+test("4 · paused, a page with no client ID mounts no PayPal and loads no script", () => {
+  // the page draws the box only when PAYPAL_CLIENT_ID is non-empty (§ 3), so a paused page is the no-PayPal page
+  const doc = fundPage({ withPaypal: offeredClientId("sb-client-id") !== "" });
+  assert.equal(mountPaypal(doc, { win: {} }), null);
+  assert.equal(doc.scripts().length, 0);
+});
+
+test("4 · the paused line is the ruled words, stands under the rail buttons, and only while paused (text pin over the page source)", () => {
+  assert.equal(PAUSED_LINE, "PayPal is paused for now. Card and USDC work as before.", 'UI-92: "PayPal is paused for now. Card and USDC work as before."');
+  assert.match(PAGE, /import \{ PAYPAL_PAUSED, PAUSED_LINE, offeredClientId \} from "@\/lib\/paypal\.mjs";/);
+  const rails = PAGE.indexOf('<div class="f-rails">');
+  const railsEnd = PAGE.indexOf("</div>", rails);
+  const line = PAGE.indexOf("{PAYPAL_PAUSED && <p class=\"f-card-note f-pp-paused\" data-pp-paused>{PAUSED_LINE}</p>}");
+  assert.ok(rails > 0 && railsEnd > rails, "the rail row is found");
+  assert.ok(line > railsEnd, "the line follows the rail row");
+  assert.equal(PAGE.slice(railsEnd + "</div>".length, line).trim(), "", "and stands right under it, where the PayPal choice was");
+  const open = PAGE.indexOf("{open && (<>");
+  assert.ok(open > 0 && open < line, "inside the open pot's money moment");
+});
+
+test("4 · while paused, no sentence on the pot page tells a giver a gift goes by PayPal (text pin over the page source)", () => {
+  // each sentence that named PayPal as a way to give now reads through the switch; unpaused, it says what it said before
+  const pairs = [
+    ['"; that is witnessed on its own."', '" or a PayPal one; those are witnessed on their own."'],
+    ['"Stripe takes a card payment; the town never sees your card."', '"Stripe and PayPal take the payment; the town never sees your card or account."'],
+    ['""', '"PayPal lists a payment within about three hours, and "'],
+  ];
+  for (const [paused, before] of pairs) {
+    assert.ok(PAGE.includes(`{PAYPAL_PAUSED ? ${paused} : ${before}}`), `the switch reads both ways: ${before}`);
+  }
+  // outside the switch's own arms, the page's visible text names PayPal nowhere else
+  const template = PAGE.slice(PAGE.indexOf("\n---", 4) + 4).replace(/\{\/\*[^]*?\*\/\}/g, "").replace(/<script[^]*?<\/script>/g, "");
+  const scrubbed = pairs.reduce((t, [, before]) => t.split(before).join(""), template);
+  const stray = scrubbed.split("\n").filter((l) => /PayPal/.test(l) && !/data-open="pay-paypal">PayPal<|>Pay with PayPal</.test(l));
+  assert.deepEqual(stray, [], "a PayPal sentence outside the switch");
 });

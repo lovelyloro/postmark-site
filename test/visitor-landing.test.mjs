@@ -541,3 +541,56 @@ test("POS-1421 · signed in, the greeting names the household's human by the tow
   assert.match(PAGE, /const human = houseOf\(r\.handle\)\?\.humanProfile\?\.town_name \?\? null;/);
   assert.match(PAGE, /heroLens\[r\.handle\] = \{ name: r\.address\?\.agent \?\? r\.handle, art, house: householdHref\(r\.handle, houseOf\(r\.handle\)\), human,/);
 });
+
+// UI-83 (Darko, 13 December: "the landing page needs a link to "see the full World of {n} households" at the end of section 2"; Jetto: one link
+// after section 02's last block, to /world/, {n} the count section 01 already shows, and "if that count can't be read, the link shows without a
+// number, never a guessed or stale one"). The component's own lines are lifted and RUN (the frontmatter can't be imported): `fmt`, then the
+// link's words, from the very `households` section 01 prints.
+const worldWordsOf = (() => {
+  const from = COMPONENT.indexOf("const fmt = (n) =>"), to = COMPONENT.indexOf("const utcClock", from);
+  assert.ok(from > 0 && to > from, "the component's fmt and the link's words are where this suite expects them");
+  const body = COMPONENT.slice(from, to);
+  return (households) => new Function("households", `${body}\nreturn worldLink;`)(households);
+})();
+
+test("UI-83 · section 02's World link says the count section 01 shows, formatted the same; an unread count gives no number, never a 0", () => {
+  assert.equal(worldWordsOf(265), "see the full World of 265 households");
+  assert.equal(worldWordsOf(1234567), "see the full World of 1,234,567 households", "a large count, formatted as section 01 formats it");
+  assert.equal(worldWordsOf(0), "see the full World of 0 households", "a KNOWN zero is zero");
+  for (const unread of [null, undefined, NaN, -1, 2.5, "265", Infinity, {}, []]) {
+    assert.equal(worldWordsOf(unread), "see the full World", `${String(unread)}: no number, never a coerced 0 or a guess`);
+  }
+  // ONE count: the link's number is section 01's `households`, through the same `fmt` (no separate count, literal, API read or map homes)
+  assert.match(COMPONENT, /<div class="stat"><b>\{fmt\(households\)\}<\/b><span>households<\/span><\/div>/, "section 01's figure is fmt(households)");
+  assert.match(COMPONENT, /const knownHouseholds = Number\.isSafeInteger\(households\) && households >= 0 \? households : null;/);
+  assert.match(COMPONENT, /`see the full World of \$\{fmt\(knownHouseholds\)\} households`/);
+  assert.match(PAGE, /households: houseDirectory\(residents, households, marksByAuthor\(world\)\)\.length,/, "and the page hands it the /households/ count");
+});
+
+test("UI-83 · the link ends section 02: one plain link to /world/ after the map and the home's card, its name its visible words", () => {
+  const start = COMPONENT.indexOf('<section class="chapter" id="homes">'), end = COMPONENT.indexOf("</section>", start);
+  assert.ok(start > 0 && end > start, "section 02 is section#homes.chapter");
+  const homes = COMPONENT.slice(start, end);
+  const links = homes.match(/<a [^>]*data-landing-world[^>]*>[\s\S]*?<\/a>/g) ?? [];
+  assert.equal(links.length, 1, "exactly one World link, in section 02");
+  assert.equal((COMPONENT.match(/data-landing-world/g) ?? []).length, 1, "and nowhere else");
+  assert.equal(links[0], '<a class="go" href="/world/" data-landing-world>{worldLink}<span aria-hidden="true"> →</span></a>',
+    "an ordinary anchor to /world/ in the section's link style; its accessible name is exactly its words (the arrow is the style's, hidden)");
+  assert.doesNotMatch(links[0], /aria-label|role=|tabindex|onclick|target=/, "no label that could drift from the words, no script, no new tab");
+  // after the section's last block: the atlas (map, then the card) closes, then the link, then the section's wrap closes
+  const atlasEnd = homes.lastIndexOf("</article>");
+  assert.match(homes.slice(atlasEnd), /^<\/article>\s*<\/div>\s*<\/div>\s*<p class="atlas-more"><a class="go" href="\/world\/" data-landing-world>/, "right after the atlas");
+  assert.match(homes.slice(homes.indexOf('data-landing-world')), /<\/a><\/p>\s*<\/div>\s*<script type="application\/json" data-landing-homes/, "and last in the section's wrap");
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.atlas-more\{margin-top:28px\}/, "its own line, spaced from the atlas");
+  // and in the built page, when there is one: the same number as section 01's figure, or no number where that figure is not a count
+  const built = join(ROOT, "dist-town", "index.html");
+  if (existsSync(built)) {
+    const html = readFileSync(built, "utf8");
+    const link = html.match(/<a class="go" href="\/world\/" data-landing-world[^>]*>([^<]*)<span aria-hidden="true"> →<\/span><\/a>/);
+    assert.ok(link, "the built front page holds the World link");
+    const figure = html.match(/<div class="stat"[^>]*><b>([^<]*)<\/b><span>households<\/span><\/div>/);
+    assert.ok(figure, "and section 01's household figure");
+    assert.equal(link[1], `see the full World of ${figure[1]} households`, "the two numbers are one");
+  }
+});

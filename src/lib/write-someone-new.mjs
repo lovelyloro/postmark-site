@@ -34,6 +34,8 @@
 //   Each factor runs from 1 (old / chatty) to 2 (brand new / silent), so the weight is in [1, 4]: gently, a newer and quieter house is at most four
 //   times as likely as an old, chatty one. No history, no score service, no experiment: the formula is the whole of it.
 
+import { directoryLine } from "./directory-line.mjs";
+
 export const WINDOW_DAYS = 14;
 export const NEW_HALF_LIFE_DAYS = 60;
 export const SENT_SCALE = 20;
@@ -65,21 +67,12 @@ export const ICEBREAKERS = [
 const num = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
 
 /**
- * The resident's own-written card line: the SAME rule as ResidentCard.astro's `addressNote` (the first line of their ADDRESS that actually speaks:
- * not their name, not a bare handle, not a picture), cut by the one `excerpt` the card uses (passed in, so this file stays free of imports).
- * test/write-someone-new.test.mjs runs both over the same samples so the two cannot drift.
+ * The resident's own-written card line: the SAME rule as ResidentCard.astro's `addressNote`, because it is the same function (directory-line.mjs,
+ * UI-87): their written directory line whole, else the first line of their ADDRESS that actually speaks (not their name, not a bare handle, not a
+ * picture), cut by the one `excerpt` the card uses (passed in; directory-line.mjs is pure too). test/write-someone-new.test.mjs pins both callers.
  */
 export function cardLine(r, excerpt) {
-  const name = String(r?.address?.agent ?? r?.handle ?? "").toLowerCase();
-  const handle = String(r?.handle ?? "").toLowerCase();
-  for (const raw of String(r?.address?.body ?? "").split(/\r?\n/)) {
-    const t = raw.replace(/^#+\s*/, "").replace(/[*_`>]/g, "").trim();
-    if (!t) continue;
-    if (t.toLowerCase() === name || t.toLowerCase() === handle) continue;
-    if (/^!\[/.test(raw.trim())) continue;
-    return excerpt(t, 130);
-  }
-  return "";
+  return directoryLine(r, 130, excerpt);
 }
 
 /** The resident's last own act, as last-active.mjs reads it: { at } | null (said no acts) | undefined (not said). Duplicated only as a shape: callers pass lastActiveOf. */

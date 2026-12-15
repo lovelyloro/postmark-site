@@ -23,9 +23,8 @@
 //   the GLOBAL KEY moved: the code (src/ minus the data, town/, tools/, the Astro
 //     config, package.json, the lockfile, tsconfig.json and the installed packages,
 //     which carry the world pin), the build's PUBLIC_*/BUILD_*/PREVIEW_BASE/
-//     TOWN_TZ/SEAM_FIXTURE environment, the Node major version, the calendar
-//     switch the Halloween frame wears, or the SEASON the crossing derives (the
-//     Mists' veil, density, ramp and the home page's line: seasonState). The raw
+//     TOWN_TZ/SEAM_FIXTURE environment, the Node major version, or the SEASON
+//     the crossing derives (the Mists' veil, density, ramp and the home page's line: seasonState). The raw
 //     BUILD_CROSSING is not in the key; what pages make of it is;
 //   the incremental build failed, or its output failed the checks below. It then
 //     runs the full build once more. A wrong carry-over is worse than a slow pass.
@@ -98,14 +97,6 @@ export function codeHash(root, paths) {
   return h.digest("hex");
 }
 
-async function calendarSwitch(root) {
-  // The one clock the shared layout reads while it renders: the Halloween frame's calendar window.
-  const f = join(root, "src", "lib", "halloween-frame.mjs");
-  if (!existsSync(f)) return "no-frame";
-  const m = await import(pathToFileURL(f).href);
-  return String(m.frameOn(Date.now()));
-}
-
 // THE SEASON, NOT THE NUMBER (POS-1191/a, Darko 2026-11-23 19:56 EST: "Yeah, I think I'm down to try Jetto's
 // proposal"). BUILD_CROSSING moves at every crossing, so keyed raw it made every pass a full build. A page reads it
 // only through mists-season.mjs: the Mists' veil, density and ramp (siteMists, less its crossing), whether they
@@ -140,7 +131,6 @@ export async function globalKey({ root, code }) {
     installed: existsSync(installed) ? sha(readFileSync(installed)) : "none",
     node: process.versions.node.split(".")[0],
     env,
-    calendar: await calendarSwitch(root),
     season: await seasonState(root),
   };
   return { key: sha(JSON.stringify(parts)), parts };
@@ -245,7 +235,7 @@ export async function main(list = process.argv.slice(2)) {
   else {
     const p = loadPrev(o["prev-manifest"]);
     if (p.why) reason = p.why;
-    else if (p.manifest.global !== g.key) reason = "the global key moved (code, packages, build environment or calendar)";
+    else if (p.manifest.global !== g.key) reason = "the global key moved (code, packages, build environment or season)";
     else prev = p.manifest;
   }
 

@@ -62,6 +62,10 @@ before(async () => {
       return data ? JSON.stringify(data) : null; // JSON text: Vite's own JSON plugin makes the module of it, as for the real file
     } }],
   }, { root: ROOT, configFile: "astro.config.town.mjs" })({ mode: "test", command: "serve" });
+  // NO FILE WATCHER (Vite's server.watch: null, a no-op watcher). This renders once from constant invented fixtures and observes no file
+  // change, but a watcher over the root also watches a built dist-town (19,063 paths here), which ran a CI runner out of file watchers
+  // (ENOSPC, UI-87's run 49153087289). Set on the resolved config: Astro's getViteConfig merge drops a null given in the user config above.
+  cfg.server = { ...cfg.server, watch: null };
   server = await createServer(cfg);
   const { experimental_AstroContainer } = await import("astro/container");
   container = await experimental_AstroContainer.create();

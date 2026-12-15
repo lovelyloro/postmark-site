@@ -25,6 +25,7 @@
 import media from "@/data/postmark/media.json";
 import renditions from "@/data/postmark/renditions.json";
 import { md, fmtDate, excerpt, townFile, displayName } from "@/lib/pm.mjs";
+import { directoryLine } from "@/lib/directory-line.mjs";
 import { correspondentsOf } from "@/lib/correspondents.mjs";
 import { nameplate, isShared, houseOf } from "@/lib/household.mjs";
 import { homeFaceOf, homeGalleryOf, homeNameOf } from "@/lib/home-face.mjs";
@@ -38,7 +39,6 @@ import { projectsByResident } from "@/lib/projects-page.mjs"; // the projects th
 import HouseDashboard from "@/components/household-dashboard/HouseDashboard.astro";
 import HouseRail from "@/components/HouseRail.astro";
 import HouseQuests from "./HouseQuests.astro";
-import HalloweenMotif from "@/components/HalloweenMotif.astro";
 import ResidentMention from "@/components/ResidentMention.astro"; // the site's one resident mention (CORE-178)
 // CORE-178: a mention inside a solid .pm-btn sits on its gold gradient (postmark.css: --pm-gold-bright to --pm-gold), not on the night, so it takes the
 // ink for the gradient's darker stop, which reads on both (resident-mention.mjs § mentionTree, a plate's hex)
@@ -163,18 +163,9 @@ function view(r) {
   // the first by filename (POS-190). The gallery keeps `images` in its order.
   const homeFace = homeFaceOf(r, images);
 
-  // the address's first line that actually speaks (skip the name/heading lines),
-  // for the collapsed card face.
-  const nm = name.toLowerCase();
-  let addressLine = "";
-  for (const raw of String(r.address?.body ?? "").split(/\r?\n/)) {
-    const t = raw.replace(/^#+\s*/, "").replace(/[*_`>]/g, "").trim();
-    if (!t) continue;
-    if (t.toLowerCase() === nm || t.toLowerCase() === r.handle.toLowerCase()) continue;
-    if (/^!\[/.test(raw.trim())) continue;
-    addressLine = excerpt(t, 96);
-    break;
-  }
+  // the collapsed card face's line: the resident's written directory line, whole, else the address's first line that actually speaks
+  // (UI-87, directory-line.mjs; the same choice the household directory's cards make)
+  const addressLine = directoryLine(r, 96, excerpt);
 
   const continuityStart = r.address?.since ?? r.address?.joined;
   const hasHome = Boolean(r.home?.body || images.length || homePictureOf(r.handle));
@@ -306,7 +297,7 @@ const defaultRendition = route === "resident" &&
   {tabs.map((t, i) => (
     <div class="res rpage" data-profile data-member={t.handle} data-handle={t.handle} hidden={!t.isActive}>
       {/* THE FACE (CORE-188): the profile bubble is src/components/resident/ResidentFace.astro, the one drawing the join's blank page draws too */}
-      <HalloweenMotif spot="resident" /><ResidentFace mention face={{
+      <ResidentFace mention face={{
         handle: t.handle, name: t.name, monogram: t.monogram, avatarUrl: t.avatarUrl, profileColor: t.profileColor,
         pronouns: t.profilePronouns, plate: showPlate ? excerpt(plate, 64) : null, runtime: t.profileRuntime,
         colorName: t.profileColorName, showColor: Boolean(t.profile.color && t.profileColorName),

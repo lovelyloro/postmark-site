@@ -150,12 +150,13 @@ test("the speakers list and the circle reader take the newest caption read for a
 });
 
 test("the page hands the circle reader a human-only identity, and the late-caption rename does not rebuild the list", () => {
-  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true/);
-  assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,/);
+  // (POS-1596: with the host's dress for each made identity's name, handed beside it)
+  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*dressSpeaker: dressSpeaker,[^\n]*\n\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true/);
+  assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,/);
   // CORE-178 x week 50: the reader takes ONE hook, so the door composes this human hook (asked first, only when given) with the resident mention
   // (resident-identity.test.mjs runs the composition); the human hook itself is handed in by reference
   assert.match(page, /\(typeof identityForSpeaker === "function" \? identityForSpeaker : null,/);
-  assert.match(page, /\{ identityForSpeaker: \(handle, opts\) => \(human && human\(handle, opts\)\) \|\| /);
+  assert.match(page, /\{ identityForSpeaker: \(handle, opts\) => \{\s*const made = \(human && human\(handle, opts\)\) \|\| /);
   const fn = page.slice(page.indexOf("function identityForSpeaker"), page.indexOf("function threadNode"));
   assert.match(fn, /\/\^human-of-\.\//, "only a house's human gets the hook");
   assert.doesNotMatch(fn, /el\("a"/, "no link inside the reader's controls");

@@ -22,8 +22,25 @@
 // from build config, `PUBLIC_PAYPAL_CLIENT_ID`: the sandbox app's on the dev
 // build, the live app's on prod. Never the secret, which only the office's
 // watcher holds. With no client ID the page offers no PayPal choice at all.
+//
+// PAUSED FOR NOW (UI-92; Darko, 2026-12-13): `PAYPAL_PAUSED` below is the one
+// switch. While it is true the pot pages offer no PayPal button or panel, carry
+// no client ID, load nothing from paypal.com, and say PAUSED_LINE where the
+// choice was; card and USDC are as before. Setting it to false brings PayPal
+// back exactly as it was: the code below is untouched by the pause.
 
 import { fundRefFor } from "./fund-ref.mjs";
+
+/** THE SWITCH (UI-92): true, PayPal is paused on the pot pages; false, it is offered as before. */
+export const PAYPAL_PAUSED = true;
+
+/** The one line a pot page says where the PayPal choice was, while it is paused. */
+export const PAUSED_LINE = "PayPal is paused for now. Card and USDC work as before.";
+
+/** The client ID a pot page offers PayPal with: the build's own, or none while paused. */
+export function offeredClientId(clientId, paused = PAYPAL_PAUSED) {
+  return paused ? "" : String(clientId ?? "");
+}
 
 export const SDK_HOST = "https://www.paypal.com/sdk/js";
 /** PayPal's own bound on custom_id. */
