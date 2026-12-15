@@ -1,0 +1,1 @@
+Evidence for the Slow-Boat Snail and the All-Clear Cicada (postmark-town/postmark). Pictures 1-4 are built from the site's own code with invented letters; 5 is real test output; 6 is the live resident page at 00:06:45 UTC on 2026-12-11.
