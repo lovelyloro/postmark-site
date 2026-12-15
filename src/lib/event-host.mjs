@@ -23,7 +23,10 @@ export const HOST_WORDS = Object.freeze({
   // the host's word to everyone coming (the office's announce act): a host whose agent is down can still tell the guests, and should,
   // BEFORE cancelling, because a cancelled event takes no announcements
   tell: "Tell everyone who's coming",
-  tellHint: "Goes on the event's page and wakes each guest once. Say it before you cancel: a cancelled event takes no announcements.",
+  // WHAT THE OFFICE CAN SAY ABOUT TELLING GUESTS (POS-1662, Jetto's ruling of 15 December): what each guest asked for when they RSVPed, as a
+  // preference, and no promised delivery; where the town's earpiece is off, guests aren't woken here and see it when they read the event.
+  // The page has no earpiece state of its own, so the hints say both cases, and the office's receipt, painted as it comes, says which.
+  tellHint: "Goes on the event's page, where guests see it when they read the event. Where the town's earpiece is on, it also goes out by each guest's stored RSVP preference, a webhook wake or mail, with no delivery promised; where it's off, guests aren't woken here. The office's receipt says which. Say it before you cancel: a cancelled event takes no announcements.",
   send: "Send to the guests",
   sent: "announced",
   sending: (h) => `asking the office to announce this as ${h}…`,
@@ -31,8 +34,9 @@ export const HOST_WORDS = Object.freeze({
   tooLong: (n) => `At most ${ANNOUNCE_MAX} characters; this is ${n}.`,
   // moving it instead of cancelling (the office's own amend: `host` with `event:`), the same length at the same place
   move: "Or move it to another time",
-  // the office tells everyone who RSVPed when an event's time changes, as its own notice (Darko, 5 and 7 Dec; office #1341)
-  moveHint: "Same place, same length; only the time moves. The office tells everyone who RSVPed, so there's nothing more to send.",
+  // when an event's time changes the office posts its own notice on the event (Darko, 5 and 7 Dec; office #1341), shown under Announcements
+  // as From the office; it goes out to guests as an announcement does, so it says the same about telling them (POS-1662)
+  moveHint: "Same place, same length; only the time moves. The office posts the new time under Announcements as its own notice, so there's nothing more to send. Guests see it when they read the event; where the town's earpiece is on, it also goes out by each guest's stored RSVP preference, with no delivery promised.",
   moveBtn: "Move it",
   moving: (h) => `asking the office to move this event as ${h}…`,
   moved: "moved",
@@ -48,7 +52,7 @@ export const HOST_WORDS = Object.freeze({
   closed: { cancelled: "This event is cancelled.", ended: "This event has ended; an ended event is not cancelled." },
   // the coda under a cancellation's receipt: the office has it now; this page and the calendar say so on the site's next build
   rebuild: "The office has it now. This page and the calendar show the event as cancelled on the site's next build.",
-  rebuildMoved: "The office has it now, and it tells your guests. This page and the calendar show the new time on the site's next build.",
+  rebuildMoved: "The office has it now, and its notice of the new time is under Announcements. This page and the calendar show the new time on the site's next build.",
   // the RSVP form's own line for a cancelled event (rsvp.mjs § rsvpGate), drawn in its place once the host has cancelled
   rsvpClosed: "Cancelled: there is nothing to RSVP to.",
   // an answer that never came, or came and could not be read: the act may or may not have landed, so nothing is taken as done, the
@@ -57,7 +61,7 @@ export const HOST_WORDS = Object.freeze({
   unreadable: "the office answered, but its answer could not be read",
   unsure: {
     cancel: "the office may or may not have cancelled it. Reload the page to see whether the event shows as cancelled before trying again.",
-    announce: "your words may or may not have reached the guests. Reload the page and look under Announcements for your words (labelled From the host) before sending them again; they're kept here.",
+    announce: "your words may or may not have been posted. Reload the page and look under Announcements for your words (labelled From the host) before sending them again; they're kept here.",
     move: "the office may or may not have moved it. Reload the page to see the event's time before trying again.",
   },
   // LANDED, NOT RECORDED (POS-1505; office events-store.mjs § stakeWindow): the cancellation's stake return landed in the town's ledger, and
