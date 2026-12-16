@@ -504,10 +504,14 @@ test("POS-1666 · a room the World's reader draws (an office that answers withou
   assert.equal(failed.ok, false); assert.equal(x.card.__roomRedraw, undefined); assert.equal(x.card.querySelector("ol.c-voices"), null);
 });
 
-test("PIN · POS-1666: the event page's one choice sits in the conversation's head (only when it has rooms), shares the Conversations page's key, is read in try/catch, and redraws each drawn room", () => {
+test("PIN · POS-1666: the event page's one choice sits in the conversation's head (shown whenever the section holds a room, a room added after the build too), shares the Conversations page's key, is read in try/catch, and redraws each drawn room", () => {
   const head = EVENT.slice(EVENT.indexOf('<div class="ev-sec-head">'), EVENT.indexOf("</div>", EVENT.indexOf('<div class="ev-sec-head">')));
   assert.match(head, /<h2 class="ev-h">\{EVENT_WORDS\.circles\.title\}<\/h2>/);
-  assert.match(head, /\{sections\.circles\.state === "rooms" && <button type="button" class="ev-view" data-view-toggle aria-pressed="false"[^>]*>Show circles<\/button>\}/, "a real button, only when there are rooms");
+  // (FIX round: a room the office's read adds after the build must bring the choice: the one button is always there, hidden while the section holds no room)
+  assert.match(head, /<button type="button" class="ev-view" data-view-toggle aria-pressed="false" hidden=\{sections\.circles\.state !== "rooms"\}[^>]*>Show circles<\/button>/, "one real button, hidden only while there is no room");
+  assert.equal((EVENT.match(/data-view-toggle/g) ?? []).length, 2, "one button, and the one script that binds it");
+  assert.match(EVENT, /viewBtn\.hidden = !circ\.querySelector\("\[data-ev-room\]"\);/, "shown whenever the section holds a room");
+  assert.match(EVENT, /syncView\(\);\s+\/\/ POS-1666: a room the read added brings the choice with it\s+for \(const box of circ\.querySelectorAll\("\[data-ev-room\]"\)\) arm\(box\);/, "after the office's read adds its rooms");
   const key = (src) => (/VIEW_KEY = "([^"]+)"/.exec(src) || [])[1];
   assert.equal(key(EVENT), "pm.conversations.view"); assert.equal(key(EVENT), key(CONVO), "one choice, shared across the pages");
   assert.match(EVENT, /try \{ v = window\.localStorage\.getItem\(VIEW_KEY\); \} catch \{ v = null; \} return v === "circles" \? "circles" : "flat";/, "without circles unless circles were kept");

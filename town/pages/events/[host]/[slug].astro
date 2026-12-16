@@ -209,10 +209,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       <section class="ev-sec" aria-label="The conversation" id="conversation" data-ev-circles data-state={sections.circles.state} data-rooms={JSON.stringify(roomIds)} data-faces={liveFaces ? JSON.stringify(liveFaces) : undefined} data-aliases={liveAliases ? JSON.stringify(liveAliases) : undefined} data-live={!sections.after ? "" : undefined} data-refresh={sections.after ? "" : undefined} data-event={event.id}>
         {/* POS-1666: ONE choice for this page's rooms, in the section's head: pressed, each room's lines are drawn with their circles; not pressed,
             without them, in the order they were said (the first view). Kept in this browser, shared with the Conversations page. A room the office
-            answers without its lines is drawn by the World's reader, with circles, whichever is chosen. */}
+            answers without its lines is drawn by the World's reader, with circles, whichever is chosen. The button is always here, hidden while the section
+            has no room: a room the office adds after the build (the script below) shows it, so the choice is there for every room the page draws. */}
         <div class="ev-sec-head">
           <h2 class="ev-h">{EVENT_WORDS.circles.title}</h2>
-          {sections.circles.state === "rooms" && <button type="button" class="ev-view" data-view-toggle aria-pressed="false" title="Draw each room with its circles (replies folded under the message they answer), or without them, in the order it was said">Show circles</button>}
+          <button type="button" class="ev-view" data-view-toggle aria-pressed="false" hidden={sections.circles.state !== "rooms"} title="Draw each room with its circles (replies folded under the message they answer), or without them, in the order it was said">Show circles</button>
         </div>
         {sections.circles.state === "rooms" ? (
           <>
@@ -375,7 +376,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const VIEW_KEY = "pm.conversations.view";
       let viewChoice = (() => { let v = null; try { v = window.localStorage.getItem(VIEW_KEY); } catch { v = null; } return v === "circles" ? "circles" : "flat"; })();
       const viewBtn = circ.querySelector("[data-view-toggle]");
-      const syncView = () => viewBtn?.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false");
+      // (shown whenever the section holds a room: the build's, or one the office's read adds below)
+      const syncView = () => { if (!viewBtn) return; viewBtn.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false"); viewBtn.hidden = !circ.querySelector("[data-ev-room]"); };
       viewBtn?.addEventListener("click", () => {
         viewChoice = viewChoice === "circles" ? "flat" : "circles";
         try { window.localStorage.setItem(VIEW_KEY, viewChoice); } catch { /* this browser keeps nothing: the choice lasts this visit */ }
@@ -451,6 +453,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             }
           } catch { /* the build's rooms stand */ }
         }
+        syncView();                                  // POS-1666: a room the read added brings the choice with it
         for (const box of circ.querySelectorAll("[data-ev-room]")) arm(box);
       };
       start();

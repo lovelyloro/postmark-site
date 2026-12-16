@@ -208,9 +208,14 @@ export function createRoomDrawing(host) {
       to.type = "button";
       to.setAttribute("data-parent", p.key);
       to.setAttribute("data-key", "to-" + node.key);
-      to.appendChild(doc.createTextNode("↩ to " + pName + ": "));
+      // its name is the words it shows (so what a reader sees is what they can say to press it); the arrow is only drawn, and what a press does is
+      // its description
+      var arrow = el("span", "c-reply-to-arrow", "↩ ");
+      arrow.setAttribute("aria-hidden", "true");
+      to.appendChild(arrow);
+      to.appendChild(doc.createTextNode("to " + pName + ": "));
       to.appendChild(el("span", "c-reply-to-words", previewOf(pv.said)));
-      to.setAttribute("aria-label", "Show the message this answers, from " + pName);
+      to.title = "Show the message this answers";
       who.appendChild(to);
       li.setAttribute("data-reply-to", p.key);
     }

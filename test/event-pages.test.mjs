@@ -19,9 +19,11 @@
 
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 
 import {
   EVENT_WORDS, allEventViews, eventForPage, eventHref, eventSections, evidenceRead, isRoomId, legacyEventHref, pictureOf, roomHref, roomIdOf, roomPermalink,
@@ -812,4 +814,121 @@ test("BUILT · POS-1418: each announcement says whose it is by the office's mark
 
 test("the nav has one Sparks door, /sparks/", () => {
   assert.match(readFileSync(join(ROOT, "src/lib/nav.mjs"), "utf8"), /\{ key: "sparks", label: "Sparks", href: "\/sparks\/" \}/);
+});
+
+// ── (4) POS-1666 in a browser: a room the office adds AFTER the build brings the view choice with it ──────────────────────────────────────────
+// Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles". The review's HIGH (Truey f3, on
+// 7c9661ec): the event page drew its one choice only for rooms the build baked, so a room its own refresh read added later (start(): data-live and
+// data-refresh pages alike) had no switch. Here the BUILT invented pages run in headless Chrome (test/helpers/chrome.mjs), the invented office answering
+// in the browser's own requests: Quiet Tea (known: no rooms at the bake) and Lost Read (its read failed at the bake: unknown) each gain one room from the
+// refresh read; the choice must be there, flip that room both ways, start from what this browser kept, and keep without circles as the first view.
+// (A Chrome that cannot be found fails this test: a skipped render is not a passed one.)
+const LATE_ROOM = "t1792000000000-latecomer-test";
+const lateLines = [
+  { id: 81001, handle: "latecomer-test", standing: "resident", said: "An invented first line, in a room the bake never saw.", at: "2026-10-15T15:10:00.000Z", at_ms: 1792077000000, circle: 81001 },
+  { id: 81002, handle: "kettle-test", standing: "resident", said: "An invented answer to it.", at: "2026-10-15T15:11:00.000Z", at_ms: 1792077060000, reply_to: 81001, circle: 81001 },
+  { id: 81003, handle: "latecomer-test", standing: "resident", said: "And an invented answer to that.", at: "2026-10-15T15:12:00.000Z", at_ms: 1792077120000, reply_to: 81002, circle: 81001 },
+];
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+function serveBuilt() {
+  const server = http.createServer((req, res) => {
+    let file = normalize(join(DIST, decodeURIComponent((req.url || "/").split("?")[0])));
+    if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403); return res.end(); }
+    try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
+    if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" }); res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+// the event as the office's one-event read answers it now: the build's own event, its evidence gaining the late room
+const withLateRoom = (id) => {
+  const read = EVENTS.evidence[id];
+  // (Lost Read's read failed at the bake: the office answering now carries its event, from the lasting list, with evidence)
+  const listed = EVENTS.past.events.find((e) => e.id === id);
+  const ev = read?.event ?? { ...listed, cancelled: false, evidence: { window: { from: listed.starts, to: listed.ends }, complete: true, present: [], participants: [], sparks: [], gallery: { rooms: [], sparks: [] } } };
+  return { event: { ...ev, evidence: { ...ev.evidence, rooms: [{ id: LATE_ROOM, live: false, place: "The Late Kettle", at: { x: 0, y: 0 }, started: lateLines[0].at, latest: lateLines[2].at, participants: ["latecomer-test", "kettle-test"], voice_count: 3 }], room_history: "complete" } } };
+};
+async function openEvent(b, base, id, { kept = null } = {}) {
+  const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => b.send(m, p, sessionId);
+  await S("Page.enable"); await S("Runtime.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { ${kept ? `localStorage.setItem("pm.conversations.view", ${JSON.stringify(kept)});` : `localStorage.removeItem("pm.conversations.view");`} } catch (e) { /* about:blank */ }` });
+  await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+  const asked = [];
+  const json = (requestId, code, value) => S("Fetch.fulfillRequest", { requestId, responseCode: code, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify(value)).toString("base64") }).catch(() => {});
+  const listener = (m) => {
+    if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = m.params, u = new URL(request.url);
+    if (u.origin !== base) return S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+    if (!u.pathname.startsWith("/api/")) return S("Fetch.continueRequest", { requestId }).catch(() => {});
+    asked.push(u.pathname + u.search);
+    if (u.pathname === `/api/calendar/${id}`) return json(requestId, 200, withLateRoom(id));
+    if (u.pathname === "/api/world/conversations" && u.searchParams.get("room") === LATE_ROOM && u.searchParams.get("room_voices") === "1")
+      return json(requestId, 200, { now: "2026-10-16T00:00:00Z", find: { room: LATE_ROOM, history: "complete", source: "record", room: { id: LATE_ROOM, latest: lateLines[2].at }, circles: { timeline: [] }, voices: lateLines, voices_page: { source: "record", order: "oldest first", total: 3, served: 3, cap: 400, complete: true } } });
+    return json(requestId, 404, { error: "bounce", code: 404 });
+  };
+  b.listeners.push(listener);
+  await S("Page.navigate", { url: `${base}/events/${id}/` });
+  const evalJs = async (expression) => { const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`); return r.result.value; };
+  const until = async (js, what, ms = 15_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { let ok = false; try { ok = await evalJs(js); } catch { /* not yet */ } if (ok) return; await new Promise((r) => setTimeout(r, 80)); } throw new Error(`timed out waiting for ${what}`); };
+  // a REAL press: the mouse at the element's centre, which must be the element under it
+  const press = async (sel) => {
+    const c = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const h = document.elementFromPoint(x, y); return { x, y, on: !!h && (h === e || e.contains(h)) }; })()`);
+    assert.ok(c?.on, `${sel} is under its own centre`);
+    for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
+  };
+  return { evalJs, until, press, asked, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+}
+const VIEW = `document.querySelector("[data-view-toggle]")`;
+const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
+const shown = (js) => `(() => { const e = ${js}; return !!e && !e.hidden && e.getClientRects().length > 0; })()`;
+
+test("BUILT · POS-1666 IN A BROWSER: a room the office adds after the build (no room baked, known or unknown) brings the ONE view choice; it flips that room both ways, and starts from what this browser kept", async () => {
+  const chrome = findChrome();
+  assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+  const b = await launch(chrome);
+  try {
+    for (const id of ["teakeeper-test/quiet-tea-test", "lostkeeper-test/lost-read-test"]) {
+      const html = eventHtml(id);
+      assert.ok(html, `${id} has its page`);
+      const sec = section(html, "data-ev-circles");
+      assert.match(sec, /data-refresh/, `control: ${id}'s page asks the office's read again`);
+      assert.doesNotMatch(sec, /data-ev-room=/, `control: ${id}'s build baked no room`);
+      assert.equal((sec.match(/data-view-toggle/g) ?? []).length, 1, `${id}: the one choice is in the page`);
+      assert.match(sec, /<button[^>]*data-view-toggle[^>]*hidden/, `${id}: hidden while the section holds no room`);
+      // the first view: nothing kept, so without circles; the late room arrives and the choice with it
+      const p = await openEvent(b, base, id);
+      try {
+        await p.until(`!!document.querySelector('[data-ev-room="${LATE_ROOM}"]')`, `${id}: the late room`);
+        await p.until(shown(VIEW), `${id}: the choice shown with the late room`);
+        assert.equal(await p.evalJs(`document.querySelectorAll("[data-view-toggle]").length`), 1, "exactly one control");
+        assert.equal(await p.evalJs(`${VIEW}.getAttribute("aria-pressed")`), "false");
+        await p.press(`[data-ev-room="${LATE_ROOM}"] > summary`);
+        await p.until(`${LATE_PANE}?.dataset.view === "flat"`, `${id}: the late room drawn without circles`);
+        assert.equal(await p.evalJs(`${LATE_PANE}.querySelectorAll(".c-voice").length`), 3, "every line");
+        assert.equal(await p.evalJs(`${LATE_PANE}.querySelectorAll(".c-reply-to").length`), 2, "each reply saying whom it answers");
+        await p.press("[data-view-toggle]");
+        await p.until(`${LATE_PANE}.dataset.view === "circles"`, `${id}: the choice flips the late room to circles`);
+        assert.deepEqual(await p.evalJs(`[${VIEW}.getAttribute("aria-pressed"), localStorage.getItem("pm.conversations.view"), ${LATE_PANE}.querySelectorAll("button.c-fold").length]`), ["true", "circles", 1]);
+        await p.press("[data-view-toggle]");
+        await p.until(`${LATE_PANE}.dataset.view === "flat"`, `${id}: and back`);
+        assert.equal(await p.evalJs(`${VIEW}.getAttribute("aria-pressed")`), "false");
+        assert.equal(p.asked.filter((a) => a.includes(`room=${LATE_ROOM}`)).length, 1, "one read of the room; the choice reads nothing");
+      } finally { await p.close(); }
+      // kept circles: the late room starts circled, the choice pressed, and flips to flat
+      const q = await openEvent(b, base, id, { kept: "circles" });
+      try {
+        await q.until(shown(VIEW), `${id}: the choice, with circles kept`);
+        assert.equal(await q.evalJs(`${VIEW}.getAttribute("aria-pressed")`), "true");
+        await q.press(`[data-ev-room="${LATE_ROOM}"] > summary`);
+        await q.until(`${LATE_PANE}?.dataset.view === "circles"`, `${id}: the late room drawn with circles, as kept`);
+        await q.press("[data-view-toggle]");
+        await q.until(`${LATE_PANE}.dataset.view === "flat"`, `${id}: flipped to without circles`);
+        assert.equal(await q.evalJs(`localStorage.getItem("pm.conversations.view")`), "flat");
+      } finally { await q.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });

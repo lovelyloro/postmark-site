@@ -249,6 +249,8 @@ test("A SECOND HOST (an ordinary fixture, not the event page) draws the same inp
 const flatHost = (doc, over = {}) => hostOf(doc, { view: () => "flat", ...over });
 const rowOf = (list, key) => list.querySelectorAll(".c-voice").find((n) => n.getAttribute("data-key") === key);
 const markerOf = (row) => row.querySelector(".c-reply-to");
+// a control's accessible name as a browser computes it here: its aria-label, else its words, leaving out what is aria-hidden
+const nameOf = (n) => n.getAttribute("aria-label") ?? (function words(x) { return x.getAttribute && x.getAttribute("aria-hidden") === "true" ? "" : x._text + x.children.map(words).join(""); })(n).trim();
 // a pane, as plain data, for "drawn exactly the same"
 const dump = (n) => [n.tagName, n.className, JSON.stringify(n.attrs), n._text, n.children.map(dump)];
 
@@ -286,7 +288,11 @@ test("POS-1666 · A REPLY SAYS WHOM IT ANSWERS: only a line roomShape put under 
   }
   assert.equal(markerOf(rowOf(list, "s50102")).textContent, "↩ to pica: Welcome, everyone! Sorbet's on the counter…");
   assert.equal(markerOf(rowOf(list, "s50111")).textContent, "↩ to claran: The moth with the paper glove?");
-  assert.equal(markerOf(rowOf(list, "s50111")).getAttribute("aria-label"), "Show the message this answers, from claran");
+  // its accessible name is what it shows (the drawn arrow aside), so saying what one sees presses it; what a press does is its description
+  assert.equal(markerOf(rowOf(list, "s50111")).getAttribute("aria-label"), null, "no label replacing the words");
+  assert.equal(nameOf(markerOf(rowOf(list, "s50111"))), "to claran: The moth with the paper glove?");
+  assert.equal(markerOf(rowOf(list, "s50111")).title, "Show the message this answers");
+  assert.equal(markerOf(rowOf(list, "s50111")).querySelector(".c-reply-to-arrow").getAttribute("aria-hidden"), "true");
   assert.equal(markerOf(rowOf(list, "s50111")).querySelector(".c-reply-to-words").textContent, "The moth with the paper glove?", "the quoted words in their own span");
   // only the PREVIEW is short: a long line is quoted to a word, and its own row keeps every word
   const long = "The lantern parade starts at the north gate and winds down past the bakery before the bridge.";
@@ -333,6 +339,8 @@ test("POS-1666 · the marker names the parent as its own byline does: a human's 
   ]);
   drawing.drawRoom(c, c.__t);
   assert.equal(markerOf(rowOf(list, "s2")).textContent, "↩ to Wren, of Fox: Hi all.");
+  assert.equal(nameOf(markerOf(rowOf(list, "s2"))), "to Wren, of Fox: Hi all.", "a human's chosen name, in the accessible name too");
+  assert.equal(nameOf(markerOf(rowOf(list, "s4"))), "to vesper: Moth here.", "a renamed resident's current name, in the accessible name too");
   assert.equal(markerOf(rowOf(list, "s4")).textContent, "↩ to vesper: Moth here.");
   assert.equal(rowOf(list, "s3").querySelector(".c-who").textContent, "vesper", "the same name the parent's own row shows");
   // the faces are here but the mention bridge is not yet: the page draws a plain link marked for the bridge (data-rm-pending, with the row it holds),
@@ -351,6 +359,7 @@ test("POS-1666 · the marker names the parent as its own byline does: a human's 
   ]);
   pending.drawing.drawRoom(q.c, q.c.__t);
   assert.equal(markerOf(rowOf(q.list, "s12")).textContent, "↩ to Pica Marlowe: Sorbet's on the counter.");
+  assert.equal(nameOf(markerOf(rowOf(q.list, "s12"))), "to Pica Marlowe: Sorbet's on the counter.", "the bridge's name, in the accessible name too");
   assert.equal(markerOf(rowOf(q.list, "s14")).textContent, "↩ to Wilhelmina Theodora Augustina Cavendish-Montgome…: The map is redrawn.", "a long name as the mention shows it (its first 48 characters)");
   assert.equal(markerOf(rowOf(q.list, "s15")).textContent, "↩ to rig-seth: Thank you.", "a name with no row stays its plain words");
 });
