@@ -394,8 +394,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         // the Conversations page's one-conversation view (CORE-117: `/conversations/#circle-<id>`). A read that fails says so, and can be asked again.
         // CORE-178 / WLD-248: each speaker is the site's one resident mention, as on the Conversations page: in the drawn lines by the build's renames
         // (`aliases`), and in the reader by its identity, from the build's faces on this section (no new read)
-        const m = await drawRoomVoices({ doc: document, card: box, reader, roomId: id, base: officeBase(), fetchImpl: (u, o) => fetch(u, o), getFaces: faces.get, aliases: evAliases,
-          view: () => viewChoice,
+        // (POS-1666: `view`, the page's one choice, read at each drawing)
+        const m = await drawRoomVoices({ doc: document, card: box, reader, roomId: id, base: officeBase(), fetchImpl: (u, o) => fetch(u, o), getFaces: faces.get, view: () => viewChoice, aliases: evAliases,
           readerOptions: { hrefForCircle: (c) => `/conversations/#circle-${encodeURIComponent(c)}`, ...hostReaderOptions(document, faces.get), identityForSpeaker: speakerIdentity } });
         if (m.ok) { floor?.remove(); return; }
         if (m.failed) { sayRoomFailed(document, floor, () => drawRoom(box, id)); return; }

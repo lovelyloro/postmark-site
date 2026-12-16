@@ -98,12 +98,14 @@ function townAnswer() {
 const REPLY_SAID = "Replying beneath the first message, still beside Elijah, to see how a reply sits in the overview on a desk and on a phone.";
 const ROOT_ROWS = 6, ALL_ROWS = 8;
 
-async function openPage(b, base, { width, height, mobile }) {
+// POS-1666: `view` is the page's one choice as this browser keeps it ("circles", or "flat": without circles, the page's first view)
+async function openPage(b, base, { width, height, mobile, view }) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
   await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("pm.conversations.view", ${JSON.stringify(view)}); } catch (e) { /* about:blank has none */ }` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   const json = (requestId, value) => S("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
     body: Buffer.from(JSON.stringify(value)).toString("base64") }).catch(() => {});
@@ -166,6 +168,8 @@ const ROWS = `(() => {
         faceBox: beside.querySelector(":scope > .c-face") && box(beside.querySelector(":scope > .c-face")), nameBox: beside.querySelector(".c-who") && box(beside.querySelector(".c-who")) },
       // the speaker's face against the speaker's name (the face rides beside the name, never on a line of its own)
       speakerFace: who.querySelector(":scope > .c-face") && box(who.querySelector(":scope > .c-face")), speakerName: who.querySelector(":scope > .c-who") && box(who.querySelector(":scope > .c-who")),
+      // POS-1666: without circles a reply says whom it answers under its name ("↩ to …"), in the names' cell
+      marker: who.querySelector(":scope > .c-reply-to") && box(who.querySelector(":scope > .c-reply-to")),
       padRight: parseFloat(getComputedStyle(li).paddingRight),
       pane: (() => { const p = li.closest(".c-voices"); return { scroll: p.scrollWidth, client: p.clientWidth }; })() };
   });
@@ -183,26 +187,37 @@ async function setup() {
 }
 after(async () => { await browser?.close(); server?.close(); });
 
-for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390", 390, 844, true]]) {
-  test(`at ${label}: every message keeps a readable width beside the reported, the longest and an unbroken name, inside its card, with its names, time and actions in place`, { skip: SKIP }, async () => {
+// POS-1666: in both of the page's views. With circles, as POS-1594 measured it (the replies opened by a real press); without circles (the page's first
+// view), every message at once, each reply in its place in time with "↩ to …" under its name, which must squeeze neither its words nor its names
+for (const [label, width, height, mobile, view] of [["1440", 1440, 900, false, "circles"], ["390", 390, 844, true, "circles"], ["1440", 1440, 900, false, "flat"], ["390", 390, 844, true, "flat"]]) {
+  const flat = view === "flat";
+  test(`at ${label}${flat ? ", without circles" : ""}: every message keeps a readable width beside the reported, the longest and an unbroken name, inside its card, with its names, time and actions in place`, { skip: SKIP }, async () => {
     await setup();
-    const p = await openPage(browser, base, { width, height, mobile });
+    const p = await openPage(browser, base, { width, height, mobile, view });
     try {
       // the rows, and the faces landed (the beside resident is drawn as the site's mention, .rm, as on the town)
-      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${ROOT_ROWS} && document.querySelectorAll("[data-live] .c-beside .rm").length === 2`, "the opening messages, with the beside residents as mentions");
-      // each room's replies, opened as a reader opens them: a real press on its "1 reply"
-      for (const room of ["t-quay", "t-long"]) {
+      await p.until(`document.querySelectorAll("[data-live] .c-thread li.c-voice").length === ${flat ? ALL_ROWS : ROOT_ROWS} && document.querySelectorAll("[data-live] .c-beside .rm").length === ${flat ? 4 : 2}`, flat ? "every message, with the beside residents as mentions" : "the opening messages, with the beside residents as mentions");
+      // each room's replies, opened as a reader opens them: a real press on its "1 reply" (without circles there is nothing to open)
+      if (!flat) for (const room of ["t-quay", "t-long"]) {
         const fold = `[...document.querySelectorAll("[data-live] .c-thread")].find((t) => t.textContent.includes(${JSON.stringify(room === "t-quay" ? "the Quay Reach" : "the Far End")}))?.querySelector("button.c-fold[aria-expanded='false']")`;
         await p.click(fold, `${room}'s replies button`);
       }
       const drawn = `({ rows: document.querySelectorAll("[data-live] .c-thread li.c-voice").length, nested: document.querySelectorAll("[data-live] .c-kids li.c-voice").length,
         mentions: document.querySelectorAll("[data-live] .c-beside .rm").length, folds: [...document.querySelectorAll("[data-live] button.c-fold")].map((b) => b.getAttribute("aria-expanded")) })`;
-      await p.until(`(() => { const d = ${drawn}; return d.rows === ${ALL_ROWS} && d.nested === 2 && d.mentions === 4; })()`, "the two nested replies drawn")
+      await p.until(`(() => { const d = ${drawn}; return d.rows === ${ALL_ROWS} && d.nested === ${flat ? 0 : 2} && d.mentions === 4; })()`, flat ? "every message, none set in" : "the two nested replies drawn")
         .catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await p.evalJs(drawn))}`); });
       const rows = await p.evalJs(ROWS);
       assert.equal(rows.length, ALL_ROWS);
-      assert.equal(rows.filter((r) => r.nested).length, 2, "two nested replies measured");
-      assert.ok(rows.filter((r) => r.nested).every((r) => r.row.left > rows.find((x) => !x.nested).row.left + 4), `at ${label}: the nested replies are not set in`);
+      if (!flat) {
+        assert.equal(rows.filter((r) => r.nested).length, 2, "two nested replies measured");
+        assert.ok(rows.filter((r) => r.nested).every((r) => r.row.left > rows.find((x) => !x.nested).row.left + 4), `at ${label}: the nested replies are not set in`);
+      } else {
+        // the same two replies, in their place in time, each saying whom it answers; nothing set in
+        assert.equal(rows.filter((r) => r.marker).length, 2, "two replies, each with its marker");
+        assert.ok(rows.every((r) => Math.abs(r.row.left - rows[0].row.left) <= 0.5), `at ${label}: without circles nothing is set in`);
+        for (const r of rows.filter((x) => x.marker)) assert.ok(inside(r.marker, r.row) && inside(r.marker, r.who), `at ${label}: a reply's marker runs out of its names' cell`);
+      }
+      for (const r of rows) r.nested = r.nested || !!r.marker;      // a reply, either way: Open sits on an opening message only
       for (const r of rows) {
         const why = `at ${label}, the row of ${r.names.map((n) => JSON.stringify(n.text)).join(" · ")}`;
         assert.ok(AUTHORED.has(r.said.text), `${why}: the message drawn is not the whole authored one`);
@@ -236,6 +251,8 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
       const wholeOrShortened = (b, whole) => b.name === whole || (b.name.endsWith("…") && b.title === whole && whole.startsWith(b.name.slice(0, -1).trimEnd()));
       // in drawing order: the reported human's nested reply (its circle sits under the message it answers), their opening message, the long
       // caption's, and the unbroken human's nested reply
+      // (POS-1666: without circles each reply is in its place in time, so the drawing order is the order said; the same four are drawn)
+      if (flat) besides.sort((x, y) => [REPORTED.beside, LONG_SPACED.handle, UNBROKEN.handle].indexOf(x.handle) - [REPORTED.beside, LONG_SPACED.handle, UNBROKEN.handle].indexOf(y.handle));
       assert.deepEqual(besides.map((b) => [b.handle, b.lead, b.face]), [[REPORTED.beside, "· beside", true], [REPORTED.beside, "· beside", true], [LONG_SPACED.handle, "· beside", true], [UNBROKEN.handle, "· beside", true]]);
       for (const [b, whole] of [[besides[0], REPORTED.besideName], [besides[1], REPORTED.besideName], [besides[2], LONG_SPACED.name], [besides[3], UNBROKEN.name]])
         assert.ok(wholeOrShortened(b, whole), `at ${label}: the beside resident is named ${JSON.stringify(b.name)} (title ${JSON.stringify(b.title)}), not ${JSON.stringify(whole)}`);
