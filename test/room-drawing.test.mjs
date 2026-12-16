@@ -12,12 +12,17 @@
 //   (4) Reply names the say the office served (the host decides what that means); keys and controlled ids are unique, across hosts too;
 //   (5) the production binding: the page's own ROOM-DRAW glue draws through this module once the module script hands it over, and not before;
 //   (6) a SECOND host (an ordinary fixture) draws the same input the same way. The event page's own host, on POS-1232's read, is test/room-voices.test.mjs.
+//   (7) POS-1666, with circles or without them: a host's `view()` of "flat" draws every line once, whole, in the order served, through the same row, a
+//       reply saying whom it answers (its served parent only) and showing it in the pane when pressed; any other host draws the circles exactly as before;
+//       the view is part of `roomSig` (the trap); the page's VIEW block is one per-browser choice that redraws every room it holds, the pinned one too.
 // What the page draws in a real browser stays test/conversations-circles.test.mjs ("B ·").
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRoomDrawing, roomShape } from "../src/lib/room-drawing.mjs";
+// POS-1666's helpers are read off the module, so a module without them fails those tests alone, and the rest still run
+import * as RD from "../src/lib/room-drawing.mjs";
 
 const FX = JSON.parse(readFileSync(new URL("./fixtures/circles.sample.json", import.meta.url), "utf8"));
 const LINES = FX.views.flat_lines.map((l) => ({ handle: l.handle, standing: l.standing, said: l.said, at: l.at, at_ms: l.at_ms, ...(l.id ? { id: l.id } : {}), ...(l.reply_to ? { reply_to: l.reply_to } : {}) }));
@@ -29,7 +34,7 @@ function makeDoc() {
   const matches = (n, sel) => sel.split(",").some((s) => {
     s = s.trim();
     const a = /^\[([\w-]+)\]$/.exec(s); if (a) return n.hasAttribute(a[1]);
-    const c = /^\.([\w-]+)$/.exec(s); if (c) return n.className.split(/\s+/).includes(c[1]);
+    if (/^(\.[\w-]+)+$/.test(s)) return s.slice(1).split(".").every((k) => n.className.split(/\s+/).includes(k));   // ".a" and ".a.b" (POS-1666)
     return n.tagName === s.toUpperCase();
   });
   const walk = (n, fn) => { for (const c of n.children) { fn(c); walk(c, fn); } };
@@ -49,9 +54,15 @@ function makeDoc() {
       focus() { doc.activeElement = this; },
       getBoundingClientRect() { return { top: 0, bottom: 0, height: 0 }; },
       scrollIntoView() { this.scrolled = true; },
+      // POS-1666: the flat view's marker and its shown line use these, as a browser has them
+      get classList() {
+        const self = this, list = () => self.className.split(/\s+/).filter(Boolean);
+        return { add: (c) => { if (!list().includes(c)) self.className = [...list(), c].join(" "); }, remove: (c) => { self.className = list().filter((x) => x !== c).join(" "); }, contains: (c) => list().includes(c) };
+      },
     };
     return n;
   };
+  doc.createTextNode = (t) => { const n = doc.createElement("#text"); n._text = String(t); return n; };
   return doc;
 }
 // a host: its own node maker, faces, name links, and its live getters
@@ -232,6 +243,193 @@ test("A SECOND HOST (an ordinary fixture, not the event page) draws the same inp
   assert.equal(two.list.querySelector(".c-who").tagName, "SPAN", "only what the host hands in is the host's");
 });
 
+// ── POS-1666: with circles or without them ──
+// Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles". A host's `view()` says which; "flat"
+// draws the room without circles. Jetto's trap: the view is part of `roomSig`, so a toggled card (the pinned one included) redraws.
+const flatHost = (doc, over = {}) => hostOf(doc, { view: () => "flat", ...over });
+const rowOf = (list, key) => list.querySelectorAll(".c-voice").find((n) => n.getAttribute("data-key") === key);
+const markerOf = (row) => row.querySelector(".c-reply-to");
+// a control's accessible name as a browser computes it here: its aria-label, else its words, leaving out what is aria-hidden
+const nameOf = (n) => n.getAttribute("aria-label") ?? (function words(x) { return x.getAttribute && x.getAttribute("aria-hidden") === "true" ? "" : x._text + x.children.map(words).join(""); })(n).trim();
+// a pane, as plain data, for "drawn exactly the same"
+const dump = (n) => [n.tagName, n.className, JSON.stringify(n.attrs), n._text, n.children.map(dump)];
+
+test("POS-1666 · WITHOUT CIRCLES: every line the read holds, once, WHOLE, in the order served, through the same row; no fold, ring or 'N new'; Open only where a circle starts", () => {
+  const doc = makeDoc(); const { drawing } = flatHost(doc); const { c, list } = card(doc);
+  c.__t = thread(LINES);
+  assert.equal(drawing.drawRoom(c, c.__t), true);
+  const shape = roomShape(LINES), rows = tops(list);
+  assert.equal(list.getAttribute("data-view"), "flat");
+  assert.deepEqual(rows.map((n) => n.getAttribute("data-key")), shape.nodes.map((n) => n.key), "every line once, in the order the office served it");
+  assert.equal(list.children.length, LINES.length, "and nothing else in the pane");
+  rows.forEach((n, i) => assert.equal(n.querySelector(".c-said").textContent, LINES[i].said, "the whole words, never cut"));
+  // nested replies keep their place in time: claran's 20:10 answer to amia sits three deep in pica's circle, and here comes after noe's 20:08:06
+  const at = (k) => rows.findIndex((n) => n.getAttribute("data-key") === k);
+  assert.ok(at("s50109") < at("s50110") && at("s50110") < at("s50111"), "a deep reply at its own time, not under its circle");
+  for (const sel of ["[data-fold]", "[data-new]", ".c-kids", ".c-ring-row", "[data-circle]"]) assert.equal(list.querySelectorAll(sel).length, 0, `no ${sel} without circles`);
+  // the Open predicate is roomShape's, unchanged: a line that starts a circle (or stands alone), never every flat row
+  assert.deepEqual(rows.filter((n) => n.querySelector("[data-circle-open]")).map((n) => n.getAttribute("data-key")), ["s50101", "s50107", "s50114"]);
+  // a pressed fold has nothing to open without circles; the press draws the same flat pane
+  assert.equal(drawing.drawRoom(c, c.__t, true), true); assert.equal(list.querySelectorAll("[data-fold]").length, 0);
+});
+
+test("POS-1666 · A REPLY SAYS WHOM IT ANSWERS: only a line roomShape put under a served parent; one button, beside the name, quoting a preview; never nested in a link", () => {
+  const doc = makeDoc(); const { drawing } = flatHost(doc); const { c, list } = card(doc);
+  c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+  const shape = roomShape(LINES);
+  for (const n of shape.nodes) {
+    const row = rowOf(list, n.key), m = markerOf(row);
+    if (!n.parent) { assert.equal(m, null, `${n.key} answers no line here: no marker`); assert.equal(row.getAttribute("data-reply-to"), null); continue; }
+    assert.equal(m.tagName, "BUTTON"); assert.equal(m.type, "button");
+    assert.equal(m.getAttribute("data-parent"), n.parent.key, `${n.key} points at the served parent`);
+    assert.equal(row.getAttribute("data-reply-to"), n.parent.key);
+    assert.equal(m.parentNode.className, "c-voice-who", "beside the name, in the byline");
+    assert.equal(m.closest("a"), null, "not inside the name's link"); assert.equal(m.querySelectorAll("a").length + m.querySelectorAll("button").length, 0, "and holding no control");
+  }
+  assert.equal(markerOf(rowOf(list, "s50102")).textContent, "↩ to pica: Welcome, everyone! Sorbet's on the counter…");
+  assert.equal(markerOf(rowOf(list, "s50111")).textContent, "↩ to claran: The moth with the paper glove?");
+  // its accessible name is what it shows (the drawn arrow aside), so saying what one sees presses it; what a press does is its description
+  assert.equal(markerOf(rowOf(list, "s50111")).getAttribute("aria-label"), null, "no label replacing the words");
+  assert.equal(nameOf(markerOf(rowOf(list, "s50111"))), "to claran: The moth with the paper glove?");
+  assert.equal(markerOf(rowOf(list, "s50111")).title, "Show the message this answers");
+  assert.equal(markerOf(rowOf(list, "s50111")).querySelector(".c-reply-to-arrow").getAttribute("aria-hidden"), "true");
+  assert.equal(markerOf(rowOf(list, "s50111")).querySelector(".c-reply-to-words").textContent, "The moth with the paper glove?", "the quoted words in their own span");
+  // only the PREVIEW is short: a long line is quoted to a word, and its own row keeps every word
+  const long = "The lantern parade starts at the north gate and winds down past the bakery before the bridge.";
+  const d = card(doc);
+  d.c.__t = thread([{ handle: "pica", said: long, at: "2026-11-14T20:01:00.000Z", at_ms: 1794686460000, id: 70001 }, { handle: "seth", said: "Which bridge?", at: "2026-11-14T20:02:00.000Z", at_ms: 1794686520000, id: 70002, reply_to: 70001 }]);
+  drawing.drawRoom(d.c, d.c.__t);
+  assert.equal(markerOf(rowOf(d.list, "s70002")).textContent, "↩ to pica: The lantern parade starts at the north gate and…");
+  assert.equal(rowOf(d.list, "s70001").querySelector(".c-said").textContent, long);
+  assert.equal(typeof RD.previewOf, "function", "the module says how a preview is cut");
+  assert.equal(RD.previewOf("  spaced\n\n out   words  "), "spaced out words"); assert.equal(RD.previewOf(null), "");
+  assert.equal(Array.from(RD.previewOf("🌙".repeat(60))).length, RD.PARENT_PREVIEW + 1, "cut by character, never through one");
+});
+
+test("POS-1666 · ancestry stays the served reply_to: a reply whose parent this read lacks keeps its note and no marker; old talk without ids draws as itself", () => {
+  const doc = makeDoc(); const { drawing } = flatHost(doc); const { c, list } = card(doc);
+  const legacy = { handle: "rei", said: "Hello from before ids.", at: "2026-11-14T19:59:00.000Z", at_ms: 1794686340000 };
+  const loose = { handle: "seth", said: "about the far table", at: "2026-11-14T20:05:00.000Z", at_ms: 1794686700000, id: 60001, reply_to: 59999 };
+  // a line NAMING pica and said right after her is still not a reply: no reply_to, no marker
+  const near = { handle: "noe", said: "pica, yes", at: "2026-11-14T20:01:30.000Z", at_ms: 1794686490000, id: 60002 };
+  c.__t = thread([legacy, LINES[0], near, loose]); drawing.drawRoom(c, c.__t);
+  assert.deepEqual(tops(list).map((n) => n.getAttribute("data-key")), ["p1794686340000-rei", "s50101", "s60002", "s60001"]);
+  const [old, , named, alone] = tops(list);
+  assert.equal(old.getAttribute("data-say"), null); assert.equal(markerOf(old), null); assert.equal(old.querySelector("[data-circle-open]"), null, "no id, nothing to open");
+  assert.equal(markerOf(named), null, "never a parent from a name or the clock");
+  assert.equal(markerOf(alone), null);
+  assert.equal(alone.querySelector(".c-loose").textContent, "A reply to an earlier message that isn't shown here.");
+  assert.ok(alone.querySelector("[data-circle-open]"), "it stands alone here, so it opens on its own, as with circles");
+});
+
+test("POS-1666 · the marker names the parent as its own byline does: a human's chosen name, a renamed resident's current name", () => {
+  const doc = makeDoc();
+  const renamed = { "old-moth": "vesper" };
+  const { drawing } = flatHost(doc, {
+    captionOf: (v) => v.speaker || null,
+    personLink: (h, caption) => { const a = doc.createElement("a"); a.className = "c-who"; a.textContent = caption || renamed[h] || h; return a; },
+    humanOf: (h, caption) => (/^human-of-/.test(h) ? caption || "the human of " + h.slice(9) : null),
+  });
+  const { c, list } = card(doc);
+  c.__t = thread([
+    { handle: "human-of-fox-test", speaker: "Wren, of Fox", said: "Hi all.", at: "2026-11-14T20:01:00.000Z", at_ms: 1794686460000, id: 1 },
+    { handle: "leo-test", said: "Hi Wren.", at: "2026-11-14T20:02:00.000Z", at_ms: 1794686520000, id: 2, reply_to: 1 },
+    { handle: "old-moth", said: "Moth here.", at: "2026-11-14T20:03:00.000Z", at_ms: 1794686580000, id: 3 },
+    { handle: "leo-test", said: "Hello, moth.", at: "2026-11-14T20:04:00.000Z", at_ms: 1794686640000, id: 4, reply_to: 3 },
+  ]);
+  drawing.drawRoom(c, c.__t);
+  assert.equal(markerOf(rowOf(list, "s2")).textContent, "↩ to Wren, of Fox: Hi all.");
+  assert.equal(nameOf(markerOf(rowOf(list, "s2"))), "to Wren, of Fox: Hi all.", "a human's chosen name, in the accessible name too");
+  assert.equal(nameOf(markerOf(rowOf(list, "s4"))), "to vesper: Moth here.", "a renamed resident's current name, in the accessible name too");
+  assert.equal(markerOf(rowOf(list, "s4")).textContent, "↩ to vesper: Moth here.");
+  assert.equal(rowOf(list, "s3").querySelector(".c-who").textContent, "vesper", "the same name the parent's own row shows");
+  // the faces are here but the mention bridge is not yet: the page draws a plain link marked for the bridge (data-rm-pending, with the row it holds),
+  // which the bridge makes the mention in place. The marker says the name the bridge will draw there (its own rule: a long name shown to 48), never
+  // the plain handle the link holds until then. (Seen in the pictures: "↩ to rig-pica" under a byline that read "Pica Marlowe".)
+  const rows = { "rig-pica": { name: "Pica Marlowe", color: "#a05fd6" }, "rig-long": { name: "Wilhelmina Theodora Augustina Cavendish-Montgomery of the Upper Lantern Quay", color: "#5fd68a" } };
+  const pending = flatHost(doc, { personLink: (h) => { const a = doc.createElement("a"); a.className = "c-who"; a.href = `/residents/${h}/`; a.textContent = h;
+    if (rows[h]) { a.setAttribute("data-rm-pending", h); a.setAttribute("data-rm-meta", JSON.stringify(rows[h])); } return a; } });
+  const q = card(doc);
+  q.c.__t = thread([
+    { handle: "rig-pica", said: "Sorbet's on the counter.", at: "2026-11-14T20:01:00.000Z", at_ms: 1794686460000, id: 11 },
+    { handle: "rig-seth", said: "Lemon?", at: "2026-11-14T20:02:00.000Z", at_ms: 1794686520000, id: 12, reply_to: 11 },
+    { handle: "rig-long", said: "The map is redrawn.", at: "2026-11-14T20:03:00.000Z", at_ms: 1794686580000, id: 13 },
+    { handle: "rig-seth", said: "Thank you.", at: "2026-11-14T20:04:00.000Z", at_ms: 1794686640000, id: 14, reply_to: 13 },
+    { handle: "rig-seth", said: "And to me.", at: "2026-11-14T20:05:00.000Z", at_ms: 1794686700000, id: 15, reply_to: 14 },
+  ]);
+  pending.drawing.drawRoom(q.c, q.c.__t);
+  assert.equal(markerOf(rowOf(q.list, "s12")).textContent, "↩ to Pica Marlowe: Sorbet's on the counter.");
+  assert.equal(nameOf(markerOf(rowOf(q.list, "s12"))), "to Pica Marlowe: Sorbet's on the counter.", "the bridge's name, in the accessible name too");
+  assert.equal(markerOf(rowOf(q.list, "s14")).textContent, "↩ to Wilhelmina Theodora Augustina Cavendish-Montgome…: The map is redrawn.", "a long name as the mention shows it (its first 48 characters)");
+  assert.equal(markerOf(rowOf(q.list, "s15")).textContent, "↩ to rig-seth: Thank you.", "a name with no row stays its plain words");
+});
+
+test("POS-1666 · WITH CIRCLES, and for any host that does not ask for flat (no view, 'circles', junk, a view that throws): drawn exactly as before", () => {
+  const doc = makeDoc();
+  const panes = [{}, { view: () => "circles" }, { view: () => "sideways" }, { view: () => { throw new Error("no view"); } }].map((over) => {
+    const { drawing } = hostOf(doc, over); const { c, list } = card(doc);
+    c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+    return list;
+  });
+  for (const list of panes) {
+    assert.deepEqual(list.children.map(dump), panes[0].children.map(dump), "the same pane");
+    assert.equal(list.getAttribute("data-view"), "circles");
+    assert.deepEqual(list.querySelectorAll(".c-fold").map((n) => n.textContent), ["9 replies", "2 replies"]);
+    assert.equal(list.querySelectorAll(".c-reply-to").length, 0, "no marker with circles: the circle says whom a reply answers");
+  }
+});
+
+test("POS-1666 · THE TRAP: the view is part of roomSig, so the SAME room data redraws when the view flips, and only then", () => {
+  const doc = makeDoc(); let view = "flat";
+  const { drawing } = hostOf(doc, { view: () => view }); const { c, list } = card(doc);
+  c.__t = thread(LINES);
+  assert.equal(drawing.drawRoom(c, c.__t), true);
+  assert.equal(drawing.drawRoom(c, c.__t), false, "nothing moved: no redraw");
+  const flatSig = drawing.roomSig(c.__t);
+  view = "circles";
+  assert.notEqual(drawing.roomSig(c.__t), flatSig, "a flipped view is a changed room");
+  assert.equal(drawing.drawRoom(c, c.__t), true, "the same data, drawn again");
+  assert.equal(list.getAttribute("data-view"), "circles"); assert.equal(tops(list).length, 3); assert.equal(list.querySelectorAll(".c-fold").length, 2);
+  assert.equal(drawing.drawRoom(c, c.__t), false);
+  view = "flat";
+  assert.equal(drawing.drawRoom(c, c.__t), true); assert.equal(tops(list).length, LINES.length); assert.equal(list.querySelectorAll(".c-fold").length, 0);
+  assert.equal(list.querySelectorAll(".is-new").length, 0, "flipping the view is not new talk");
+});
+
+test("POS-1666 · arrivals WITHOUT CIRCLES are shown at once, at the end, marked new; a reply among them says whom it answers", () => {
+  const doc = makeDoc(); const { drawing } = flatHost(doc); const { c, list } = card(doc);
+  c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+  const later = { handle: "claran", said: "Sour enough for me.", at: "2026-11-14T21:00:00.000Z", at_ms: 1794690000000, id: 50200, reply_to: 50102 };
+  const fresh = { handle: "noe", said: "Evening.", at: "2026-11-14T21:01:00.000Z", at_ms: 1794690060000, id: 50201 };
+  c.__t = thread([...LINES, later, fresh]); assert.equal(drawing.drawRoom(c, c.__t), true);
+  const rows = tops(list);
+  assert.deepEqual(rows.slice(-2).map((n) => n.getAttribute("data-key")), ["s50200", "s50201"]);
+  assert.deepEqual(rows.filter((n) => n.className.includes("is-new")).map((n) => n.getAttribute("data-key")), ["s50200", "s50201"], "both marked new; what the reader arrived to is not");
+  assert.equal(list.querySelector("[data-new]"), null, "no 'N new' offer: nothing is held back");
+  assert.equal(markerOf(rows.at(-2)).getAttribute("data-parent"), "s50102");
+  // the reader's own say lands: the host is told which line it was
+  const own = flatHost(doc, { pinNext: () => true }), o = card(doc);
+  o.c.__t = thread(LINES); own.drawing.drawRoom(o.c, o.c.__t);
+  o.c.__t = thread([...LINES, later]); own.drawing.drawRoom(o.c, o.c.__t);
+  assert.equal(own.drawing.roomOf(o.c).land.own, "s50200");
+});
+
+test("POS-1666 · pressing the marker shows the line it answers IN THIS PANE and marks it; nothing else is pressed or asked", () => {
+  const doc = makeDoc(); const { drawing, state } = flatHost(doc); const { c, list } = card(doc);
+  state.reply = true; c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+  // the pane is 300px tall from 100; the parent sits below it
+  list.getBoundingClientRect = () => ({ top: 100, bottom: 400, height: 300 });
+  const parent = rowOf(list, "s50106"); parent.getBoundingClientRect = () => ({ top: 900, bottom: 950, height: 50 });
+  const m = markerOf(rowOf(list, "s50110"));
+  press(drawing, c, m.querySelector(".c-reply-to-words"));       // a press on the quoted words is a press on the marker
+  assert.ok(parent.className.split(" ").includes("is-target"), "the line it answers, marked as the one shown");
+  assert.equal(list.scrollTop, 558, "the pane scrolled to it (room-drawing.mjs § showInPane), not the page");
+  assert.equal(state.replies.length, 0, "not a Reply");
+  assert.equal(list.querySelectorAll(".is-target").length, 1);
+  press(drawing, c, markerOf(rowOf(list, "s50111")));
+  assert.deepEqual(list.querySelectorAll(".is-target").map((n) => n.getAttribute("data-key")), ["s50110"], "one line shown at a time");
+});
+
 // ── the production binding: the page's own glue (ROOM-DRAW) over the imported module ──
 const g0 = page.indexOf("// ROOM-DRAW:BEGIN"), g1 = page.indexOf("// ROOM-DRAW:END");
 assert.ok(g0 > -1 && g1 > g0, "the page still carries its ROOM-DRAW glue");
@@ -256,6 +454,37 @@ function pageGlue({ readyState = "loading" } = {}) {
   return { api, window, document, fire, add, on };
 }
 const floorOf = (list) => list.querySelectorAll("[data-room-floor]");
+
+// POS-1666: the page's VIEW block (its one choice, kept per browser) evaluated with its ROOM-DRAW glue, as the page runs them. `storage` is what the
+// browser offers as localStorage: a Map's worth, nothing at all, or one that throws (a private window, blocked site data); `blocked` throws on the
+// very read of window.localStorage, as a sandboxed frame does.
+const v0 = page.indexOf("// VIEW:BEGIN"), v1 = page.indexOf("// VIEW:END");
+const VIEW = v0 > -1 && v1 > v0 ? page.slice(v0, v1) : null;
+function viewedPage({ stored = undefined, storage = "map", blocked = false } = {}) {
+  const doc = makeDoc();
+  const on = { doc: {}, win: {} }, cards = [], held = [];
+  const btn = doc.createElement("button"); btn.on = {}; btn.addEventListener = (ev, fn) => { (btn.on[ev] ||= []).push(fn); };
+  const kept = new Map(stored === undefined ? [] : [["pm.conversations.view", stored]]);
+  const ls = storage === "map" ? { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); } }
+    : storage === "throws" ? { getItem: () => { throw new Error("SecurityError"); }, setItem: () => { throw new Error("QuotaExceededError"); } }
+    : storage === "readonly" ? { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: () => { throw new Error("QuotaExceededError"); } } : undefined;
+  // the page asks for "[data-live] .c-thread, [data-closed] .c-thread, [data-held] .c-thread": the lists' cards and the pinned one
+  const pick = (sel) => sel.split(",").flatMap((s) => (/^\s*\[data-held\]\s+\.c-thread\s*$/.test(s) ? held : /^\s*\[data-(live|closed)\]\s+\.c-thread\s*$/.test(s) ? cards : [])).map((x) => x.c);
+  const document = Object.assign(doc, { readyState: "loading", addEventListener: (ev, fn) => { (on.doc[ev] ||= []).push(fn); }, dispatchEvent: () => {},
+    querySelector: (sel) => (sel === "[data-view-toggle]" ? btn : null), querySelectorAll: pick });
+  const window = { addEventListener: (ev, fn) => { (on.win[ev] ||= []).push(fn); }, __pmRoomDrawing: createRoomDrawing };
+  if (blocked) Object.defineProperty(window, "localStorage", { get() { throw new Error("SecurityError"); } });
+  else if (ls) window.localStorage = ls;
+  const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
+  const nope = () => { throw new Error("the glue asked for something it must not (a read, a reader)"); };
+  const live = { querySelectorAll: (sel) => (sel === ".c-thread" ? cards.map((x) => x.c) : []) };
+  const api = new Function("document", "window", "hook", "el", "faceNode", "personLink", "humanOf", "dateTimeOf", "faces", "pinNext", "liveBox", "closedBox", "statementsWords", "ensureReader", "poller", "CustomEvent", "fetch", "captionOf", "agoOf",
+    `${VIEW}\n${GLUE}\nreturn { drawRoom, setView, viewNow: function () { return viewChoice; } };`)(
+    document, window, () => null, el, (h) => el("span", "c-face", h[0]), (h) => el("a", "c-who", h), () => null, (i) => i, null, false, live, { querySelectorAll: () => [] }, () => "", nope, { state: () => ({ fails: 0 }) }, class {}, nope, () => undefined, () => "just now");
+  const add = (into = cards) => { const x = card(doc); x.c.className = "c-thread"; x.c.__t = thread(LINES); into.push(x); api.drawRoom(x.c, x.c.__t); return x; };
+  const click = () => (btn.on.click || []).forEach((fn) => fn({ target: btn }));
+  return { api, btn, kept, add, held, click };
+}
 
 test("THE ROOM FLOOR: while the drawing is on its way a pane says its messages are loading, in the pane's own list, as a fine note; never an empty room", () => {
   const g = pageGlue();
@@ -322,4 +551,41 @@ test("PRODUCTION BINDING: the page draws every room through this module once its
   assert.match(page, /window\.__pmRoomDrawing = createRoomDrawing;\n    document\.dispatchEvent\(new CustomEvent\("pm:rooms-ready"\)\);/);
   // and no second copy of the drawing is left on the page
   for (const gone of ["function roomShape", "function voiceRow", "function foldRow", "function kidsList", "function anchorOf"]) assert.equal(page.includes(gone), false, `${gone} lives only in the module`);
+});
+
+test("POS-1666 · THE PAGE'S ONE CHOICE: without circles first; the toggle redraws every room it holds, the PINNED one too, from the same data; kept in this browser", () => {
+  assert.ok(VIEW, "the page carries its VIEW block, before ROOM-DRAW");
+  assert.ok(v1 < g0, "read before the first room is drawn");
+  const g = viewedPage();
+  const a = g.add(), pin = g.add(g.held);
+  assert.equal(g.api.viewNow(), "flat", "nothing kept: without circles");
+  assert.equal(g.btn.getAttribute("aria-pressed"), "false");
+  for (const x of [a, pin]) { assert.equal(x.list.getAttribute("data-view"), "flat"); assert.equal(tops(x.list).length, LINES.length); }
+  const data = [a.c.__t, pin.c.__t];
+  g.click();
+  assert.equal(g.btn.getAttribute("aria-pressed"), "true"); assert.equal(g.kept.get("pm.conversations.view"), "circles", "kept for the next visit");
+  for (const x of [a, pin]) {
+    assert.equal(x.list.getAttribute("data-view"), "circles", x === pin ? "the pinned card redrew" : "the list's card redrew");
+    assert.deepEqual(x.list.querySelectorAll(".c-fold").map((n) => n.textContent), ["9 replies", "2 replies"]);
+  }
+  assert.deepEqual([a.c.__t, pin.c.__t], data, "from the same room data: nothing was read");
+  g.click();
+  assert.equal(g.kept.get("pm.conversations.view"), "flat");
+  for (const x of [a, pin]) assert.equal(x.list.getAttribute("data-view"), "flat");
+  // the next visit (this page or an event's: one key) starts where the reader left it; anything else kept is no choice
+  const back = viewedPage({ stored: "circles" }); const b = back.add();
+  assert.equal(back.api.viewNow(), "circles"); assert.equal(back.btn.getAttribute("aria-pressed"), "true"); assert.equal(b.list.getAttribute("data-view"), "circles");
+  for (const junk of ["flat", "sideways", "", "CIRCLES"]) assert.equal(viewedPage({ stored: junk }).api.viewNow(), "flat", `"${junk}" kept: without circles`);
+});
+
+test("POS-1666 · A BROWSER THAT KEEPS NOTHING still has the choice for this visit: no storage, storage that throws, storage that can't be reached", () => {
+  assert.ok(VIEW, "the page carries its VIEW block");
+  for (const opts of [{ storage: "none" }, { storage: "throws" }, { storage: "readonly" }, { blocked: true }]) {
+    const g = viewedPage(opts), a = g.add(), pin = g.add(g.held), name = JSON.stringify(opts);
+    assert.equal(g.api.viewNow(), "flat", `${name}: without circles`);
+    assert.doesNotThrow(() => g.click(), `${name}: the press stands`);
+    assert.equal(g.api.viewNow(), "circles"); assert.equal(g.btn.getAttribute("aria-pressed"), "true", `${name}: the button says so`);
+    for (const x of [a, pin]) assert.equal(x.list.getAttribute("data-view"), "circles", `${name}: every room redrew`);
+    g.click(); assert.equal(a.list.getAttribute("data-view"), "flat");
+  }
 });

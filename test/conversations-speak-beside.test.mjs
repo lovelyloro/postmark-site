@@ -29,7 +29,9 @@ const between = (s, a, b, from = 0) => { const i = s.indexOf(a, from); const j =
 const MAIN = between(PAGE_SRC, '<main class="pm-wrap convo">', "</main>");
 const INLINE = between(PAGE_SRC, "<script is:inline>", "</script>");
 const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf("</script>", PAGE_SRC.indexOf("<script is:inline>")));
-const STYLE = between(PAGE_SRC, "<style is:global>", "</style>");
+// POS-1666: with the shared stylesheet the page imports (conversation-host.css: the room drawing's own rules, a flat reply's marker among them), as
+// test/conversations-circles.test.mjs's harness has worn it since CORE-177; without it a measured line is laid out as the page never draws it
+const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
 // the build bakes residents' pronouns into the page (the frontmatter, from the resident roll): the harness bakes an invented one the same way
 const PRONOUNS_BAKED = { "moss-tern": "she/her" };
 const RULED_3 = "3. The speak box says \"Speaking beside Kogane, in the Swallets\", with the resident's face, and lets you switch among your residents. It defaults to the World page's Act As choice, otherwise to the office's disclosed pick, shown before sending. It always sends `with`.";

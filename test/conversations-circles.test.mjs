@@ -84,7 +84,10 @@ function serve({ withReader }) {
 }
 
 /** Open the harness. `office(method, pathAndQuery, bodyText)` answers every /api/* request: `{ status, body }`, or "fail" for a network failure. */
-async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900 } = {}) {
+// POS-1666: the page draws its rooms without circles unless this browser kept "circles" (pm.conversations.view). The tests above it are about the circles, so
+// a page opens with circles chosen unless a test says otherwise: `view` "flat" chooses without, "none" is a first visit (nothing kept), "keep" leaves what an
+// earlier page of this run kept; `storage: "blocked"` makes every read of localStorage throw (a sandboxed frame, blocked site data).
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -93,6 +96,9 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 })); window.__pwned = 0;` });
   // CORE-156: a visitor is really signed out. The pages of one run share a browser profile, so a token an earlier signed-in page left for this origin is removed.
   else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
+  if (view === "circles" || view === "flat") await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("pm.conversations.view", ${JSON.stringify(view)}); } catch (e) { /* about:blank has none */ }` });
+  else if (view === "none") await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.conversations.view"); } catch (e) { /* about:blank has none */ }` });
+  if (storage === "blocked") await S("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   const calls = [];
   const listener = (m) => {
@@ -124,7 +130,14 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   const poll = () => evalJs(`history.replaceState(null, "", "#poll-${++polls}"); window.dispatchEvent(new HashChangeEvent("hashchange")); true`);
   // the harness page carries no stylesheet; a test that measures what is DRAWN (a message uncut, a row inside its pane) adds the page's own, read out of the source
   const styled = () => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
-  return { evalJs, until, calls, tick, poll, styled, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // POS-1666: a REAL key, as the browser's input pipeline delivers it (focus moves on Tab; a focused button acts on Enter and Space)
+  const key = async (k, mods = 0) => {
+    const codes = { Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9, ""], " ": ["Space", 32, " "] };
+    const [code, vk, text] = codes[k];
+    await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: text || undefined, modifiers: mods });
+    await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mods });
+  };
+  return { evalJs, until, calls, tick, poll, styled, key, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 
 // ── the invented office (the CORE-70 worked example; INVENTED speech) ──────────────────────────────────────────────────────
@@ -451,10 +464,12 @@ test("B · N NEW: a reply that lands in a folded circle is counted and offered a
     const before = p.calls.length;
     await press(p, `${CARD}.querySelector('[data-new="s50101"]')`);
     // Emily: "clicking on "1 New" item in a circle doesn't actually open the reply." Now it does.
+    // (POS-1666: "inside the window" allows the pane's own 1px, as "inside its pane" does: scrollIntoView sets the row's bottom ON the window's edge, and
+    // since the updates line wraps at 390 (the view choice beside Pause) that edge lands at 844.42 of 844, a fraction of layout, not a row off screen)
     const seen = await p.evalJs(`(() => {
       const row = ${CARD}.querySelector('.c-voice[data-say="50120"]'); if (!row) return null;
       const pane = ${CARD}.querySelector(".c-voices").getBoundingClientRect(), r = row.getBoundingClientRect();
-      return { said: row.querySelector(".c-said").textContent, isNew: row.classList.contains("is-new"), inPane: r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1, inWindow: r.top >= 0 && r.bottom <= window.innerHeight,
+      return { said: row.querySelector(".c-said").textContent, isNew: row.classList.contains("is-new"), inPane: r.top >= pane.top - 1 && r.bottom <= pane.bottom + 1, inWindow: r.top >= -1 && r.bottom <= window.innerHeight + 1,
         under: row.parentElement.parentElement.previousElementSibling.dataset.say, open: ${FOLD(50101)}.getAttribute("aria-expanded"), chip: ${CARD}.querySelectorAll("[data-new]").length, scrolled: ${CARD}.querySelector(".c-voices").scrollTop };
     })()`);
     assert.ok(seen, "after the press the new reply IS on the page");
@@ -1318,6 +1333,176 @@ test("the header no longer says a conversation closes after five quiet minutes, 
 // CORE-144 (Wright 2026-11-20 23:59Z): a Chrome that never reports its DevTools URL must FAIL the launch with that real error, promptly, and leave nothing
 // behind. The launcher's child is detached with a piped stderr; before the fix the timeout rejected and left both alive, so the file never exited (CI held
 // open until cancelled). The "browser" here is a shell script that records its pid and sleeps, so no Chrome is needed and the real 20 s limit is not waited out.
+// ── POS-1666: with circles or without them, in a real browser ──
+// Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles". Jetto settled the first view WITHOUT circles;
+// one choice beside Pause covers Happening now, Gone quiet and the pinned card, kept in this browser. The pure rules are test/room-drawing.test.mjs's.
+const VIEW_BTN = `document.querySelector("[data-view-toggle]")`;
+const PANE = `${CARD}.querySelector(".c-voices")`;
+const ROW_OF = (id) => `${CARD}.querySelector('.c-voice[data-say="${id}"]')`;
+const MARKER = (id) => `${ROW_OF(id)}.querySelector(".c-reply-to")`;
+const UPDATES_SHOWN = `!document.querySelector("[data-updates]").hidden`;
+
+test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles on and off: the same card, the same data, nothing read", async () => {
+  const { b, base } = await boot(false);
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "none", width: 1440, height: 900 });
+  try {
+    await p.until(ROOM_SHOWN, "the room"); await p.styled();
+    await p.until(UPDATES_SHOWN, "the updates line, with Pause and the choice");
+    assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat", "a first visit (nothing kept): without circles");
+    assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "every line, in the order said");
+    assert.deepEqual(await p.evalJs(`${ROWS}.map((r) => r.querySelector(".c-said").textContent)`), FLAT.map((l) => l.said), "each one whole");
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("button.c-fold, [data-new], .c-ring, ol.c-kids").length`), 0, "no fold, no ring, no 'N new'");
+    assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => [Number(r.dataset.say), r.querySelector(".c-reply-to").dataset.parent])`),
+      FLAT.filter((l) => l.reply_to).map((l) => [l.id, `s${l.reply_to}`]), "a reply says whom it answers: its served reply_to, and only that");
+    assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector("[data-circle-open]")).map((r) => Number(r.dataset.say))`), OPENERS, "Open stays on the lines that start a circle");
+    assert.deepEqual(await p.evalJs(`[${VIEW_BTN}.tagName, ${VIEW_BTN}.textContent, ${VIEW_BTN}.getAttribute("aria-pressed")]`), ["BUTTON", "Show circles", "false"]);
+    await p.evalJs(`${CARD}.__pos1666 = "the same node"; true`);
+    const reads = findReads(p).length, data = await p.evalJs(`JSON.stringify(${CARD}.__t)`);
+    // the keyboard: one Shift+Tab back from Pause is the choice; Space presses it
+    await p.evalJs(`document.querySelector("[data-pause]").focus(); true`);
+    await p.key("Tab", 8);
+    assert.equal(await p.evalJs(`document.activeElement === ${VIEW_BTN}`), true, "the choice is a tab stop, beside Pause");
+    await p.key(" ");
+    await p.until(`${PANE}.dataset.view === "circles"`, "the circles, on Space");
+    assert.equal(await p.evalJs(`${VIEW_BTN}.getAttribute("aria-pressed")`), "true");
+    assert.deepEqual(await p.evalJs(SAYS), OPENERS, "with circles: the opening messages, as B draws them");
+    assert.deepEqual(await p.evalJs(`[...${CARD}.querySelectorAll("button.c-fold")].map((b) => b.textContent)`), ["9 replies", "2 replies"]);
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll(".c-reply-to").length`), 0, "the circle says whom a reply answers: no marker");
+    assert.equal(await p.evalJs(`${CARD}.__pos1666`), "the same node", "the same card, redrawn in place");
+    assert.equal(await p.evalJs(`JSON.stringify(${CARD}.__t)`), data, "from the same room data");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "circles", "kept in this browser");
+    assert.equal(await p.evalJs(`document.activeElement === ${VIEW_BTN}`), true, "focus stays on the choice");
+    await p.key("Enter");
+    await p.until(`${PANE}.dataset.view === "flat"`, "without circles again, on Enter");
+    assert.equal(await p.evalJs(`${VIEW_BTN}.getAttribute("aria-pressed")`), "false");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "flat");
+    assert.equal(findReads(p).length, reads, "the office was asked nothing for any of it");
+  } finally { await p.close(); }
+});
+
+test("POS-1666 · A MARKER NEVER WIDENS ITS NAMES' CELL: a longer name widens its own row's column, as ever; the marker under it takes the width it finds", async () => {
+  const { b, base } = await boot(false);
+  // a house's human with a caption wider than the names' 8.5rem floor and short of its 14rem cap (so the column is sized by what it holds), answering pica, and
+  // pica answering them: both kinds of byline cell, a human's and a resident's, each with its marker
+  const human = { handle: "human-of-tern-hollow", standing: "human", speaker: "Rowan, of Tern Hollow", said: "An invented answer from a house's human.", at: "2026-11-14T20:15:00.000Z", at_ms: 1794687300000, id: 50130, reply_to: 50101, circle: 50101 };
+  const back = { handle: "pica", standing: "resident", said: "An invented answer back.", at: "2026-11-14T20:16:00.000Z", at_ms: 1794687360000, id: 50131, reply_to: 50130, circle: 50101 };
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread({ voice_count: 16, latest: back.at, voices: [...voicesOf(), human, back] })] }), view: "flat", width: 1440, height: 900 });
+  try {
+    await p.until(`!!${ROW_OF(50131)}`, "the room"); await p.styled();
+    const cell = await p.evalJs(`(() => { const who = ${ROW_OF(50130)}.querySelector(".c-voice-who"); return { w: who.getBoundingClientRect().width, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) }; })()`);
+    assert.ok(cell.w > 8.5 * cell.rem + 4 && cell.w < 14 * cell.rem - 12, `control: the human's caption sizes their column between the 8.5rem floor and the 14rem cap (${cell.w} px), where a marker could widen it`);
+    const grown = await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => { const who = r.querySelector(".c-voice-who"), m = who.querySelector(".c-reply-to"); const w = who.getBoundingClientRect().width;
+      m.style.display = "none"; const bare = who.getBoundingClientRect().width; m.style.display = ""; return [Number(r.dataset.say), Math.round((w - bare) * 10) / 10]; }).filter(([, d]) => Math.abs(d) > 0.5)`);
+    assert.deepEqual(grown, [], "every reply's names' cell is exactly as wide with its marker as without it");
+    // and a reply's name sits as far from its face as an opening line's does
+    const spacing = await p.evalJs(`[...new Set(${ROWS}.map((r) => { const f = r.querySelector(".c-voice-who > .c-face").getBoundingClientRect(), n = r.querySelector(".c-voice-who > .c-who").getBoundingClientRect(); return Math.round(n.left - f.right); }))]`);
+    assert.equal(spacing.length, 1, `one space between face and name on every line (got ${spacing.join(", ")} px)`);
+  } finally { await p.close(); }
+});
+
+test("POS-1666 · THE MARKER: Tab reaches it from the reply's name; Enter shows the line it answers IN THIS PANE (the page does not move), marked; at 390 it stays inside its row", async () => {
+  const { b, base } = await boot(false);
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "flat", width: 390, height: 844 });
+  try {
+    await p.until(ROOM_SHOWN, "the room"); await p.styled();
+    // the pane at its end: amia's 20:12 question answers pica's first line (50101), which is then far above what the pane shows
+    await p.evalJs(`(() => { const l = ${PANE}; l.scrollTop = l.scrollHeight; return true; })()`);
+    const before = await p.evalJs(`({ pane: ${PANE}.scrollTop, page: Math.round(window.scrollY) })`);
+    assert.ok(before.pane > 0, `control: the pane scrolls (${before.pane}px), so where it lands is the press's doing`);
+    const fits = await p.evalJs(`(() => { const r = ${ROW_OF(50112)}.getBoundingClientRect(), m = ${MARKER(50112)}.getBoundingClientRect(), s = ${ROW_OF(50112)}.querySelector(".c-said");
+      return { inRow: m.left >= r.left - 1 && m.right <= r.right + 1, said: s.scrollWidth <= s.clientWidth + 1, text: ${MARKER(50112)}.textContent }; })()`);
+    assert.deepEqual(fits, { inRow: true, said: true, text: "↩ to pica: Welcome, everyone! Sorbet's on the counter…" }, "the marker fits its row at 390 and the message is not squeezed");
+    await p.evalJs(`${ROW_OF(50112)}.querySelector(".c-who").focus(); true`);
+    await p.key("Tab");
+    assert.equal(await p.evalJs(`document.activeElement === ${MARKER(50112)}`), true, "the next tab stop after the reply's name is its marker");
+    // (reaching it by keyboard may scroll the page to it, as focus does: what the PRESS moves is measured from here)
+    before.page = await p.evalJs(`Math.round(window.scrollY)`);
+    await p.key("Enter");
+    await p.until(`${ROW_OF(50101)}.classList.contains("is-target")`, "the line it answers, marked as the one shown");
+    const after = await p.evalJs(`(() => { const pane = ${PANE}.getBoundingClientRect(), r = ${ROW_OF(50101)}.getBoundingClientRect();
+      return { inPane: r.top >= pane.top - 1 && r.top < pane.bottom, pane: ${PANE}.scrollTop, page: Math.round(window.scrollY), marked: ${CARD}.querySelectorAll(".is-target").length }; })()`);
+    assert.equal(after.inPane, true, "on screen in its pane");
+    assert.ok(after.pane < before.pane, `the pane moved up to it (${before.pane} → ${after.pane})`);
+    assert.equal(after.page, before.page, "and the page did not move");
+    assert.equal(after.marked, 1);
+    assert.deepEqual(findReads(p), [], "nothing read");
+  } finally { await p.close(); }
+});
+
+test("POS-1666 · THE PINNED CARD changes with the same data; without circles new talk lands at the end, marked, and Pause holds it; the choice carries to the next page; a browser that keeps nothing still has it", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [thread(), thread({ id: ROOM_B })] };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "none", width: 1440, height: 900 });
+  try {
+    await p.until(ROOM_SHOWN, "the room"); await p.styled();
+    await p.until(UPDATES_SHOWN, "the updates line");
+    await press(p, `${CARD}.querySelector("[data-pin]")`);
+    await p.until(`!!${CARD}.closest("[data-held]")`, "the card pinned");
+    const data = await p.evalJs(`JSON.stringify(${CARD}.__t)`);
+    assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
+    await press(p, VIEW_BTN);
+    await p.until(`${PANE}.dataset.view === "circles"`, "the pinned card redrawn with circles");
+    assert.equal(await p.evalJs(`!!${CARD}.closest("[data-held]")`), true, "still the pinned card");
+    assert.equal(await p.evalJs(`JSON.stringify(${CARD}.__t)`), data, "from the same room data");
+    assert.equal(await p.evalJs(`document.querySelector('[data-live] [data-thread="${ROOM_B}"] .c-voices').dataset.view`), "circles", "and the list's card with it");
+    await press(p, VIEW_BTN);
+    await p.until(`${PANE}.dataset.view === "flat"`, "and back");
+    // new talk without circles: a deep reply and a new line land at the end, marked, the reply saying whom it answers
+    const reply = { handle: "seth", standing: "resident", said: "An invented late reply to the lemon question.", at: "2026-11-14T20:20:00.000Z", at_ms: 1794687600000, id: 50120, reply_to: 50102, circle: 50101 };
+    state.live = [thread({ voice_count: 15, latest: reply.at, voices: [...voicesOf(), reply] }), thread({ id: ROOM_B })];
+    await p.poll();
+    await p.until(`!!${ROW_OF(50120)}`, "the new reply");
+    assert.equal(await p.evalJs(`${PANE}.lastElementChild.dataset.say`), "50120", "at the end, where it was said");
+    assert.equal(await p.evalJs(`${ROW_OF(50120)}.classList.contains("is-new")`), true, "marked new");
+    assert.equal(await p.evalJs(`${MARKER(50120)}.dataset.parent`), "s50102");
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-new]").length`), 0, "nothing held behind an offer");
+    // Pause: nothing on the page moves until Resume
+    await press(p, `document.querySelector("[data-pause]")`);
+    const more = { handle: "noe", standing: "resident", said: "An invented line said while paused.", at: "2026-11-14T20:21:00.000Z", at_ms: 1794687660000, id: 50121, circle: 50121 };
+    state.live = [thread({ voice_count: 16, latest: more.at, voices: [...voicesOf(), reply, more] }), thread({ id: ROOM_B })];
+    await p.poll(); await new Promise((ok) => setTimeout(ok, 700));
+    assert.equal(await p.evalJs(`!!${ROW_OF(50121)}`), false, "paused: the line waits");
+    await press(p, `document.querySelector("[data-pause]")`);
+    await p.until(`!!${ROW_OF(50121)}`, "Resume brings it in");
+    assert.equal(await p.evalJs(`${ROW_OF(50121)}.classList.contains("is-new")`), true);
+    // choose circles here; the next page of this browser starts with them
+    await press(p, VIEW_BTN);
+    await p.until(`${PANE}.dataset.view === "circles"`, "circles chosen");
+  } finally { await p.close(); }
+  const q = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "keep", width: 390, height: 844 });
+  try {
+    await q.until(ROOM_SHOWN, "the room on the next page");
+    assert.equal(await q.evalJs(`${PANE}.dataset.view`), "circles", "the kept choice");
+    assert.equal(await q.evalJs(`${VIEW_BTN}.getAttribute("aria-pressed")`), "true");
+  } finally { await q.close(); }
+  // a browser whose storage cannot be reached at all: without circles, and the choice still works for this visit
+  const r = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "keep", storage: "blocked", width: 390, height: 844 });
+  try {
+    await r.until(ROOM_SHOWN, "the room with no storage");
+    assert.equal(await r.evalJs(`(() => { try { localStorage; return "reachable"; } catch (e) { return "blocked"; } })()`), "blocked", "control: storage really is out of reach");
+    assert.equal(await r.evalJs(`${PANE}.dataset.view`), "flat", "nothing can be kept: without circles");
+    await r.until(UPDATES_SHOWN, "the updates line");
+    await press(r, VIEW_BTN);
+    await r.until(`${PANE}.dataset.view === "circles"`, "the choice works for this visit");
+    assert.equal(await r.evalJs(`${VIEW_BTN}.getAttribute("aria-pressed")`), "true");
+  } finally { await r.close(); }
+});
+
+test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so and offers its earlier conversations through the World's reader, which is never called flat", async () => {
+  const { b, base } = await boot(false);
+  const long = () => thread({ voice_count: 94, voices_earlier: { remaining: 80, before_ms: 1794686460000, before: "2026-11-14T20:01:00.000Z", note: "pass voices_before=1794686460000 for the 80 before these" } });
+  const p = await openPage(b, base, { office: makeOffice({ live: [long()], room: (id) => roomFind(id) }), view: "flat" });
+  try {
+    await p.until(ROOM_SHOWN, "the room");
+    await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
+    assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
+    assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "the lines the read carries, without circles");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button lists this room's conversations by their first line.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "List this room's conversations", "the World's list, by its own words: not 'flat'");
+    assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
+  } finally { await p.close(); }
+});
+
 test("CORE-144: a Chrome that never reports a DevTools URL fails the launch with its real error and leaves no child or pipe behind", async () => {
   const dir = mkdtempSync(join(tmpdir(), "core144-fake-chrome-"));
   const pidFile = join(dir, "pid"), fake = join(dir, "fake-chrome");

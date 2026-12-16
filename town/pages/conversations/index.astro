@@ -220,9 +220,15 @@ for (const r of residentRoll as any[]) {
     <!-- PAUSE (the Musical-Chairs Mantis; WCAG 2.2 SC 2.2.2 Pause, Stop, Hide, Level A): the lists below update on their own beside the speaking box,
          so a reader can stop them. Paused, nothing on the page moves or grows (no reorder, no new lines, no room arriving or leaving) and this line
          says how much talk is waiting; Resume brings it in at once. Speaking resumes, so the reader sees their own words land. -->
+    <!-- POS-1666 (Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles"): ONE choice for the whole
+         page, beside Pause: pressed, every room (Happening now, Gone quiet and the pinned one) is drawn with its circles; not pressed, without them, every
+         line in the order it was said. Without circles is the first view (Jetto's settlement). Kept in this browser, shared with the event pages. -->
     <p class="c-updates" data-updates hidden>
       <span data-updates-words role="status">Updating as the town talks.</span>
-      <button type="button" class="c-pause" data-pause aria-pressed="false">Pause updates</button>
+      <span class="c-updates-ctl">
+        <button type="button" class="c-pause c-view" data-view-toggle aria-pressed="false" title="Draw each conversation with its circles (replies folded under the message they answer), or without them, in the order it was said">Show circles</button>
+        <button type="button" class="c-pause" data-pause aria-pressed="false">Pause updates</button>
+      </span>
     </p>
 
     <section class="c-held" data-held-section hidden>
@@ -785,6 +791,25 @@ for (const r of residentRoll as any[]) {
       }
       // AGO:END
 
+      // VIEW:BEGIN
+      // POS-1666: WITH CIRCLES OR WITHOUT THEM. One choice for every room on this page, read before the first room is drawn: kept per browser under one
+      // key the event pages share, as the pin is kept (a browser that keeps nothing still has the choice for this visit). Without circles unless the
+      // reader chose circles (Jetto's settlement, on Wright's recommendation). Nothing is sent to the office.
+      var VIEW_KEY = "pm.conversations.view";
+      var viewChoice = (function () { var v = null; try { v = window.localStorage.getItem(VIEW_KEY); } catch (e) { v = null; } return v === "circles" ? "circles" : "flat"; })();
+      var viewBtn = document.querySelector("[data-view-toggle]");
+      function syncView() { if (viewBtn) viewBtn.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false"); }
+      function setView(v) {
+        viewChoice = v === "circles" ? "circles" : "flat";
+        try { window.localStorage.setItem(VIEW_KEY, viewChoice); } catch (e) { /* this browser keeps nothing: the choice lasts this visit */ }
+        syncView();
+        // the view is part of each room's drawing signature (room-drawing.mjs § roomSig), so every card that holds a room redraws: the lists' and the pinned one
+        if (typeof redrawRoom === "function") Array.prototype.forEach.call(document.querySelectorAll("[data-live] .c-thread, [data-closed] .c-thread, [data-held] .c-thread"), redrawRoom);
+      }
+      if (viewBtn) viewBtn.addEventListener("click", function () { setView(viewChoice === "circles" ? "flat" : "circles"); });
+      syncView();
+      // VIEW:END
+
       // ROOM-DRAW:BEGIN
       // THE DRAWING IS SHARED (CORE-177; Wright 2026-11-25 03:54 / 04:14): src/lib/room-drawing.mjs holds the room's drawing (who answers whom, the whole
       // messages, the one replies button, "N new", the circle on the line), the one implementation every host uses. This inline script cannot import, so
@@ -806,6 +831,8 @@ for (const r of residentRoll as any[]) {
           // week 52, carried into the shared drawing: a human's chosen name on each line (postmark#5058), and each message's age in words, kept true by the
           // page's minute tick (UI-42, AGO above)
           captionOf: captionOf, agoOf: agoOf,
+          // POS-1666: with circles or without them, as this page's one choice says now (VIEW above)
+          view: function () { return viewChoice; },
           facesKey: function () { return faces; },
           pinNext: function () { return pinNext; },
           onReply: function (detail) { document.dispatchEvent(new CustomEvent("pm:reply-target", { detail: detail })); },
@@ -2634,6 +2661,8 @@ for (const r of residentRoll as any[]) {
     }
     .convo .c-pause:hover, .convo .c-pause[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-pause:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    /* POS-1666: the view choice rides beside Pause; on a phone the two wrap under the status words together */
+    .convo .c-updates-ctl { display: inline-flex; flex-wrap: wrap; gap: 0.5em; }
     .convo .c-held { margin-bottom: 1.5rem; }
     .convo .c-held-note { margin: 0 0 0.8em; }
     /* a pinned room that settles keeps the reading height it had, so the words under the reader do not jump when it finishes */
