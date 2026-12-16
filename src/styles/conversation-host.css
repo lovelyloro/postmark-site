@@ -151,6 +151,19 @@
 .convo .c-act:hover { color: var(--pm-gold-bright); text-decoration-color: var(--pm-gold-bright); }
 .convo .c-act:focus-visible, .convo .c-fold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 4px; }
 .convo .c-loose { grid-column: 2 / -1; font-style: italic; }
+/* POS-1666, A ROOM WITHOUT ITS CIRCLES: a reply keeps its place in time and says under its name whom it answers ("↩ to Kogane: first words…"), a small
+   control in the byline's own cell (it wraps under the name there); pressing it shows that line in this pane, marked for a moment as the one shown */
+.convo .c-voice-who:has(> .c-reply-to) { flex-wrap: wrap; }
+.convo .c-reply-to {
+  flex: 1 0 100%; text-align: left; margin: 0.1em 0 0; padding: 0.15em 0; background: none; border: 0; cursor: pointer;
+  font: 0.7rem/1.35 var(--pm-mono); letter-spacing: 0.02em; color: rgba(232, 196, 139, 0.72); overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.3); text-underline-offset: 2px;
+}
+.convo .c-reply-to-words { font-style: italic; }
+.convo .c-reply-to:hover { color: var(--pm-gold-bright); text-decoration-color: var(--pm-gold-bright); }
+.convo .c-reply-to:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 4px; }
+.convo .c-voice.is-target { box-shadow: inset 3px 0 0 rgba(232, 196, 139, 0.55); background: rgba(232, 196, 139, 0.05); border-radius: 4px; }
+@media (max-width: 34rem) { .convo .c-reply-to { padding: 0.45em 0; } }
 /* the ONE button under a message that has replies ("3 replies": the whole circle, every level): it opens the circle in place and folds it again */
 .convo .c-fold-wrap, .convo .c-kids-wrap { list-style: none; min-width: 0; }
 .convo .c-fold {

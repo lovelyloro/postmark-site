@@ -103,9 +103,12 @@ function dateTimeOf(iso) {
  * @param {() => object|null} [o.getFaces]   residents-meta as it stands (conversation-host.mjs hostFaces().get)
  * @param {object|null} [o.aliases]          the build's renames ({ recordedHandle: currentHandle }, resident-mentions.mjs § mentionAliases), or none
  * @param {object} [o.readerOptions]         what the page hands mountRoom when the office answers without lines
+ * @param {() => string} [o.view]            POS-1666: "flat" draws the room's lines without circles (room-drawing.mjs § view); none keeps the circles. Only the
+ *                                           lines drawn here take it: a room the World's reader draws (an office that answers without lines) stays circled.
  * @returns {Promise<{ ok: true, drawn: "voices"|"reader" } | { ok: false, why: string, failed?: true }>}
+ * A room drawn from its lines keeps `card.__roomRedraw()`: the page calls it when its view choice changes (the view is in the drawing's signature).
  */
-export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImpl, getFaces = () => null, aliases = null, readerOptions = {} }) {
+export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImpl, getFaces = () => null, aliases = null, readerOptions = {}, view = null }) {
   let body;
   try {
     body = await readBody(fetchImpl, roomVoicesUrl(base, roomId));
@@ -149,6 +152,7 @@ export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImp
     },
     canReply: () => false, pinNext: () => false, onReply: () => {},
     facesKey: () => getFaces(),
+    ...(typeof view === "function" ? { view } : {}),
     // a line opens the circle the PRODUCER says it is in, on the Conversations page; a line it puts in none (speech from before circles) opens nothing
     circleHref: (line) => { const c = sayKey(line && line.circle); return c === null ? null : `/conversations/#circle-${c}`; },
   });
@@ -227,6 +231,8 @@ export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImp
 
   drawing.drawRoom(card, t);
   say();
+  // POS-1666: the page's view choice changed; the pane stays where the reader was (the drawing redraws only when its signature moved)
+  card.__roomRedraw = () => { const top = list.scrollTop; if (drawing.drawRoom(card, t)) list.scrollTop = top; };
   return { ok: true, drawn: "voices" };
 }
 

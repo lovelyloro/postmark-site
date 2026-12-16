@@ -122,12 +122,39 @@ export function showInPane(list, row) {
  * @param {(list: Element, kept: any) => void} [host.afterDraw]            optional: called once the pane is drawn again (the page's speaking box, docked under a
  *                                                                          line by a Reply, goes back under it with the reader's caret: point 5)
  * A Reply press hands `onReply` the pressed line's element too, as `line` (point 5: the one box moves under it).
+ * POS-1666 (Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles"):
+ * @param {() => string} [host.view]                                       optional: "flat" draws the room without circles, every line once, whole, in the order it
+ *                                                                          was said; anything else (and a host that gives none) draws the circles, as before. It is
+ *                                                                          read at each drawing and is part of what a redraw compares, so a toggled card redraws.
  */
+// POS-1666: the two views a host may ask for; a host that asks for neither keeps the circles
+export var VIEWS = { flat: "flat", circles: "circles" };
+// the words a flat reply's marker quotes from the line it answers: a preview only, cut on a word, never the line itself (that stays whole in its own row)
+export var PARENT_PREVIEW = 48;
+export function previewOf(said, max) {
+  var cap = max == null ? PARENT_PREVIEW : max;
+  var s = String(said == null ? "" : said).replace(/\s+/g, " ").trim();
+  var chars = Array.from(s);
+  if (chars.length <= cap) return s;
+  var cut = chars.slice(0, cap).join("");
+  var sp = cut.lastIndexOf(" ");
+  return (sp > cap * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,.;:!?–—-]+$/, "") + "…";
+}
 export function createRoomDrawing(host) {
   var doc = host.doc, el = host.el, faceNode = host.faceNode, personLink = host.personLink, humanOf = host.humanOf, dateTimeOf = host.dateTimeOf;
   var canReply = host.canReply;
   var captionOf = typeof host.captionOf === "function" ? host.captionOf : function () { return undefined; };
   var agoOf = typeof host.agoOf === "function" ? host.agoOf : null;
+  // POS-1666: which view this host draws now (read at each drawing); a host that gives none, or names neither view, draws the circles as before
+  function viewNow() { var v = null; try { v = typeof host.view === "function" ? host.view() : null; } catch (e) { v = null; } return v === VIEWS.flat ? VIEWS.flat : VIEWS.circles; }
+  // the name a flat reply's marker gives the line it answers: the same name the row's own byline draws (`personLink`: a human's caption, a renamed
+  // resident's current name), as text
+  function nameText(handle, caption, line) {
+    var n = null;
+    try { n = personLink(handle, caption, line); } catch (e) { n = null; }
+    var s = n && typeof n.textContent === "string" ? n.textContent.replace(/\s+/g, " ").trim() : "";
+    return s || humanOf(handle, caption) || handle;
+  }
   // What the reader has done in this room, kept on its card so a poll never undoes it: the circles they opened, the lines they have been shown, the
   // replies marked new, and what the pane was last drawn from.
   function roomOf(card) { return card.__room || (card.__room = { open: {}, seen: null, lit: {}, sig: null, shape: null, land: null, uid: ++roomUid }); }
@@ -139,12 +166,13 @@ export function createRoomDrawing(host) {
       ? v.map(function (x) { return x && /^human-of-./.test(String(x.handle)) ? humanOf(x.handle, captionOf(x)) : ""; }).join("\u0001") : "";
     // UI-9: what else of each line the host draws (a human line's shoulder and pronouns), when the host says
     var drawn = typeof host.lineSig === "function" ? v.map(function (x) { try { return String(host.lineSig(x) || ""); } catch (e) { return ""; } }).join("\u0001") : "";
-    return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, host.facesKey() ? 1 : 0, canReply() ? 1 : 0, said, drawn].join("|");
+    // POS-1666: the view the room is drawn in, so a toggle redraws every card that holds a room (the pinned one included)
+    return [v.length, last ? (last.id != null ? last.id : last.at_ms) : "", t.voice_count, t.latest, host.facesKey() ? 1 : 0, canReply() ? 1 : 0, said, drawn, viewNow()].join("|");
   }
 
   // ONE MESSAGE, drawn the way the Conversations page always drew a line: face and name, the WHOLE of what they said, the time. Under it, what a reader
   // can do with it.
-  function voiceRow(node, st, reply) {
+  function voiceRow(node, st, reply, flat) {
     var v = node.v, handle = String(v.handle == null ? "" : v.handle);
     var li = el("li", "c-voice" + (st.lit[node.key] ? " is-new" : ""));
     li.setAttribute("data-key", node.key);
@@ -157,6 +185,21 @@ export function createRoomDrawing(host) {
     who.appendChild(personLink(handle, caption, v));
     // UI-9 (a host that gives `bylineAfter`): what follows the name, such as a human line's "· beside Kogane"
     if (typeof host.bylineAfter === "function") { var extra = null; try { extra = host.bylineAfter(v, handle); } catch (e) { extra = null; } if (extra) who.appendChild(extra); }
+    // POS-1666, THE VIEW WITHOUT CIRCLES: a reply keeps its place in time, and under its name says whom it answers, "↩ to Kogane: first words…". Only a
+    // line `roomShape` put under another (its served `reply_to`, a line EARLIER IN THIS READ) has one: never a name in the words, never the clock. Its
+    // press shows that line in this pane (roomPress). A reply whose parent the read does not hold keeps the loose note below instead.
+    if (flat && node.parent) {
+      var p = node.parent, pv = p.v, ph = String(pv.handle == null ? "" : pv.handle), pName = nameText(ph, captionOf(pv), pv);
+      var to = el("button", "c-reply-to");
+      to.type = "button";
+      to.setAttribute("data-parent", p.key);
+      to.setAttribute("data-key", "to-" + node.key);
+      to.appendChild(doc.createTextNode("↩ to " + pName + ": "));
+      to.appendChild(el("span", "c-reply-to-words", previewOf(pv.said)));
+      to.setAttribute("aria-label", "Show the message this answers, from " + pName);
+      who.appendChild(to);
+      li.setAttribute("data-reply-to", p.key);
+    }
     li.appendChild(who);
     li.appendChild(el("span", "c-said", v.said));       // textContent, always; and never cut
     var iso = isoOf(v);
@@ -272,8 +315,12 @@ export function createRoomDrawing(host) {
     if (first) st.seen = {};
     var landed = null;
     var pinNext = host.pinNext();
+    var flat = viewNow() === VIEWS.flat;
     shape.nodes.forEach(function (n) {
       if (st.seen[n.key]) return;
+      // POS-1666, without circles: there is no fold to keep a line behind, so every line that arrives after the reader did is shown at once, in its
+      // place at the end, and marked new
+      if (flat) { st.seen[n.key] = true; if (!first) { st.lit[n.key] = true; landed = n.key; } return; }
       // what the reader arrived to is not "new"; and a new OPENING message is simply shown, in its place at the end, as this page always showed new talk
       if (first || !n.parent) { st.seen[n.key] = true; return; }
       var top = topOf(n);
@@ -287,7 +334,10 @@ export function createRoomDrawing(host) {
     // UI-9 (a host that gives them): what the host keeps across the clearing below (the page's docked speaking box and the reader's caret in it)
     var kept = typeof host.beforeDraw === "function" ? host.beforeDraw(list) : null;
     list.textContent = "";
-    shape.tops.forEach(function (n) {
+    list.setAttribute("data-view", flat ? VIEWS.flat : VIEWS.circles);
+    // POS-1666: without circles, every line the read holds, once, whole, in the order it was said, through the same row; no fold, no ring, no "N new"
+    if (flat) shape.nodes.forEach(function (n) { list.appendChild(voiceRow(n, st, reply, true)); });
+    else shape.tops.forEach(function (n) {
       list.appendChild(voiceRow(n, st, reply));
       if (n.kids.length) list.appendChild(foldRow(n, st, reply));
     });
@@ -301,9 +351,18 @@ export function createRoomDrawing(host) {
   // THE READER PRESSED SOMETHING IN A ROOM (one listener per pane). Reply names the say for the host's speaking box; the replies button opens or folds its
   // whole circle; "N new" opens the circle with the new replies on screen. None of them asks the office anything: the room's read already holds it all.
   function roomPress(card, ev) {
-    var hit = ev.target && ev.target.closest ? ev.target.closest("[data-fold],[data-new],[data-reply]") : null;
+    var hit = ev.target && ev.target.closest ? ev.target.closest("[data-fold],[data-new],[data-reply],[data-parent]") : null;
     var st = card.__room, list = card.querySelector(".c-voices");
     if (!hit || !st || !st.shape || !list || !card.__t) return;
+    // POS-1666: a flat reply's marker shows the line it answers in THIS pane (never the page), and marks it as the one shown
+    if (hit.hasAttribute("data-parent")) {
+      var target = keyed(list, hit.getAttribute("data-parent"));
+      if (!target) return;
+      Array.prototype.forEach.call(list.querySelectorAll(".c-voice.is-target"), function (r) { r.classList.remove("is-target"); });
+      target.classList.add("is-target");
+      showInPane(list, target);
+      return;
+    }
     if (hit.hasAttribute("data-reply")) {
       var say = st.shape.byId[hit.getAttribute("data-reply")];
       // the id is the one the OFFICE served on that line; the words are theirs (text, never markup)
@@ -338,5 +397,5 @@ export function createRoomDrawing(host) {
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
 
-  return { roomOf: roomOf, roomSig: roomSig, drawRoom: drawRoom, roomPress: roomPress, keyed: keyed, showInPane: showInPane, sayKey: sayKey };
+  return { roomOf: roomOf, roomSig: roomSig, drawRoom: drawRoom, roomPress: roomPress, keyed: keyed, showInPane: showInPane, sayKey: sayKey, viewNow: viewNow };
 }

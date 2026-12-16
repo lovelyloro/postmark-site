@@ -207,7 +207,13 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
     {!sections.cancelled && (
       <section class="ev-sec" aria-label="The conversation" id="conversation" data-ev-circles data-state={sections.circles.state} data-rooms={JSON.stringify(roomIds)} data-faces={liveFaces ? JSON.stringify(liveFaces) : undefined} data-aliases={liveAliases ? JSON.stringify(liveAliases) : undefined} data-live={!sections.after ? "" : undefined} data-refresh={sections.after ? "" : undefined} data-event={event.id}>
-        <h2 class="ev-h">{EVENT_WORDS.circles.title}</h2>
+        {/* POS-1666: ONE choice for this page's rooms, in the section's head: pressed, each room's lines are drawn with their circles; not pressed,
+            without them, in the order they were said (the first view). Kept in this browser, shared with the Conversations page. A room the office
+            answers without its lines is drawn by the World's reader, with circles, whichever is chosen. */}
+        <div class="ev-sec-head">
+          <h2 class="ev-h">{EVENT_WORDS.circles.title}</h2>
+          {sections.circles.state === "rooms" && <button type="button" class="ev-view" data-view-toggle aria-pressed="false" title="Draw each room with its circles (replies folded under the message they answer), or without them, in the order it was said">Show circles</button>}
+        </div>
         {sections.circles.state === "rooms" ? (
           <>
             {sections.circles.history === "folded" && <p class="soft ev-note" data-ev-note="folded">Some of the oldest talk is folded; each circle says what is behind it.</p>}
@@ -364,6 +370,19 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       // wait on it (conversation-host.mjs § hostFaces). A slow or stuck read never holds a room on its floor: past the deadline the reader mounts
       // with letters, and faces that land later reach every byline it draws from then on. No second read, no remount.
       const faces = hostFaces({ fetchImpl: (u, o) => fetch(u, o) });
+      // POS-1666: WITH CIRCLES OR WITHOUT THEM, the Conversations page's one choice (the same browser key, kept as that page keeps it; a browser that keeps
+      // nothing still has the choice for this visit). Without circles unless the reader chose circles. Each room drawn from its lines redraws when it changes.
+      const VIEW_KEY = "pm.conversations.view";
+      let viewChoice = (() => { let v = null; try { v = window.localStorage.getItem(VIEW_KEY); } catch { v = null; } return v === "circles" ? "circles" : "flat"; })();
+      const viewBtn = circ.querySelector("[data-view-toggle]");
+      const syncView = () => viewBtn?.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false");
+      viewBtn?.addEventListener("click", () => {
+        viewChoice = viewChoice === "circles" ? "flat" : "circles";
+        try { window.localStorage.setItem(VIEW_KEY, viewChoice); } catch { /* this browser keeps nothing: the choice lasts this visit */ }
+        syncView();
+        for (const box of circ.querySelectorAll(".ev-room")) if (typeof box.__roomRedraw === "function") box.__roomRedraw();
+      });
+      syncView();
       const drawRoom = async (box, id) => {
         const reader = box.querySelector("[data-ev-reader]");
         const floor = reader?.querySelector("[data-ev-floor]");
@@ -376,6 +395,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         // CORE-178 / WLD-248: each speaker is the site's one resident mention, as on the Conversations page: in the drawn lines by the build's renames
         // (`aliases`), and in the reader by its identity, from the build's faces on this section (no new read)
         const m = await drawRoomVoices({ doc: document, card: box, reader, roomId: id, base: officeBase(), fetchImpl: (u, o) => fetch(u, o), getFaces: faces.get, aliases: evAliases,
+          view: () => viewChoice,
           readerOptions: { hrefForCircle: (c) => `/conversations/#circle-${encodeURIComponent(c)}`, ...hostReaderOptions(document, faces.get), identityForSpeaker: speakerIdentity } });
         if (m.ok) { floor?.remove(); return; }
         if (m.failed) { sayRoomFailed(document, floor, () => drawRoom(box, id)); return; }
@@ -865,6 +885,15 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .ev-sec.pm-paper { padding: 1em 1.3em; }
     .ev-h { margin: 0 0 0.5em; font-size: 1.1em; }
     .ev-sec:not(.pm-paper) .ev-h { color: var(--pm-gold-bright); }
+    /* POS-1666: the conversation's head carries the view choice beside its title, in the Conversations page's control style (its Pause) */
+    .ev-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em; flex-wrap: wrap; }
+    .ev-sec-head .ev-h { margin-bottom: 0.5em; }
+    .ev-view {
+      font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93; background: none; cursor: pointer;
+      border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em; min-height: 2rem;
+    }
+    .ev-view:hover, .ev-view[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .ev-view:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .ev-lead { margin: 0 0 0.6em; font-size: 0.9rem; line-height: 1.5; }
     .ev-note { margin: 0.4em 0; line-height: 1.55; }
     /* the page's fallbacks stop at the room card's chrome: a room's fine print (.c-fine) and its whole-talk link (.c-perma) wear the shared theme

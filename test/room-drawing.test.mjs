@@ -49,9 +49,15 @@ function makeDoc() {
       focus() { doc.activeElement = this; },
       getBoundingClientRect() { return { top: 0, bottom: 0, height: 0 }; },
       scrollIntoView() { this.scrolled = true; },
+      // POS-1666: the flat view's marker and its shown line use these, as a browser has them
+      get classList() {
+        const self = this, list = () => self.className.split(/\s+/).filter(Boolean);
+        return { add: (c) => { if (!list().includes(c)) self.className = [...list(), c].join(" "); }, remove: (c) => { self.className = list().filter((x) => x !== c).join(" "); }, contains: (c) => list().includes(c) };
+      },
     };
     return n;
   };
+  doc.createTextNode = (t) => { const n = doc.createElement("#text"); n._text = String(t); return n; };
   return doc;
 }
 // a host: its own node maker, faces, name links, and its live getters
