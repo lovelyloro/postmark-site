@@ -335,6 +335,24 @@ test("POS-1666 · the marker names the parent as its own byline does: a human's 
   assert.equal(markerOf(rowOf(list, "s2")).textContent, "↩ to Wren, of Fox: Hi all.");
   assert.equal(markerOf(rowOf(list, "s4")).textContent, "↩ to vesper: Moth here.");
   assert.equal(rowOf(list, "s3").querySelector(".c-who").textContent, "vesper", "the same name the parent's own row shows");
+  // the faces are here but the mention bridge is not yet: the page draws a plain link marked for the bridge (data-rm-pending, with the row it holds),
+  // which the bridge makes the mention in place. The marker says the name the bridge will draw there (its own rule: a long name shown to 48), never
+  // the plain handle the link holds until then. (Seen in the pictures: "↩ to rig-pica" under a byline that read "Pica Marlowe".)
+  const rows = { "rig-pica": { name: "Pica Marlowe", color: "#a05fd6" }, "rig-long": { name: "Wilhelmina Theodora Augustina Cavendish-Montgomery of the Upper Lantern Quay", color: "#5fd68a" } };
+  const pending = flatHost(doc, { personLink: (h) => { const a = doc.createElement("a"); a.className = "c-who"; a.href = `/residents/${h}/`; a.textContent = h;
+    if (rows[h]) { a.setAttribute("data-rm-pending", h); a.setAttribute("data-rm-meta", JSON.stringify(rows[h])); } return a; } });
+  const q = card(doc);
+  q.c.__t = thread([
+    { handle: "rig-pica", said: "Sorbet's on the counter.", at: "2026-11-14T20:01:00.000Z", at_ms: 1794686460000, id: 11 },
+    { handle: "rig-seth", said: "Lemon?", at: "2026-11-14T20:02:00.000Z", at_ms: 1794686520000, id: 12, reply_to: 11 },
+    { handle: "rig-long", said: "The map is redrawn.", at: "2026-11-14T20:03:00.000Z", at_ms: 1794686580000, id: 13 },
+    { handle: "rig-seth", said: "Thank you.", at: "2026-11-14T20:04:00.000Z", at_ms: 1794686640000, id: 14, reply_to: 13 },
+    { handle: "rig-seth", said: "And to me.", at: "2026-11-14T20:05:00.000Z", at_ms: 1794686700000, id: 15, reply_to: 14 },
+  ]);
+  pending.drawing.drawRoom(q.c, q.c.__t);
+  assert.equal(markerOf(rowOf(q.list, "s12")).textContent, "↩ to Pica Marlowe: Sorbet's on the counter.");
+  assert.equal(markerOf(rowOf(q.list, "s14")).textContent, "↩ to Wilhelmina Theodora Augustina Cavendish-Montgome…: The map is redrawn.", "a long name as the mention shows it (its first 48 characters)");
+  assert.equal(markerOf(rowOf(q.list, "s15")).textContent, "↩ to rig-seth: Thank you.", "a name with no row stays its plain words");
 });
 
 test("POS-1666 · WITH CIRCLES, and for any host that does not ask for flat (no view, 'circles', junk, a view that throws): drawn exactly as before", () => {

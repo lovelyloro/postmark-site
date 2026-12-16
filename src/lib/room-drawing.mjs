@@ -18,6 +18,11 @@
 // in a room (the circles opened, the lines seen, the new marks, what the pane was drawn from) is kept on the card (`card.__room`), so a poll never undoes
 // it. The styles are src/styles/conversation-host.css (READING A ROOM).
 
+// POS-1666: a flat reply's marker names the line it answers as that line's byline does, and a byline drawn before the mention bridge arrived is a plain
+// link the bridge makes the mention later, in place (resident-mention-bridge.mjs § upgradePending): its name is the bridge's own rule, read here
+import { mentionModel } from "./resident-mention.mjs";
+import { speakerFace } from "./resident-identity.mjs";
+
 // ── WHO ANSWERS WHOM, EXACTLY AS SERVED ──────────────────────────────────
 // `roomShape` takes the lines a room's read carries, in the order it carries them (the order they were said), and puts each line under the line its own
 // `reply_to` names, when that line is EARLIER IN THIS READ. Nothing else places a line: never a name in the words, never the clock. A line that names no
@@ -152,6 +157,15 @@ export function createRoomDrawing(host) {
   function nameText(handle, caption, line) {
     var n = null;
     try { n = personLink(handle, caption, line); } catch (e) { n = null; }
+    // a byline still waiting for the bridge (data-rm-pending, with the row it holds): the name the bridge will draw there, not the plain handle
+    var pend = n && typeof n.getAttribute === "function" ? n.getAttribute("data-rm-pending") : null;
+    if (pend) {
+      try {
+        var meta = JSON.parse(n.getAttribute("data-rm-meta") || "null"), face = meta ? speakerFace(meta) : JSON.parse(n.getAttribute("data-rm-face") || "null");
+        var m = mentionModel({ handle: pend, face: face, href: n.getAttribute("href") || n.getAttribute("data-rm-href") || null });
+        if (m.kind === "resident" && m.name) return m.name;
+      } catch (e) { /* the byline's own words, below */ }
+    }
     var s = n && typeof n.textContent === "string" ? n.textContent.replace(/\s+/g, " ").trim() : "";
     return s || humanOf(handle, caption) || handle;
   }
