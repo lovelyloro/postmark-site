@@ -153,7 +153,9 @@
 .convo .c-loose { grid-column: 2 / -1; font-style: italic; }
 /* POS-1666, A ROOM WITHOUT ITS CIRCLES: a reply keeps its place in time and says under its name whom it answers ("↩ to Kogane: first words…"), a small
    control in the byline's own cell (it wraps under the name there); pressing it shows that line in this pane, marked for a moment as the one shown */
-.convo .c-voice-who:has(> .c-reply-to) { flex-wrap: wrap; }
+.convo .c-voice-who:has(> .c-reply-to) { flex-wrap: wrap; column-gap: 0; }
+/* (the face's own space beside the name, in place of the gap: a gap beside the marker would still count once in the cell's width) */
+.convo .c-voice-who:has(> .c-reply-to) > .c-face { margin-inline-end: 0.45em; }
 .convo .c-reply-to {
   /* its own whole line in the byline cell, flex or grid: the Conversations page makes a human's byline a grid (face | name, "· beside" across both),
      and an auto-placed marker would widen the face's column and push the name out of the row */

@@ -1355,9 +1355,6 @@ test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles o
     assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => [Number(r.dataset.say), r.querySelector(".c-reply-to").dataset.parent])`),
       FLAT.filter((l) => l.reply_to).map((l) => [l.id, `s${l.reply_to}`]), "a reply says whom it answers: its served reply_to, and only that");
     assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector("[data-circle-open]")).map((r) => Number(r.dataset.say))`), OPENERS, "Open stays on the lines that start a circle");
-    // the marker takes the width the names have and never widens it: with these short names every message starts at the same place, a reply's too
-    const starts = await p.evalJs(`[...new Set(${ROWS}.map((r) => Math.round(r.querySelector(".c-said").getBoundingClientRect().left)))]`);
-    assert.equal(starts.length, 1, `every message starts at the same x at 1440 (got ${starts.join(", ")})`);
     assert.deepEqual(await p.evalJs(`[${VIEW_BTN}.tagName, ${VIEW_BTN}.textContent, ${VIEW_BTN}.getAttribute("aria-pressed")]`), ["BUTTON", "Show circles", "false"]);
     await p.evalJs(`${CARD}.__pos1666 = "the same node"; true`);
     const reads = findReads(p).length, data = await p.evalJs(`JSON.stringify(${CARD}.__t)`);
@@ -1380,6 +1377,23 @@ test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles o
     assert.equal(await p.evalJs(`${VIEW_BTN}.getAttribute("aria-pressed")`), "false");
     assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "flat");
     assert.equal(findReads(p).length, reads, "the office was asked nothing for any of it");
+  } finally { await p.close(); }
+});
+
+test("POS-1666 · A MARKER NEVER WIDENS ITS NAMES' CELL: a longer name widens its own row's column, as ever; the marker under it takes the width it finds", async () => {
+  const { b, base } = await boot(false);
+  // a house's human with a caption wider than the names' 8.5rem floor and short of its 14rem cap (so the column is sized by what it holds), answering pica, and
+  // pica answering them: both kinds of byline cell, a human's and a resident's, each with its marker
+  const human = { handle: "human-of-tern-hollow", standing: "human", speaker: "Rowan, of Tern Hollow", said: "An invented answer from a house's human.", at: "2026-11-14T20:15:00.000Z", at_ms: 1794687300000, id: 50130, reply_to: 50101, circle: 50101 };
+  const back = { handle: "pica", standing: "resident", said: "An invented answer back.", at: "2026-11-14T20:16:00.000Z", at_ms: 1794687360000, id: 50131, reply_to: 50130, circle: 50101 };
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread({ voice_count: 16, latest: back.at, voices: [...voicesOf(), human, back] })] }), view: "flat", width: 1440, height: 900 });
+  try {
+    await p.until(`!!${ROW_OF(50131)}`, "the room"); await p.styled();
+    const cell = await p.evalJs(`(() => { const who = ${ROW_OF(50130)}.querySelector(".c-voice-who"); return { w: who.getBoundingClientRect().width, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) }; })()`);
+    assert.ok(cell.w > 8.5 * cell.rem + 4 && cell.w < 14 * cell.rem - 12, `control: the human's caption sizes their column between the 8.5rem floor and the 14rem cap (${cell.w} px), where a marker could widen it`);
+    const grown = await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => { const who = r.querySelector(".c-voice-who"), m = who.querySelector(".c-reply-to"); const w = who.getBoundingClientRect().width;
+      m.style.display = "none"; const bare = who.getBoundingClientRect().width; m.style.display = ""; return [Number(r.dataset.say), Math.round((w - bare) * 10) / 10]; }).filter(([, d]) => Math.abs(d) > 0.5)`);
+    assert.deepEqual(grown, [], "every reply's names' cell is exactly as wide with its marker as without it");
   } finally { await p.close(); }
 });
 
