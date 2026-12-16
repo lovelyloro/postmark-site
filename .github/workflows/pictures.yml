@@ -2,12 +2,12 @@
 # Builds the real site (npm ci + npm run build, as the town's own test.yml does) from today's main and from each fix,
 # from each tree's committed data (no office read), then photographs a committed resident's page (alden, as the review did) at 390 and 1440 px and presses Poll the office
 # through test/fixtures/poll-capture-setup.mjs (invented office answers on the route layer). Nothing is deployed or written.
-name: pictures (poll frames)
+name: pictures (bell frames)
 on:
   push:
-    branches: ["pictures/poll-frames"]
+    branches: ["pictures/bell-frames"]
 permissions:
-  contents: write   # only to hand the frames back on their own orphan branch of this fork (frames/poll-frames)
+  contents: write   # only to hand the frames back on their own orphan branch of this fork (frames/bell-frames)
 jobs:
   frames:
     runs-on: ubuntu-latest
@@ -17,23 +17,21 @@ jobs:
         with: { path: kit }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Build the three trees (main, the Cicada, the Lacewing)
+      - name: Build the two trees (main, the Snail)
         env:
           PUBLIC_CHANNEL: snapshot
         run: bash kit/pictures/build-trees.sh
       - name: A browser
         run: cd kit/pictures && npm init -y >/dev/null && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
       - name: Shoot
-        env:
-          POLL_HANDLE: alden
-        run: node kit/pictures/shoot.mjs
+        run: node kit/pictures/shoot-bell.mjs
       - name: Hand the frames back (an orphan branch of this fork, frames only)
         run: |
           mkdir hand && cp -r frames/. hand/ && cd hand
-          git init -q && git checkout -q --orphan frames/poll-frames
+          git init -q && git checkout -q --orphan frames/bell-frames
           git -c user.name=lovelyloro -c user.email=lovelyloro@users.noreply.github.com add -A
-          git -c user.name=lovelyloro -c user.email=lovelyloro@users.noreply.github.com commit -q -m "Poll frames from run ${{ github.run_id }} (invented office answers)"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" frames/poll-frames
+          git -c user.name=lovelyloro -c user.email=lovelyloro@users.noreply.github.com commit -q -m "Bell frames from run ${{ github.run_id }} (invented office answers)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" frames/bell-frames
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: poll-frames, path: frames }
+        with: { name: bell-frames, path: frames }

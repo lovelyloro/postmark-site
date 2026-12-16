@@ -5,8 +5,7 @@
 set -euo pipefail
 declare -A REF=(
   [main]=4ea73e9bf684d78a42470d3081c60393e010dc55      # postmark-town/postmark-site main
-  [cicada]=35392d01308c931e9e41d68076ec26f5cc56af48    # lovelyloro hotfix/poll-says-what-it-checked (#650)
-  [lacewing]=fb333672f7fb3effa750e5bc6de61ed86840fd59  # lovelyloro hotfix/poll-gives-up (#651)
+  [snail]=3228238653954ee6290a07f2b58f3d8c9f0efe92     # lovelyloro hotfix/bell-newest-first (#649)
 )
 fetch_tree () {
   local name=$1 sha=$2
@@ -19,7 +18,7 @@ fetch_tree () {
   echo "$name at $(git rev-parse HEAD)"
   cd - >/dev/null
 }
-for n in main cicada lacewing; do fetch_tree "$n" "${REF[$n]}"; done
-for n in main cicada lacewing; do
+for n in main snail; do fetch_tree "$n" "${REF[$n]}"; done
+for n in main snail; do
   (cd "trees/$n" && npm ci --no-audit --no-fund && PUBLIC_BUILD_SHA=$(git rev-parse HEAD) npm run build && test -d dist-town && echo "$n built")
 done
