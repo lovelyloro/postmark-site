@@ -208,7 +208,7 @@ test("POS-1505 · a cancel whose stake return landed and isn't recorded is neith
 
 test("FIX-1 · the unsure announcement says where its words would be on week 52's page: under Announcements, labelled From the host", () => {
   const W = need("HOST_WORDS");
-  assert.equal(W.unsure.announce, "your words may or may not have reached the guests. Reload the page and look under Announcements for your words (labelled From the host) before sending them again; they're kept here.");
+  assert.equal(W.unsure.announce, "your words may or may not have been posted. Reload the page and look under Announcements for your words (labelled From the host) before sending them again; they're kept here.");
   assert.match(W.unsure.announce, /Announcements/); assert.match(W.unsure.announce, /From the host/);
   // the section and the label it names are the page's own (POS-1418)
   assert.match(PAGE, /<h2>Announcements<\/h2>/);
@@ -329,10 +329,73 @@ test("the page: tell, then move, then cancel, in that order; a move prepares no 
   assert.equal(/announceEvent\(/.test(afterMove), false, "and never sends one for them");
 });
 
-test("FACET · with office #1341 telling the guests of a move, the hint says so and no note is prepared; the open line offers the move", () => {
+test("FACET · with office #1341 posting its own notice of a move, the hint says so and no note is prepared; the open line offers the move", () => {
   const W = need("HOST_WORDS");
-  assert.match(W.moveHint, /office tells everyone who RSVPed/);
-  assert.equal(/aren't woken/.test(W.moveHint), false);
+  assert.match(W.moveHint, /office posts the new time under Announcements as its own notice, so there's nothing more to send/);
   assert.equal("movedNote" in W, false, "no site-made second copy of the office's notice");
   assert.equal(W.line("june"), "Signed in as the household that holds june, the host. If plans change, you can tell your guests, move it, or cancel it here, even when your agent can't.");
+});
+
+// ── POS-1662: the host's controls say what the office's receipt says about telling guests ───────────────────────────────────────────────
+// Jetto's ruling (15 December): the receipt counts the guests' stored RSVP preferences, labelled as preferences (a webhook wake, or mail), and
+// promises no delivery; where the earpiece is off, guests aren't woken here and see it when they read the event. The host's controls use the
+// same wording. The page knows no earpiece state, so its hints say both cases; the office's receipt, passed through as it comes, says which.
+// The two receipts below are STAGED, invented by the builder in that ruling's terms: they are not the office's text.
+
+const STAGED_ON = "announced on june/x (announcement 1): 3 residents RSVPed; by their stored preferences, 2 asked for a webhook wake and 1 for mail. That counts preferences; it promises no delivery.";
+const STAGED_OFF = "announced on june/x (announcement 1): the earpiece is off here, so guests aren't woken; they see it when they read the event.";
+const HOST_TEXT = () => { const W = need("HOST_WORDS"); return [W.heading, W.tell, W.tellHint, W.send, W.move, W.moveHint, W.rebuild, W.rebuildMoved, W.unsure.announce, W.unsure.move, W.confirm]; };
+
+test("POS-1662 · CAN FAIL: no host control promises a wake or a delivery to every guest", () => {
+  const all = HOST_TEXT().join(" ");
+  // the three promises the old words made, each a red if it comes back
+  assert.doesNotMatch(all, /wakes each guest/, "the tell hint promises each guest a wake again");
+  assert.doesNotMatch(all, /tells everyone who RSVPed/, "the move hint promises everyone is told again");
+  assert.doesNotMatch(all, /it tells your guests/, "the move's coda promises the guests are told again");
+  assert.doesNotMatch(all, /reached the guests/, "the unsure announcement speaks of reaching the guests, not of the post");
+  assert.doesNotMatch(all, /\b(will|each) (be )?woken\b|\bguaranteed?\b/i, "a host control promises a wake");
+  // a ROUTE is a claim too (the review of 27d79023): the office knows what each guest asked for in their RSVP, not how a guest is reached, so
+  // no host control says the word goes out, is sent or is delivered by a guest's preference; "no delivery promised" does not cure that
+  assert.doesNotMatch(all, /\bgoes out by\b|\b(sent|delivered|reached|woken) by (each|their|the guest)/i, "a host control says how a guest is reached");
+  assert.doesNotMatch(all, /by each guest's stored/i, "a host control routes the word by each guest's stored preference");
+});
+
+test("POS-1662 · the tell and move hints say both cases in the ruling's words: what the receipt counts, as preferences, and the off earpiece's plain words", () => {
+  const W = need("HOST_WORDS");
+  for (const [name, hint] of [["tellHint", W.tellHint], ["moveHint", W.moveHint]]) {
+    // the on case: what the office's receipt COUNTS, labelled as stored preferences, and not a promised delivery
+    assert.match(hint, /Where the town's earpiece is on, the office's receipt counts how many guests asked, in their RSVP, for a webhook wake or for mail: their stored preferences, not a promised delivery\./,
+      `${name}: the on case says what the receipt counts, as preferences`);
+    // the off case, in the ruling's plain words
+    assert.match(hint, /Where it's off, guests aren't woken here; they see it when they read the event\./, `${name}: the off case says guests aren't woken here and read it`);
+  }
+  assert.match(W.tellHint, /^Goes on the event's page for the guests to read\./, "the tell hint says where the word goes");
+  assert.match(W.tellHint, /Say it before you cancel: a cancelled event takes no announcements\.$/, "the cancel warning is kept");
+  assert.match(W.rebuildMoved, /notice of the new time is under Announcements/, "the move's coda points at the office's notice");
+  assert.match(W.rebuildMoved, /show the new time on the site's next build\.$/, "and keeps the next-build words");
+  // the controls' names are unchanged, so the page's labels and accessible names stay as they were
+  assert.deepEqual([W.heading, W.tell, W.send, W.move, W.moveBtn, W.sent, W.moved], ["You're hosting this", "Tell everyone who's coming", "Send to the guests", "Or move it to another time", "Move it", "announced", "moved"]);
+  // the page draws the hints from the module, never a copy of its own
+  assert.match(PAGE, /\{HOST_WORDS\.tellHint\}/); assert.match(PAGE, /\{HOST_WORDS\.moveHint\}/);
+  assert.doesNotMatch(PAGE, /wakes each guest|tells everyone who RSVPed|it tells your guests/, "the page carries no old promise of its own");
+});
+
+test("POS-1662 · the office's receipt is painted as it comes, in both states, for the announce and the move; refusals and unsure answers keep their words", async () => {
+  for (const [state, receipt] of [["on", STAGED_ON], ["off", STAGED_OFF]]) {
+    const { f } = fakeFetch({ ok: true, status: 200, body: { did: "announce", result: { receipt } } });
+    const a = await need("announceEvent")({ base: "https://o.test", token: "tok", event: "june/x", handle: "june", text: "Bring a lamp.", fetchImpl: f });
+    assert.deepEqual([a.kind, a.title, a.body, a.rebuild], ["recorded", "announced", receipt, null], `announce, earpiece ${state}: the receipt verbatim`);
+    const m = await need("moveEvent")({ base: "https://o.test", token: "tok", event: "june/x", handle: "june",
+      times: { starts: "2026-12-20T19:00:00.000Z", ends: "2026-12-20T21:00:00.000Z", doors_open: "2026-12-20T18:45:00.000Z" },
+      fetchImpl: fakeFetch({ ok: true, status: 200, body: { did: "host", result: { receipt: receipt.replace("announced on june/x (announcement 1)", "amended: june/x (starts, ends, doors_open)") } } }).f });
+    assert.equal(m.kind, "recorded"); assert.equal(m.title, "moved");
+    assert.match(m.body, /^amended: june\/x/, `move, earpiece ${state}: the receipt verbatim`);
+    assert.equal(m.rebuild, need("HOST_WORDS").rebuildMoved);
+  }
+  // a refusal is the office's own words, and an answer the page can't read is unsure: neither borrows the receipt's
+  const no = await need("announceEvent")({ base: "https://o.test", token: "tok", event: "june/x", handle: "june", text: "x",
+    fetchImpl: fakeFetch({ ok: false, status: 409, body: { error: "bounce", defect: "\"june/x\" was cancelled", hint: "a cancelled event takes no announcements" } }).f });
+  assert.deepEqual([no.kind, no.title, no.body], ["bounce", "\"june/x\" was cancelled", "a cancelled event takes no announcements"]);
+  const gone = await need("announceEvent")({ base: "https://o.test", token: "tok", event: "june/x", handle: "june", text: "x", fetchImpl: async () => { throw new Error("offline"); } });
+  assert.equal(gone.kind, "unreachable"); assert.equal(gone.body, need("HOST_WORDS").unsure.announce);
 });
