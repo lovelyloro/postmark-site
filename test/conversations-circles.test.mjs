@@ -1394,6 +1394,9 @@ test("POS-1666 · A MARKER NEVER WIDENS ITS NAMES' CELL: a longer name widens it
     const grown = await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => { const who = r.querySelector(".c-voice-who"), m = who.querySelector(".c-reply-to"); const w = who.getBoundingClientRect().width;
       m.style.display = "none"; const bare = who.getBoundingClientRect().width; m.style.display = ""; return [Number(r.dataset.say), Math.round((w - bare) * 10) / 10]; }).filter(([, d]) => Math.abs(d) > 0.5)`);
     assert.deepEqual(grown, [], "every reply's names' cell is exactly as wide with its marker as without it");
+    // and a reply's name sits as far from its face as an opening line's does
+    const spacing = await p.evalJs(`[...new Set(${ROWS}.map((r) => { const f = r.querySelector(".c-voice-who > .c-face").getBoundingClientRect(), n = r.querySelector(".c-voice-who > .c-who").getBoundingClientRect(); return Math.round(n.left - f.right); }))]`);
+    assert.equal(spacing.length, 1, `one space between face and name on every line (got ${spacing.join(", ")} px)`);
   } finally { await p.close(); }
 });
 
