@@ -1,0 +1,31 @@
+# Review rule 8's whole-frame pictures for postmark-site#650 / #651 (fork PRs get no pr-preview).
+# Builds the real site (npm ci + npm run build, as the town's own test.yml does) from today's main and from each fix,
+# with ONE shared read-only data refresh, then photographs a resident page at 390 and 1440 px and presses Poll the office
+# through test/fixtures/poll-capture-setup.mjs (invented office answers on the route layer). Nothing is deployed or written.
+name: pictures (poll frames)
+on:
+  push:
+    branches: ["pictures/poll-frames"]
+permissions:
+  contents: read
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: kit }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build the three trees (main, the Cicada, the Lacewing)
+        env:
+          POSTMARK_API: https://postmark.town/api
+          PUBLIC_CHANNEL: snapshot
+        run: bash kit/pictures/build-trees.sh
+      - name: A browser
+        run: cd kit/pictures && npm init -y >/dev/null && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Shoot
+        run: node kit/pictures/shoot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: poll-frames, path: frames }
