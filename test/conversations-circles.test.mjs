@@ -1355,6 +1355,9 @@ test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles o
     assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector(".c-reply-to")).map((r) => [Number(r.dataset.say), r.querySelector(".c-reply-to").dataset.parent])`),
       FLAT.filter((l) => l.reply_to).map((l) => [l.id, `s${l.reply_to}`]), "a reply says whom it answers: its served reply_to, and only that");
     assert.deepEqual(await p.evalJs(`${ROWS}.filter((r) => r.querySelector("[data-circle-open]")).map((r) => Number(r.dataset.say))`), OPENERS, "Open stays on the lines that start a circle");
+    // the marker takes the width the names have and never widens it: with these short names every message starts at the same place, a reply's too
+    const starts = await p.evalJs(`[...new Set(${ROWS}.map((r) => Math.round(r.querySelector(".c-said").getBoundingClientRect().left)))]`);
+    assert.equal(starts.length, 1, `every message starts at the same x at 1440 (got ${starts.join(", ")})`);
     assert.deepEqual(await p.evalJs(`[${VIEW_BTN}.tagName, ${VIEW_BTN}.textContent, ${VIEW_BTN}.getAttribute("aria-pressed")]`), ["BUTTON", "Show circles", "false"]);
     await p.evalJs(`${CARD}.__pos1666 = "the same node"; true`);
     const reads = findReads(p).length, data = await p.evalJs(`JSON.stringify(${CARD}.__t)`);

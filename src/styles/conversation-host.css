@@ -157,7 +157,10 @@
 .convo .c-reply-to {
   /* its own whole line in the byline cell, flex or grid: the Conversations page makes a human's byline a grid (face | name, "· beside" across both),
      and an auto-placed marker would widen the face's column and push the name out of the row */
-  flex: 1 0 100%; grid-column: 1 / -1; text-align: left; margin: 0.1em 0 0; padding: 0.15em 0; background: none; border: 0; cursor: pointer;
+  flex: 1 0 100%; grid-column: 1 / -1; text-align: left;
+  /* and it takes the width the names already have, never sizes it: the names' column grows to fit what it holds (up to 14rem), so a whole marker would
+     set a reply's words further in than the next line's (seen at 1440: the rows no longer lined up) */
+  contain: inline-size; margin: 0.1em 0 0; padding: 0.15em 0; background: none; border: 0; cursor: pointer;
   font: 0.7rem/1.35 var(--pm-mono); letter-spacing: 0.02em; color: rgba(232, 196, 139, 0.72); overflow-wrap: anywhere;
   text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.3); text-underline-offset: 2px;
 }
