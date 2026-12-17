@@ -788,6 +788,8 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
       const seenBtn = root.querySelector("[data-notif-seen]");
 
       const MAIL_TTL = 30 * 60 * 1000; // ~one crossing's worth; the town's clock is the ferry, not the millisecond
+
+      const LEDGER_WAIT_MS = 8000;                          // the delivery-order read waits this long at most (the town's own limit for an optional read: page-fallback.mjs)
       // THE FERRY'S CROSSINGS AND THE BAKE (POS-991, postmark#4436). Mail is delivered at 00:00 and 12:00 UTC, but this bell
       // reads the site's BAKED letters.json, and a bake that carries a crossing's mail is published later, on the site's refresh
       // (the :10/:40 timer plus a build of minutes). Wright, 2026-11-10: "the published bake governs": after a crossing, while the
@@ -848,6 +850,20 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
         const cached = readJSON(cacheKey(hh), null);
         const cachedRows = cached && Array.isArray(cached.rows) ? cached.rows : null;
         if (!opts.force && cachedRows && cached.ts && Date.now() - cached.ts < MAIL_TTL && cached.ts >= lastCrossingAt(Date.now())) return cachedRows;
+        // THE ORDER THE BOAT BROUGHT THEM (the Slow-Boat Snail). letters.json carries only the day a letter was WRITTEN, and a
+        // letter written after one boat sails rides the next, so the written day cannot say what arrived when. The ledger can: it
+        // is written by the ferry one crossing at a time, so its line order is the delivery order and each delivery line carries
+        // its run's day (src/lib/letter-order.mjs, Keemin 2026-10-02: a letter's place is the crossing it sailed on). Read beside
+        // the letters, from the same bake; a ledger that cannot be read only costs the order, never the mail.
+        // OPTIONAL AND BOUNDED (Facet's review of #649): the ledger is waited on for at most LEDGER_WAIT_MS, its answer AND its body,
+        // then aborted, so a ledger that stalls costs the order and never holds back mail letters.json has already supplied.
+        const ledgerCtl = typeof AbortController === "function" ? new AbortController() : null;
+        let ledgerTimer = null;
+        const ledgerP = Promise.race([
+          fetch("/data/ledger.json", { headers: { accept: "application/json" }, ...(ledgerCtl ? { signal: ledgerCtl.signal } : {}), ...(opts.force ? { cache: "no-cache" } : {}) })
+            .then((r) => (r && r.ok ? r.json() : null)),
+          new Promise((done) => { ledgerTimer = setTimeout(() => { if (ledgerCtl) ledgerCtl.abort(); done(null); }, LEDGER_WAIT_MS); }),
+        ]).catch(() => null).finally(() => clearTimeout(ledgerTimer));
         let letters = [];
         try {
           const res = await fetch("/data/letters.json", { headers: { accept: "application/json" }, ...(opts.force ? { cache: "no-cache" } : {}) });
@@ -855,13 +871,17 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
           else if (opts.fallback) return opts.fallback;
           else if (cachedRows) return cachedRows;
         } catch { return opts.fallback || cachedRows || []; }
+        const delivered = new Map();                        // id -> { n: ledger line (delivery order), day: the crossing's day }
+        const ledger = await ledgerP;
+        if (Array.isArray(ledger)) ledger.forEach((e, n) => { if (e && e.kind === "delivery" && e.id) delivered.set(e.id, { n, day: e.date || "" }); });
         const rows = [];
         for (const l of letters) {
           if (l.box !== "inbox") continue;                 // delivered copy only
           if (set.has(l.from)) continue;                    // not mail from your own household
           const to = (l.toList && l.toList.length ? l.toList : [l.to]).find((h) => set.has(h));
           if (!to) continue;                                // not addressed to you
-          rows.push({ id: l.id, from: l.from, to, date: l.date || "" });
+          const d = delivered.get(l.id);
+          rows.push(d ? { id: l.id, from: l.from, to, date: l.date || "", n: d.n, day: d.day } : { id: l.id, from: l.from, to, date: l.date || "" });
         }
         if (!(opts.force && sameRows(rows, opts.previous))) writeJSON(cacheKey(hh), { ts: Date.now(), rows });
         return rows;
@@ -902,14 +922,21 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
       let mailGroups = [];
       function recomputeMail() {
         const byFrom = new Map();
+        // NEWEST FIRST, BY THE BOAT, AND NEW ABOVE READ (the Slow-Boat Snail). A group's place is its newest DELIVERY (`n`, the
+        // ledger line), and the day it shows is the day that boat came in; only a letter the ledger has not carried yet falls back
+        // to its written day. Groups with unread letters stand above the read piles that stay in the panel (Keemin, 2026-07-30),
+        // so a letter that just landed is never filed under a pile of last week's.
         for (const r of rows) {
-          const g = byFrom.get(r.from) || { from: r.from, to: r.to, count: 0, unread: 0, latest: r.date, ids: [] };
+          const rn = typeof r.n === "number" ? r.n : -1;
+          const rday = r.day || r.date || "";
+          const g = byFrom.get(r.from) || { from: r.from, to: r.to, count: 0, unread: 0, latest: rday, latestN: rn, ids: [] };
           g.count++;
           if (!seen.has(r.id)) { g.unread++; g.ids.push(r.id); }
-          if (r.date >= g.latest) { g.latest = r.date; g.to = r.to; }
+          if (rn > g.latestN || (rn === g.latestN && rday >= g.latest)) { g.latestN = rn; g.latest = rday; g.to = r.to; }
           byFrom.set(r.from, g);
         }
-        const all = [...byFrom.values()].sort((a, b) => b.latest.localeCompare(a.latest));
+        const all = [...byFrom.values()].sort((a, b) =>
+          (b.unread > 0) - (a.unread > 0) || b.latestN - a.latestN || b.latest.localeCompare(a.latest));
         let readKept = 0;
         mailGroups = all.filter((g) => g.unread > 0 || ++readKept <= 8);
       }
@@ -951,6 +978,13 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
         }
         badge.textContent = String(unreadTotal);
         badge.hidden = unreadTotal === 0;
+        // The badge counts ROWS (one per correspondent: two letters from one neighbour are one row), so its bare number cannot
+        // say what it counts. The bell's name says it in words for a screen reader: letters and senders, both.
+        const unreadLetters = mailGroups.reduce((s, g) => s + g.unread, 0);
+        const said = [];
+        if (unreadLetters) said.push(unreadLetters + (unreadLetters === 1 ? " new letter" : " new letters") + " from " + unreadGroups + (unreadGroups === 1 ? " sender" : " senders"));
+        if (youreIn) said.push("you're in");
+        bell.setAttribute("aria-label", said.length ? "Notifications: " + said.join(", ") : "Notifications");
       }
 
       // "mark all seen" — everything currently received counts as seen (bounds
