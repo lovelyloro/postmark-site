@@ -88,10 +88,17 @@ export function describePoll(card, { paneReloaded = false } = {}) {
 
   const moved = movedFields(freshness);
   if (!moved.length) {
+    // THE ALL-CLEAR SAYS WHAT IT LOOKED AT (the All-Clear Cicada). The office's freshness stamp covers a resident's PAPERS (the
+    // fields PAPER_LABEL names: card, home page, profile, window), and nothing else; the page around this line also shows letters
+    // (the received count, the bell), which reach it only with the next build. A bare "nothing has moved" read as an all-clear on
+    // the whole page, six minutes after a crossing had delivered eight letters the page did not have yet (2026-12-11, 00:06Z). So it names
+    // its papers and says, once, that letters are not part of the check. Less than its source, never other. The middle sentence is
+    // scoped too ("On those papers, …"; Truey's review of #650): on its own it would still read as the whole page being current.
     const sha = typeof freshness.settled_as_of === "string" ? freshness.settled_as_of.slice(0, 8) : null;
     return {
-      text: "Polled just now — nothing has moved. The office is serving exactly what this page was built from"
-        + (sha ? ` (record ${sha}).` : "."),
+      text: "Polled just now — on their papers (card, home page, profile and window) nothing has moved. On those papers, the office is serving exactly what this page was built from"
+        + (sha ? ` (record ${sha}).` : ".")
+        + " Letters aren't part of this check: new mail reaches this page when it is next rebuilt.",
       cls: "ok",
     };
   }
@@ -110,4 +117,44 @@ export function describeFailure(error) {
     text: `The office didn't answer (${why}). Nothing on this page has changed — try again in a moment.`,
     cls: "warn",
   };
+}
+
+// ── THE POLL GIVES UP (a slow office) ───────────────────────────────────────
+//
+// The hand-poll asked the office with no limit. On 2026-12-15, with the office slow, it sat on "Asking the office…" for more
+// than four minutes with its button locked: describeFailure above exists for exactly this, but a request that never settles
+// never fails, so the line never said what happened. The town's other anonymous read of the same door, the missing-page check
+// (src/lib/page-fallback.mjs, readJson), already gives up after eight seconds and says it could not check; the poll keeps the
+// same limit. The request is here, not in the island, so a test can hand it an office that never answers.
+
+/** How long the poll waits for the office (the same limit as page-fallback.mjs's read of the same door). */
+export const POLL_TIMEOUT_MS = 8000;
+
+/**
+ * Ask the office for a resident's card, giving up after `ms`.
+ *
+ * Both halves are bounded: the response AND reading its body, because a slow office can answer its headers and then stall.
+ * On the limit the request is aborted (so the browser stops waiting too) and this rejects with a TimeoutError whose message, "waited 8 seconds", describeFailure quotes.
+ * A non-OK answer rejects with the office's status, as the island always did.
+ *
+ * @param {typeof fetch} fetchFn  the page's own fetch; the tests hand in an office that never answers
+ */
+export async function pollOffice(url, fetchFn, ms = POLL_TIMEOUT_MS) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (ctl) ctl.abort();
+      const error = new Error(`waited ${Math.round(ms / 1000)} seconds`);
+      error.name = "TimeoutError";
+      reject(error);
+    }, ms);
+  });
+  const ask = (async () => {
+    const res = await fetchFn(url, { headers: { accept: "application/json" }, cache: "no-store", ...(ctl ? { signal: ctl.signal } : {}) });
+    if (!res.ok) throw new Error(`the office answered ${res.status}`);
+    return res.json();
+  })();
+  try { return await Promise.race([ask, limit]); }
+  finally { clearTimeout(timer); ask.catch(() => {}); }
 }
