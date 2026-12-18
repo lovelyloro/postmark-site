@@ -427,7 +427,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         <p class="f-for" data-fund-for data-stripe={STRIPE} data-state="signed-out">
           <span data-for-when="household" hidden>for <strong data-for-name></strong></span>
           <span data-for-when="no-household" hidden>Your account keeps no household in town yet, so this is an outside gift.</span>
-          <span data-for-when="signed-out">Sign in to put it in your household's name. <button type="button" class="f-for-signin" data-for-signin>Sign in</button></span>
+          <span data-for-when="signed-out">Sign in to put it in your household's name. <button type="button" class="f-for-signin" data-for-signin>Sign in</button> Already signed in? Wait until your household's name shows here before you pay by card.</span>
         </p>
         <p class="f-ledger-line">
           {/* an outside gift mints no stamps (the watchers write it "mint no

@@ -60,6 +60,18 @@ export function collectSparks(calendar, events, extra = []) {
   return [...seen.values()];
 }
 
+/**
+ * THE PUBLIC GALLERY'S OWN ROWS (/sparks/), for every caller that must show only what that gallery shows (the landing hero's Sparks, UI-88). `registerOk`
+ * is the register's own answer ("ok" and an actual array): then the rows are the register's catalogue entries only, since an event read is not filtered by
+ * the register's anonymous visibility and never widens it. Not ok: the gallery lists the event-carried Sparks and says so, and a caller that needs the
+ * public register (the hero) reads `registerOk` false as UNAVAILABLE, never as a known empty list.
+ */
+export function galleryEntries(calendar, events, sparksData) {
+  const registerOk = sparksData?.read === "ok" && Array.isArray(sparksData.sparks);
+  const covered = collectSparks(calendar, events, registerOk ? sparksData.sparks : []);
+  return { registerOk, entries: registerOk ? covered.filter((e) => e.origin === "catalogue") : covered };
+}
+
 /** The drawn filters, as predicates over an entry (the page's buttons and its tests read this one table). */
 export const SPARK_FILTERS = Object.freeze([
   { key: "all", label: "All accepted", test: () => true },
