@@ -574,7 +574,7 @@ export const STAGES = ["proposed", "drawn up", "subscribed", "declared", "ground
 // mark keeps the chest's road; a post shows its own. The two roads share no
 // word, so a group is always one kind of card, and the post road's groups
 // follow the chest's.
-export const IDEA_POST_STAGES = ["posted", "shaping", "implementing", "testing", "integrating", "preparing launch", "launched", "declined", "duplicate"];
+export const IDEA_POST_STAGES = ["posted", "shaping", "implementing", "integrating", "testing", "preparing launch", "launched", "declined", "duplicate"];
 export function stageOf(word) {
   const w = String(word ?? "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
   return w || "proposed";
