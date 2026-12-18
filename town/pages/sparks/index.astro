@@ -13,15 +13,14 @@ import calendar from "@/data/postmark/calendar.json";
 import eventsData from "@/data/postmark/events.json";
 import sparksData from "@/data/postmark/sparks.json";
 import residents from "@/data/postmark/residents.json";
-import { CATALOGUE_WORDS, SPARK_FILTERS, collectSparks, eventOfSpark } from "@/lib/sparks.mjs";
+import { CATALOGUE_WORDS, SPARK_FILTERS, eventOfSpark, galleryEntries } from "@/lib/sparks.mjs";
 import { pictureOf } from "@/lib/calendar.mjs";
 
 // the register's own answer: "ok" (read as served; none is KNOWN none), else unavailable/absent (never an empty list)
-const registerOk = sparksData?.read === "ok" && Array.isArray(sparksData.sparks);
 // DETAIL COVERAGE is the union (every event card has its page), but the GRID is the register's own rows when the register was read: an event read is not
 // filtered by the register's anonymous visibility, so it never widens the catalogue. Only when the register is unavailable is the event-carried list shown (and says so).
-const covered = collectSparks(calendar, eventsData, registerOk ? sparksData.sparks : []);
-const entries = registerOk ? covered.filter((e) => e.origin === "catalogue") : covered;
+// sparks.mjs § galleryEntries holds that rule, so the landing hero (UI-88) shows only what this grid shows.
+const { registerOk, entries } = galleryEntries(calendar, eventsData, sparksData);
 const roll = new Set(residents.map((r) => r.handle));
 const counts = Object.fromEntries(SPARK_FILTERS.map((f) => [f.key, entries.filter(f.test).length]));
 const eventTitle = (entry) => eventOfSpark(entry, calendar, eventsData)?.event?.title ?? null;
