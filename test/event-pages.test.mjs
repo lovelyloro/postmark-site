@@ -975,7 +975,13 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         return { innerWidth: window.innerWidth, names: Object.fromEntries(rows.map((r) => [r.getAttribute("data-say"), r.querySelector(".c-who").textContent])),
           marker: byId(91002).querySelector(".c-reply-to")?.textContent ?? null, times: Object.fromEntries([90999, 91000, 91001, 91002].map((i) => [i, t(i)])) };
       })()`);
-      if (process.env.POS1531_SHOTS) await p.shot(join(process.env.POS1531_SHOTS, `event-room-${width}.png`));
+      // the room's pane scrolls on its own: one frame with it at its first line, one with it at its last (the reply and its marker), the layout untouched
+      if (process.env.POS1531_SHOTS) {
+        await p.evalJs(`${LATE_PANE}.scrollTop = 0; true`);
+        await p.shot(join(process.env.POS1531_SHOTS, `event-room-${width}-top.png`));
+        await p.evalJs(`${LATE_PANE}.scrollTop = ${LATE_PANE}.scrollHeight; true`);
+        await p.shot(join(process.env.POS1531_SHOTS, `event-room-${width}-end.png`));
+      }
       assert.equal(seen.innerWidth, width, `the page lays out at ${width} CSS pixels`);
       // CAN FAIL (POS-1531): the chosen name, and the room's own name for the human on an older line; the fallback where none was chosen
       assert.equal(seen.names[91001], "Rowan Hale, of Fox Hearth", "the chosen name the line carries");
