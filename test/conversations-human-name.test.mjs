@@ -151,7 +151,7 @@ test("the speakers list and the circle reader take the newest caption read for a
 
 test("the page hands the circle reader a human-only identity, and the late-caption rename does not rebuild the list", () => {
   // (POS-1596: with the host's dress for each made identity's name, handed beside it)
-  assert.match(page, /identityForSpeaker: identityForSpeaker,\s*dressSpeaker: dressSpeaker,[^\n]*\n\s*noteCaptions: noteCaptionsIn,\s*hostOwnsHeader: true/);
+  // (POS-1726: until 2026-12-19 a long room's card mount, ensureReader, was held here too; it is gone, and the one conversation's mount is the reader's one door)
   assert.match(page, /circle: sel\.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,/);
   // CORE-178 x week 50: the reader takes ONE hook, so the door composes this human hook (asked first, only when given) with the resident mention
   // (resident-identity.test.mjs runs the composition); the human hook itself is handed in by reference
