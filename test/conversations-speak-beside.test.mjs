@@ -869,6 +869,23 @@ test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES: the line and its one button ab
   } finally { await p.close(); }
 });
 
+test("POS-1726 · A ROOM'S TAB OPENS AT ITS NEWEST LINE (Darko: \"and start every scroll at the bottom\"), the earlier-messages line above, reached by scrolling up", async () => {
+  const { b, base } = await boot();
+  const many = Array.from({ length: 30 }, (_, k) => line(62001 + k, k % 2 ? "pica" : "moss-tern", `An invented line, ${k + 1} of 30, long enough to take a little room on the screen.`, 10 + k));
+  const state = { live: [thread([...LINES(), ...many])] };
+  const office = makeOffice(state);
+  const mode = `document.documentElement.classList.add("c-full");`;
+  const styledEarly = `(() => { const put = () => { if (!document.head || document.getElementById("early-style")) return !!document.head; const s = document.createElement("style"); s.id = "early-style"; s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); return true; }; if (!put()) { const mo = new MutationObserver(() => { if (put()) mo.disconnect(); }); mo.observe(document, { childList: true, subtree: true }); } })();`;
+  const p = await openPage(b, base, { office, hash: `?room=${encodeURIComponent(ROOM)}&full=1`, height: 700,
+    init: `${styledEarly} if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+  try {
+    await p.until(`${TAB_ROWS} === 35`, "the room's lines");
+    await p.until(`(() => { const r = [...${CARD}.querySelectorAll(".c-voice")].pop().getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.bottom > 0; })()`, "the newest line in view");
+    assert.ok(await p.evalJs(`window.scrollY`) > 200, "the tab was taken down to it, not left at the top");
+    assert.equal(await p.evalJs(`${CARD}.querySelector('.c-voice[data-say="61001"]').getBoundingClientRect().bottom < 0`), true, "the first lines are above, reached by scrolling up");
+  } finally { await p.close(); }
+});
+
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
   const { b, base } = await boot();
   const pinned = [

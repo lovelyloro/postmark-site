@@ -973,7 +973,9 @@ for (const r of residentRoll as any[]) {
         var list = card.querySelector(".c-voices");
         if (!list || !card.__t) return;
         var top = list.scrollTop;
-        if (drawRoom(card, card.__t, false)) { list.scrollTop = top; roomOf(card).land = null; }
+        // a pane the drawing draws for the first time (it arrived after the page's first paint) opens at its newest line, as every room does (POS-1726)
+        var first = !(card.__room && card.__room.shape);
+        if (drawRoom(card, card.__t, false)) { list.scrollTop = first ? list.scrollHeight : top; roomOf(card).land = null; }
         drawEarlier(card, card.__t);
       }
       function redrawRooms() {
@@ -1212,8 +1214,8 @@ for (const r of residentRoll as any[]) {
 
       // Runs while the new cards are already in the document, so scrollHeight is
       // real and the whole swap still lands in one frame — no visible jump.
-      // A thread drawn for the first time starts where its kind wants to start:
-      // a live one at the newest line, a finished one at the beginning.
+      // A thread drawn for the first time starts at its newest line, live or finished (POS-1726, Darko: "and start every scroll at the bottom";
+      // until 19 December a finished one opened at its beginning). What came before is above, and its earlier messages load from there (EARLIER).
       //
       // CORE-156: a room's replies now sit under the message they answer, so new talk can land ABOVE the line a reader is on, and their own
       // reply can land in the middle of the room. Two more rules, from what drawRoom left on the card for this paint (`land`): a reader's own
@@ -1226,7 +1228,7 @@ for (const r of residentRoll as any[]) {
           var st = card.__room, land = st && st.land;
           if (st) st.land = null;
           var prior = was[card.getAttribute("data-thread")];
-          if (!prior) { if (followsNew) list.scrollTop = list.scrollHeight; return; }
+          if (!prior) { list.scrollTop = list.scrollHeight; return; }
           var mine = land && land.own ? keyed(list, land.own) : null;
           if (mine) { list.scrollTop = prior.top; showInPane(list, mine); return; }
           if (pinNext || prior.following) { list.scrollTop = list.scrollHeight; return; }
@@ -1847,6 +1849,16 @@ for (const r of residentRoll as any[]) {
       // page, or a cold link to one) is shown once through the one-conversation view's one read, as it was, never asked again on a timer (fullCheck).
       var FULL = document.documentElement.classList.contains("c-full");
       var fullFell = null;              // the target that went to the one read, so it is asked once
+      var fullStarted = false;          // the tab has been taken to its newest line once
+      // the tab opens at the room's newest line, once there is one drawn (POS-1726: "start every scroll at the bottom"); after that the reader's place is theirs
+      function fullToNewest() {
+        if (!FULL || fullStarted) return;
+        var rows = document.querySelectorAll("[data-live] > .c-thread .c-voice, [data-closed] > .c-thread .c-voice");
+        var last = rows.length ? rows[rows.length - 1] : null;
+        if (!last || typeof last.scrollIntoView !== "function") return;
+        fullStarted = true;
+        try { last.scrollIntoView({ block: "end" }); } catch (e) { /* the page stands */ }
+      }
       function fullTarget() {
         var rid = null, cid = null;
         try { rid = new URLSearchParams(location.search).get("room"); } catch (e) { rid = null; }
@@ -1883,6 +1895,7 @@ for (const r of residentRoll as any[]) {
         if (shown.length) {
           if (selected) leaveSelected();
           fullFell = null;
+          fullToNewest();
           try { document.title = (shown[0].place || "A conversation") + " · Postmark"; } catch (e) { /* the tab keeps its title */ }
           return;
         }
@@ -2120,6 +2133,8 @@ for (const r of residentRoll as any[]) {
           .catch(function () { if (!stale()) couldNot(); });
       }
       // SELECTED-VIEW:END
+      // POS-1726: a room's tab whose room the drawing drew after the answer goes to its newest line then
+      ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) { document.addEventListener(e, function () { if (typeof fullToNewest === "function") window.setTimeout(fullToNewest, 0); }); });
 
       // ── REPLY MOVES THE ONE SPEAKING BOX (UI-9, CORE-122 point 5) ────────
       // DOCK:BEGIN
@@ -2400,8 +2415,7 @@ for (const r of residentRoll as any[]) {
       }
       function show(d) {
         paintPinned(d.pinned);
-        // live threads follow the newest voice; a finished one is a record,
-        // so it opens at the first thing said rather than the last
+        // live threads follow the newest voice (every room opens at its newest line: restoreScroll)
         paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
         // the newest page of finished conversations: held only while the reader is on it
         holdNewest(d);

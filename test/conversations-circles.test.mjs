@@ -1601,6 +1601,21 @@ test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near 
   } finally { await r.close(); }
 });
 
+// the page's own styles, in before the first paint (the harness serves the page bare): a room's pane is then the scroll box it is on the page when first drawn
+const STYLED_FROM_START = `(() => { const put = () => { if (!document.head || document.getElementById("early-style")) return !!document.head; const s = document.createElement("style"); s.id = "early-style"; s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); return true; }; if (!put()) { const mo = new MutationObserver(() => { if (put()) mo.disconnect(); }); mo.observe(document, { childList: true, subtree: true }); } })();`;
+test("POS-1726 · EVERY ROOM OPENS AT ITS NEWEST LINE (Darko: \"and start every scroll at the bottom\"): a finished room's pane too, where until 2026-12-19 it opened at its first line", async () => {
+  const { b, base } = await boot(false);
+  const done = thread({ id: "t-done", live: false, place: "The Old Pier" });
+  const p = await openPage(b, base, { office: makeOffice({ live: [], closed: [done] }), view: "flat", height: 700, init: STYLED_FROM_START });
+  try {
+    const PANE2 = `document.querySelector('[data-closed] [data-thread="t-done"] .c-voices')`;
+    await p.until(`!!${PANE2} && ${PANE2}.querySelectorAll(".c-voice").length === ${FLAT.length}`, "the finished room");
+    const at = await p.evalJs(`(() => { const l = ${PANE2}; return { st: Math.round(l.scrollTop), room: l.scrollHeight - l.clientHeight }; })()`);
+    assert.ok(at.room > 100, `control: the finished room is taller than its pane (${at.room}px of room beyond the pane)`);
+    assert.ok(Math.abs(at.st - at.room) <= 2, `the pane opens at its newest line (scrollTop ${at.st} of ${at.room})`);
+  } finally { await p.close(); }
+});
+
 test("CORE-144: a Chrome that never reports a DevTools URL fails the launch with its real error and leaves no child or pipe behind", async () => {
   const dir = mkdtempSync(join(tmpdir(), "core144-fake-chrome-"));
   const pidFile = join(dir, "pid"), fake = join(dir, "fake-chrome");
