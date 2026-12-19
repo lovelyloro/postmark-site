@@ -3142,7 +3142,7 @@ for (const r of residentRoll as any[]) {
     html.c-full .convo .c-thread-head .c-place-link { color: inherit; }
     html.c-full .convo .c-thread > .c-meta { margin-top: 0.7rem; }
     html.c-full .convo .c-thread > .c-people { margin: 0.8rem 0 2rem; font-size: 0.88rem; }
-    html.c-full .convo .c-voices { max-height: none; overflow: visible; }
+    html.c-full .convo [data-live] .c-voices, html.c-full .convo [data-closed] .c-voices, html.c-full .convo [data-selected] .c-voices { max-height: none; overflow: visible; }
     html.c-full .convo .c-voices .c-voice { padding-top: 1.1rem; padding-bottom: 1.1rem; }
     html.c-full .convo .c-voices .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; max-width: 46em; }
     /* the way back: "All conversations", and in a circle "The whole room" */
