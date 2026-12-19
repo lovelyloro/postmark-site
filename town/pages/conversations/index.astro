@@ -1896,9 +1896,6 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         p.textContent = "";
         handles.forEach(function (h, i) { if (i) p.appendChild(document.createTextNode(" · ")); p.appendChild(personNode(h, "")); });
       }
-      ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) {
-        document.addEventListener(e, function () { var b = document.querySelector("[data-full-room]"); if (b && b.__t) drawRoom(b, b.__t, false); });
-      });
       // how many lines the LIST the page already holds shows in this conversation (the say and everything under it), or null when no room on the page holds it
       function selectedInList(sel) {
         var found = null;
@@ -2068,6 +2065,10 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
           .catch(function () { if (!stale()) couldNot(); });
       }
       // SELECTED-VIEW:END
+      // POS-1726: the full-page room is redrawn when the drawing and the reader's hook arrive (Reply and the faces depend on them); it asks nothing
+      ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) {
+        document.addEventListener(e, function () { var b = document.querySelector("[data-full-room]"); if (b && b.__t) drawRoom(b, b.__t, false); });
+      });
 
       // ── REPLY MOVES THE ONE SPEAKING BOX (UI-9, CORE-122 point 5) ────────
       // DOCK:BEGIN
@@ -3174,7 +3175,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     html.c-full .convo .c-full-room .c-voices, html.c-full .convo [data-selected] .c-voices { max-height: none; overflow: visible; }
     html.c-full .convo .c-full-room .c-voice { padding-top: 1.1rem; padding-bottom: 1.1rem; }
     html.c-full .convo .c-full-room .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; }
-    html.c-full .convo .c-circles { font-size: 1.06rem; line-height: 1.7; }
+    html.c-full .convo [data-selected] [data-circles-host] { font-size: 1.06rem; line-height: 1.7; }
     html.c-full .convo .c-full-fresh { margin: 1.2rem 0 0; }
     html.c-full .convo .c-full-fresh[hidden] { display: none; }
     /* FORK C: no speaking box in the tab, unless the prototype's switch says it is here too */
