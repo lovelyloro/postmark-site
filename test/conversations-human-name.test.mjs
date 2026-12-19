@@ -197,7 +197,9 @@ test("a circle or an earlier page the reader is given teaches the page its capti
   assert.equal(humanOf("leo-hart"), null);
   noteCaptionsIn(null); noteCaptionsIn("text"); noteCaptionsIn([[[[[[[[{ handle: "human-of-deep", speaker: "Too Deep" }]]]]]]]]);
   assert.equal(humanOf("human-of-deep"), "the human of deep", "the walk is bounded");
-  // POS-1429: a room link's one ask is handed to the reader (spent once) and walked on the way; every other room read is the office's, walked as before
-  assert.match(page, /room: async \(id\) => \{[\s\S]{0,240}return noted\(body\);[\s\S]{0,40}return noted\(await office\.room\(id\)\);/, "room reads are walked, the primed one too");
+  // POS-1429: a room link's one ask is handed to the reader (spent once) and walked on the way; every other room read is the office's, walked as before.
+  // Re-pinned for postmark#5395: room() now takes the `after` of a full room's later named page (the primed answer is the first page only); both paths
+  // are still walked by `noted`, which is what this pin guards.
+  assert.match(page, /room: async \(id, after\) => \{[\s\S]{0,300}return noted\(body\);[\s\S]{0,40}return noted\(await office\.room\(id, first \? undefined : after\)\);/, "room reads are walked, the primed one too");
   assert.match(page, /return noted\(body\);/, "circle reads are walked");
 });
