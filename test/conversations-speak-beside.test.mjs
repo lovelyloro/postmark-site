@@ -770,7 +770,10 @@ async function openFull(b, base, state, extra = "") {
   const office = makeOffice(state);
   const withRoom = (method, path, body) => (path.startsWith("/world/conversations?room=") ? (state.roomAsks = (state.roomAsks || 0) + 1, { status: 200, body: FULL_ROOM_ANSWER() }) : office(method, path, body));
   // the <head> script that sets the mode is outside <main>, which this harness serves: the test sets the mode the way it would
-  return openPage(b, base, { office: withRoom, hash: `?room=${encodeURIComponent(ROOM)}&full=1`, init: `document.documentElement.classList.add("c-full"); ${extra}` });
+  // (at new-document time there is no <html> yet, so the mode is set the moment the parser makes it, before any of the page's scripts runs)
+  const mode = `document.documentElement.classList.add("c-full"); ${extra}`;
+  return openPage(b, base, { office: withRoom, hash: `?room=${encodeURIComponent(ROOM)}&full=1`,
+    init: `if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
 }
 
 test("POS-1726 full-page tab: the room is drawn WHOLE from the list the page holds, titled by its place, with no Reply (Fork C's default: no box), and the office is asked ONE named-room read beside its ordinary poll", async () => {
