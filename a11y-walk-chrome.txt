@@ -1,0 +1,38 @@
+PASS  MAIN: 104 buttons named "Another conversation…" (got 104)
+PASS  FIX: no button is called 'Another conversation'
+PASS  FIX: the first page lists 18, each named
+PASS  FIX: the count says "18 of 122 conversations listed."
+PASS  FIX: the button says, as Dom's brief has it: "More conversations in this room (104 more)"
+PASS  FIX: one control, as the brief has it
+PASS  KEYBOARD: Tab reaches 'More conversations in this room' after the last listed one
+PASS  LIVE REGION: hushed for the redraw a press caused (aria-live=off), so the room is not read again
+PASS  LIVE REGION: given back afterwards (aria-live=polite)
+PASS  KEYBOARD: focus landed on the first new conversation (stub-70019: "rook Nov 14Opener number 18: the kettle by the window is on,")
+PASS  KEYBOARD: 36 listed after one press
+PASS  KEYBOARD: the focus is visible (:focus-visible) where it landed
+INFO  the landed item's outline style: solid
+PASS  KEYBOARD: the next Tab goes INTO that conversation (open-70019), not back to the top
+PASS  no stub became a tab stop of its own
+PASS  ALL LISTED: all 122, none twice, by that one button
+PASS  ALL LISTED: in the order they started
+PASS  each press: the count it showed, then where focus landed: ["86 more","stub-70037","68 more","stub-70055","50 more","stub-70073","32 more","stub-70091","14 more","stub-70109"]
+PASS  ALL LISTED: the pager goes once nothing is left
+PASS  only served cursors were asked: [null,70018,70036,70054,70072,70090,70108]
+PASS  CTRL+F: a browser's own find reaches the last conversation's words
+PASS  BUSY: the button says "Listing more conversations…" and aria-disabled=true
+PASS  BUSY: focus stays on the button while it reads
+PASS  BUSY: the page was asked once (1)
+PASS  FAILED: said plainly: "More conversations couldn't be listed just now. (the office answered 503)"
+PASS  FAILED: focus is on Try again (room-next: Try again)
+PASS  FAILED: the 18 listed stay listed
+PASS  FAILED → Try again: the same page came, focus on its first one
+PASS  MOUSE 1440: focus on the first new conversation (LI stub-70019), never a text field
+PASS  MOUSE 1440: the first new one is in view (top at 753 px)
+PASS  TAP 390: focus on the first new conversation (LI stub-70019), never a text field
+PASS  TAP 390: the first new one is in view (top at 697 px)
+PASS  320 px: no sideways scroll (overflow 0 px)
+PASS  320 px: room-next is whole on screen and 288×58 px (≥ 24)
+PASS  200% zoom: no sideways scroll (overflow 0 px)
+PASS  200% zoom: room-next is whole on screen and 351×35 px (≥ 24)
+PASS  CONTRAST: count 16.22:1 (≥ 4.5)
+PASS  CONTRAST: next 16.22:1 (≥ 4.5)

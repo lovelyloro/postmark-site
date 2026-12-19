@@ -1,0 +1,140 @@
+[
+ {
+  "tree": "train",
+  "size": "phone",
+  "named": 25,
+  "bareButtons": 97,
+  "pager": false,
+  "overflowX": 0
+ },
+ {
+  "tree": "train",
+  "size": "desktop",
+  "named": 25,
+  "bareButtons": 97,
+  "pager": false,
+  "overflowX": 0
+ },
+ {
+  "tree": "fix",
+  "size": "phone",
+  "named": 20,
+  "bareButtons": 0,
+  "pager": true,
+  "showMore": {
+   "by": "a finger tap",
+   "namedAfter": 44,
+   "focus": {
+    "key": "stub-70536",
+    "tag": "LI",
+    "listed": "44 of 122 conversations listed."
+   },
+   "count": "44 of 122 conversations listed.",
+   "inView": true
+  },
+  "presses": [
+   {
+    "label": "More conversations in this room (78 more)",
+    "focus": {
+     "key": "stub-70578",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (54 more)",
+    "focus": {
+     "key": "stub-70620",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (30 more)",
+    "focus": {
+     "key": "stub-70662",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (6 more)",
+    "focus": {
+     "key": "stub-70704",
+     "inView": true,
+     "live": "polite"
+    }
+   }
+  ],
+  "allListed": {
+   "by": "finger taps",
+   "namedAfter": 122,
+   "bareAfter": 0,
+   "pagerGone": true,
+   "folded": false,
+   "find": true
+  },
+  "overflowX": 0
+ },
+ {
+  "tree": "fix",
+  "size": "desktop",
+  "named": 20,
+  "bareButtons": 0,
+  "pager": true,
+  "showMore": {
+   "by": "the keyboard (Enter)",
+   "namedAfter": 44,
+   "focus": {
+    "key": "stub-70536",
+    "tag": "LI",
+    "listed": "44 of 122 conversations listed."
+   },
+   "count": "44 of 122 conversations listed.",
+   "inView": true
+  },
+  "presses": [
+   {
+    "label": "More conversations in this room (78 more)",
+    "focus": {
+     "key": "stub-70578",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (54 more)",
+    "focus": {
+     "key": "stub-70620",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (30 more)",
+    "focus": {
+     "key": "stub-70662",
+     "inView": true,
+     "live": "polite"
+    }
+   },
+   {
+    "label": "More conversations in this room (6 more)",
+    "focus": {
+     "key": "stub-70704",
+     "inView": true,
+     "live": "polite"
+    }
+   }
+  ],
+  "allListed": {
+   "by": "the pointer",
+   "namedAfter": 122,
+   "bareAfter": 0,
+   "pagerGone": true,
+   "folded": false,
+   "find": true
+  },
+  "overflowX": 0
+ }
+]
