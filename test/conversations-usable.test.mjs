@@ -81,6 +81,37 @@ test("BUILT PAGE: a dist-town build newer than the page carries no prototype swi
   assert.doesNotMatch(readFileSync(mine[0], "utf8"), /data-proto-place/, "the built module carries no Fork B switch: its DEV-only branch is gone");
 });
 
+// ── 2b. a card's "Open room" (POS-1726, Darko on the prototype: "next to pin, we should have the ability to open a page dedicated to that conversation") ──
+
+test("TEXT PIN: a card with an id carries one 'Open room' link to the page's own ?room= view, its label in one constant, its address set again by the reconcile", () => {
+  assert.match(PAGE, /var ROOM_PAGE_WORDS = "Open room";/, "the label, in one place (it is still being settled)");
+  assert.match(PAGE, /function roomPageHref\(t\) \{ return "\/conversations\/\?room=" \+ encodeURIComponent\(String\(t\.id\)\); \}/, "the address is the existing one-room view, the id encoded");
+  assert.match(PAGE, /if \(t\.id\) head\.appendChild\(roomPageLink\(t\)\);\n\s*head\.appendChild\(pinButton\(card\)\);/, "only where the room has an id, and just before Pin");
+  assert.match(PAGE, /var a = el\("a", "c-room-page", ROOM_PAGE_WORDS\);/, "an anchor, so it opens in a new tab like any link");
+  assert.match(PAGE, /var page = card\.querySelector\("\[data-room-page\]"\);\n\s*if \(page && t\.id && page\.getAttribute\("href"\) !== roomPageHref\(t\)\) page\.setAttribute\("href", roomPageHref\(t\)\);/, "a kept card's link is set in place");
+});
+
+test("INVENTED FIXTURE ANSWERS: a live room the capture did not keep is answered on ?room= from the list's own lines, its circles on ?circle=; anything else is still refused", () => {
+  const a = createAnswerer({ root: ROOT, scenario: "mixed" });
+  const manifest = JSON.parse(readFileSync(join(ROOT, "dev-fixtures/conversations/manifest.json"), "utf8"));
+  const live = a.answer("GET", "/api/world/conversations?closed=40").json.live;
+  const made = live.find((t) => !manifest.rooms.includes(t.id) && (t.voices || []).length > 1);
+  assert.ok(made, "control: the list holds a live room the capture did not keep");
+  const r = a.answer("GET", `/api/world/conversations?room=${encodeURIComponent(made.id)}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.find.room.id, made.id, "answered under the room's own header");
+  assert.match(r.json.fixture_note, /not captured from the office/, "and says it was made here");
+  const circles = new Set(made.voices.map((v) => v.circle));
+  assert.deepEqual(r.json.find.circles.elsewhere.map((s) => s.circle).sort(), [...circles].sort(), "one stub per circle the room's lines hold");
+  const one = r.json.find.circles.elsewhere[0];
+  const c = a.answer("GET", `/api/world/conversations?circle=${one.circle}`);
+  assert.equal(c.status, 200);
+  assert.equal(c.json.find.circle_read.lines.length, one.says, "the circle's own lines, as many as its stub said");
+  assert.ok(c.json.find.circle_read.lines.every((l) => typeof l.depth === "number"), "each with its depth");
+  assert.equal(a.answer("GET", "/api/world/conversations?room=t1-not-captured").status, 404, "a room the list does not hold is still refused");
+  assert.equal(a.answer("GET", "/api/world/conversations?circle=1").status, 404, "and so is a circle it does not hold");
+});
+
 // ── 3. the fixtures can show a refused reply ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test("INVENTED FIXTURE RULE: a reply to a line outside the voice's room is refused in the office's words and nothing lands; a reply inside the room lands", () => {

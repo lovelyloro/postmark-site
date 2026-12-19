@@ -92,14 +92,59 @@ export function createAnswerer({ root, scenario, now = () => Date.now() }) {
     return (list.live || []).find((t) => (t.participants || []).includes(handle)) || (list.live || [])[0] || null;
   }
 
+  // INVENTED (POS-1726, a card's "Open room"): a named room or a circle the capture did not keep is MADE here from the list read's own lines for that
+  // room (its newest 80 at most, says spoken on this server included), in the shapes the office answers `?room=` and `?circle=` with. Only a room the
+  // list holds now; anything else is still the honest "not captured" refusal. Every such answer says so in `fixture_note`.
+  const MADE_NOTE = "fixture: made from the list read's own lines for this room, not captured from the office";
+  const cut = (s, n) => { const a = [...String(s ?? "")]; return a.length > n ? a.slice(0, n).join("") + "…" : a.join(""); };
+  const people = (lines) => new Set(lines.map((v) => v.handle)).size;
+  function headerOf(t) {
+    const { voices, ...h } = t;
+    return h;
+  }
+  function wrap(find) {
+    const base = mainList();
+    return { pinned: base.pinned, now: base.now, earshot_m: base.earshot_m, settlement_since: base.settlement_since, find, fixture_note: MADE_NOTE };
+  }
+  function madeRoom(id) {
+    const t = (list.live || []).find((x) => String(x.id) === String(id));
+    if (!t) return null;
+    const by = new Map();
+    for (const v of t.voices || []) { if (v && v.circle != null) { if (!by.has(v.circle)) by.set(v.circle, []); by.get(v.circle).push(v); } }
+    const elsewhere = [...by.entries()].map(([circle, lines]) => ({
+      circle, handle: lines[0].handle, opener: cut(lines[0].said, 80), says: lines.length, people: people(lines),
+      started: lines[0].at, latest: lines[lines.length - 1].at, place_mark: lines[0].place_mark ?? t.place_mark ?? null, read: { circle },
+    }));
+    return wrap({
+      room: headerOf(t), history: (t.voices || []).length >= (t.voice_count || 0) ? "complete" : "folded", source: "record",
+      circles: { room: { says: t.voice_count, people: (t.participants || []).length, top_circles: elsewhere.length }, yours: null, lines: [], folded: [], elsewhere, more_circles: [],
+        counts: { lines: 0, folded_branches: 0, folded_says: 0, elsewhere: elsewhere.length }, budget: { bytes: 8192, used: 0 } },
+      note: MADE_NOTE,
+    });
+  }
+  function madeCircle(cid) {
+    for (const t of list.live || []) {
+      const lines = (t.voices || []).filter((v) => v && String(v.circle) === String(cid));
+      if (!lines.length) continue;
+      const depth = {};
+      const out = lines.map((v) => { const d = v.reply_to != null && depth[v.reply_to] != null ? depth[v.reply_to] + 1 : 0; depth[v.id] = d; return { ...v, depth: d }; });
+      return wrap({
+        circle: Number(cid), history: "complete", source: "record", room: headerOf(t),
+        circle_read: { circle: Number(cid), path: [Number(cid)], says: out.length, people: people(out), context: [], lines: out, place_mark: out[0].place_mark ?? null, next: null, complete: true, budget: { bytes: 8192, used: 0 } },
+        sparks: { on: [], below: [] },
+      });
+    }
+    return null;
+  }
+
   function conversations(params) {
     if (down) return fail(503, "fixture scenario `down`: the office is not answering", { hint: "this is the scenario that shows the page when the office is unreachable" });
     if (params.has("room")) {
-      const r = fileFor("rooms", params.get("room"));
+      const r = fileFor("rooms", params.get("room")) || madeRoom(params.get("room"));
       return r ? ok(r) : fail(404, "fixture: this room was not captured", { hint: "the captured rooms are listed in dev-fixtures/conversations/manifest.json" });
     }
     if (params.has("circle")) {
-      const c = fileFor("circles", params.get("circle"));
+      const c = fileFor("circles", params.get("circle")) || madeCircle(params.get("circle"));
       return c ? ok(c) : fail(404, "fixture: this circle was not captured", { hint: "the captured circles are listed in dev-fixtures/conversations/manifest.json" });
     }
     if (params.has("before")) {

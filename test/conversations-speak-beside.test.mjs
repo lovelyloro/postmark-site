@@ -748,6 +748,26 @@ test("POS-1726 row 5: a refused say says 'Not said.' and keeps the draft in the 
   } finally { await p.close(); }
 });
 
+test("POS-1726, Darko's 'next to pin': a card's 'Open room' is a link to the page's one-room view beside Pin; a plain press opens it in place with ONE named-room read", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(`!!${CARD}?.querySelector("[data-room-page]")`, "the link on the card");
+    const L = await p.evalJs(`(() => { const a = ${CARD}.querySelector("[data-room-page]"); return { tag: a.tagName, href: a.getAttribute("href"), text: a.textContent, next: a.nextElementSibling && a.nextElementSibling.matches("[data-pin]"), tab: a.tabIndex }; })()`);
+    assert.deepEqual(L, { tag: "A", href: `/conversations/?room=${encodeURIComponent(ROOM)}`, text: "Open room", next: true, tab: 0 }, "an ordinary, focusable link to ?room=, right before Pin");
+    const before = p.calls.length;
+    await p.evalJs(`${CARD}.querySelector("[data-room-page]").click(); true`);
+    await p.until(`document.documentElement.classList.contains("c-selecting") && location.search === "?room=${encodeURIComponent(ROOM)}"`, "the one-room view, in place");
+    await p.until(`!!document.querySelector("[data-selected] .c-selected-back")`, "its way back");
+    assert.equal(await p.evalJs(`document.querySelector("[data-selected] .c-selected-back").textContent`), "← All conversations");
+    // the view's note says how the office answered (this invented office holds no named rooms), so its one read has come back
+    await p.until(`!!document.querySelector("[data-selected-note]") && !document.querySelector("[data-selected-note]").hidden`, "the view's answer");
+    const rooms = p.calls.slice(before).filter((c) => c.path.startsWith("/world/conversations?room="));
+    assert.deepEqual(rooms.map((c) => c.path), [`/world/conversations?room=${encodeURIComponent(ROOM)}`], "the press asks the office one thing: the named room");
+  } finally { await p.close(); }
+});
+
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
   const { b, base } = await boot();
   const pinned = [

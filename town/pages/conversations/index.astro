@@ -685,6 +685,9 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         }
         head.appendChild(h2);
         if (t.live) head.appendChild(el("span", "c-chip live", "live"));
+        // POS-1726, Darko on the prototype: "next to pin, we should have the ability to open a page dedicated to that conversation". A plain link to
+        // the page's existing one-room view (CORE-177's ?room=, the SELECTED-VIEW block below), so it opens in a new tab like any link
+        if (t.id) head.appendChild(roomPageLink(t));
         head.appendChild(pinButton(card));
         card.appendChild(head);
 
@@ -728,6 +731,25 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         return card;
       }
 
+      // THE ROOM'S OWN PAGE (POS-1726): the label is still being settled with Darko, so it lives here once
+      var ROOM_PAGE_WORDS = "Open room";
+      function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)); }
+      function roomPageLink(t) {
+        var a = el("a", "c-room-page", ROOM_PAGE_WORDS);
+        a.href = roomPageHref(t);
+        a.setAttribute("data-room-page", "");
+        a.title = "this conversation on a page of its own";
+        // an ordinary primary press opens the view IN PLACE, as "← All conversations" leaves it (the page, its speaking area and a draft stay; the one
+        // view asks the office its one named-room read); a modified press, a middle button or no script follows the link as any link does
+        a.addEventListener("click", function (ev) {
+          if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          ev.preventDefault();
+          try { history.pushState(null, "", a.getAttribute("href")); } catch (e) { location.href = a.getAttribute("href"); return; }
+          syncSelected();
+          try { window.scrollTo(0, 0); } catch (e) { /* the view is on the page either way */ }
+        });
+        return a;
+      }
       function statementsWords(t) {
         return t.voice_count + (t.voice_count === 1 ? " statement" : " statements");
       }
@@ -1050,6 +1072,9 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
           link.title = mapTitle(t.at);
           if (link.textContent !== (t.place || "somewhere in the world")) link.textContent = t.place || "somewhere in the world";
         }
+        // the room's own page link is set in place too (POS-1726), as the place link is: a kept card's link always names the room it shows
+        var page = card.querySelector("[data-room-page]");
+        if (page && t.id && page.getAttribute("href") !== roomPageHref(t)) page.setAttribute("href", roomPageHref(t));
         var head = card.querySelector(".c-thread-head");
         var chip = card.querySelector(".c-chip.live");
         if (t.live && !chip && head) head.appendChild(el("span", "c-chip live", "live"));
@@ -3001,6 +3026,15 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     .convo .c-hold:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    /* POS-1726: the room's own page, a link drawn as Pin's neighbour; together they sit at the end of the head */
+    .convo .c-room-page {
+      margin-left: auto; display: inline-flex; align-items: center; min-height: 2rem; box-sizing: border-box; white-space: nowrap;
+      font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93; text-decoration: none;
+      border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em;
+    }
+    .convo .c-room-page:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-room-page:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-room-page + .c-hold { margin-left: 0.45em; }
     .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
     /* the line keeps the page's reading column, as the rooms do: auto sides, so global.css's `main > *` centres it in the shell's width (POS-1503) */
     .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 auto 1rem; color: #b9ad93; font-size: 0.9rem; }
