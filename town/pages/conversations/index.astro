@@ -1087,7 +1087,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       }
       document.addEventListener("pm:spoke", function (ev) {
         var id = ev && ev.detail && ev.detail.id != null ? String(ev.detail.id) : "";
-        if (/^\d{1,18}$/.test(id)) mineIds[id] = true;
+        if (/^\d{1,18}$/.test(id)) { mineIds[id] = true; markMine(document); }
       });
 
       function atBottom(list) {
