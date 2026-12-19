@@ -310,7 +310,11 @@ test("source pins (text pins, labelled): the poll asks for one page; the old laz
   // existed ONLY to mount a finished room's circle reader as it neared the screen, `ensureReader(e.target, false)`, and touched no page held. CORE-156 draws a
   // room from its own thread's lines, so no card mounts a reader on load and the observer is gone.)
   assert.equal(page.includes(["Intersection", "Observer"].join("")), false, "no observer: nothing is mounted or grown by scrolling");
-  assert.doesNotMatch(page, /addEventListener\("scroll"/, "and no scroll listener either");
+  // (POS-1726: until 2026-12-19 this held that the page had no scroll listener at all. A room's earlier MESSAGES now load on the reader's own scroll near
+  // the top of its lines (EARLIER): those two listeners, a card's pane and a room's tab, are the only ones, and neither touches the finished page held)
+  const scrolls = page.match(/addEventListener\("scroll"/g) ?? [];
+  assert.equal(scrolls.length, 2, "and no scroll listener but the two that load a room's earlier messages");
+  assert.ok(page.slice(page.indexOf("function armEarlier"), page.indexOf("function armEarlier") + 900).includes('addEventListener("scroll"'), "one is the card's pane's");
   // CORE-82: the cards are RECONCILED (kept by thread key), still one per thread of the page held
   assert.match(page, /threads\.forEach\(function \(t\) \{\s*var key = threadKey\(t\);/, "one card per thread of the page held, kept by its key");
   assert.match(page, /if \(at !== card\) box\.insertBefore\(card, at\)/, "a card moves only when it is out of place");

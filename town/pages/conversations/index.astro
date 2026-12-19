@@ -2493,7 +2493,8 @@ for (const r of residentRoll as any[]) {
     // The poller above draws every room through the site's ONE room drawing (src/lib/room-drawing.mjs). It is an inline script and cannot import, so this
     // module hands the drawing over and says so; the poller makes its own drawing with its own nodes, faces and sign-in, and redraws every room it holds.
     window.__pmRoomDrawing = createRoomDrawing;
-    // POS-1726: and the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
+    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
+    // POS-1726: the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
     // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws. The inline script's
     // EARLIER block makes it only on a reader's press or scroll.
     window.__pmRoomVoices = {
@@ -2506,7 +2507,6 @@ for (const r of residentRoll as any[]) {
       },
       coverageOf,
     };
-    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
 
     // ── THE CIRCLE READER'S HOOK (CORE-82) ─────────────────────────────────────
     // The poller above is an inline script and cannot import, so this module hands it ONE small door: window.__pmCircleReaders.mount(host,
