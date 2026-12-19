@@ -72,8 +72,13 @@ test("BUILT PAGE: a dist-town build newer than the page carries no prototype swi
   if (!existsSync(built)) { t.skip("no dist-town/conversations/index.html here: build the town (astro build) to run this arm"); return; }
   if (statSync(built).mtimeMs < statSync(PAGE_FILE).mtimeMs) { t.skip("dist-town is older than the page: rebuild to run this arm"); return; }
   const html = readFileSync(built, "utf8");
-  assert.ok(/data-say-form/.test(html) && /data-pinned/.test(html), "control: this is the Conversations page");
-  assert.doesNotMatch(html, /data-proto|Prototype switches|pm\.proto\./, "nothing of the prototype's bar or its keys");
+  assert.ok(/data-say-form/.test(html) && /data-pinned/.test(html) && /How conversations work/.test(html), "control: this is the Conversations page, at this pass");
+  assert.doesNotMatch(html, /data-proto-bar|data-proto-key|data-proto-attr|Prototype switches|pm\.proto\./, "nothing of the prototype's bar, its script or its keys");
+  // the poller still reads Fork A's attribute (nothing in a build sets it, so notices fold); Fork B's ask is compiled out with import.meta.env.DEV
+  const mods = [...html.matchAll(/<script type="module" src="(\/_astro\/[^"]+\.js)"/g)].map((m) => join(ROOT, "dist-town", m[1]));
+  const mine = mods.filter((f) => existsSync(f) && /data-say-form|data-say-who/.test(readFileSync(f, "utf8")));
+  assert.equal(mine.length, 1, "control: the page's own module script is found in the build");
+  assert.doesNotMatch(readFileSync(mine[0], "utf8"), /data-proto-place/, "the built module carries no Fork B switch: its DEV-only branch is gone");
 });
 
 // ── 3. the fixtures can show a refused reply ─────────────────────────────────────────────────────────────────────────────────────────────────────
