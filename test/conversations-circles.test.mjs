@@ -522,9 +522,10 @@ test("B · READS: a page of rooms asks the office for the LIST and nothing else:
     assert.deepEqual(findReads(p), [], "at most one read per circle press was allowed; a press costs NONE");
     assert.deepEqual([...new Set(p.calls.map((c) => c.path))], ["/world/conversations/version", "/world/conversations?closed=40"], "still only those two");
     assert.equal(p.calls.filter((c) => c.path === "/world/conversations/version").length, 1, "and an office without the version read is asked for it once, not at every poll");
-    // CONTROL: this instrument does see such a read when one is made (a message's Open is the one-conversation view, which asks the office about that circle)
-    await press(p, `${CARD}.querySelector('a[data-circle-open="50101"]')`);
-    await p.until(`location.hash === "#circle-50101"`, "Open is the circle's own link");
+    // CONTROL: this instrument does see such a read when one is made (the circle's own link is the one-conversation view, which asks the office about that
+    // circle). (POS-1726: a message's Open now opens that view in a NEW TAB, in its full-page mode, so the in-page address is followed here instead)
+    await p.evalJs(`location.hash = "#circle-50101"; true`);
+    await p.until(`location.hash === "#circle-50101"`, "the circle's own link");
     for (const t0 = Date.now(); Date.now() - t0 < 5000 && !findReads(p).length;) await new Promise((ok) => setTimeout(ok, 80));
     assert.ok(findReads(p).includes("/world/conversations?circle=50101"), "control: a ?circle= read is recorded when the page makes one");
   } finally { await p.close(); }
@@ -541,7 +542,7 @@ test("B · REPLY AND OPEN stay: a signed-in reader has Reply on every message (i
     assert.equal(await out.evalJs(`document.querySelectorAll("[data-reply]").length`), 0, "no Reply for a visitor who is not signed in");
     // Open: only the way to link to or share one circle; a plain link with the circle's own address
     assert.deepEqual(await out.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.dataset.circleOpen, a.getAttribute("href"), a.textContent, a.closest(".c-voice").dataset.say])`),
-      OPENERS.map((id) => [String(id), `#circle-${id}`, "Open", String(id)]), "Open sits on each opening message, as a link to that circle's own view");
+      OPENERS.map((id) => [String(id), `/conversations/?full=1#circle-${id}`, "Open", String(id)]), "Open sits on each opening message, as a link to that circle's own view (its full-page tab since POS-1726)");
   } finally { await out.close(); }
   const inn = await openPage(b, base, { office: makeOffice(state), signedIn: true });
   try {
@@ -798,10 +799,11 @@ test(`ONE CONVERSATION · ASKS (${readerNote}): arriving asks the office for the
   const q = await openPage(b, base, { office: makeOffice({ live: [thread()], room: (id) => roomFind(id) }) });
   try {
     await q.until(ROOM_SHOWN, "the room");
-    await press(q, `${CARD}.querySelector('a[data-circle-open="50107"]')`);
+    // (POS-1726: Open opens this view in a new tab; its address, followed in place here, is what that tab arrives at)
+    await q.evalJs(`location.hash = "#circle-50107"; true`);
     await q.until(SELECTED_READY, "the one conversation");
     await new Promise((ok) => setTimeout(ok, 600));
-    assert.deepEqual(q.calls.map((c) => c.path).filter((x) => /[?&](circle|room)=/.test(x)), ["/world/conversations?circle=50107"], "Open: ONE ask");
+    assert.deepEqual(q.calls.map((c) => c.path).filter((x) => /[?&](circle|room)=/.test(x)), ["/world/conversations?circle=50107"], "the circle's own view: ONE ask");
   } finally { await q.close(); }
 });
 
@@ -1121,9 +1123,11 @@ test(`ONE CONVERSATION (${readerNote}): a card's Open goes to that conversation'
     // CORE-156: the card's "Open" is the page's own link on the opening message (until then it was the reader's button in the card)
     await p.until(ROOM_SHOWN, "the room on the card");
     await p.until(SAY, "the speak box");
-    assert.equal(await p.evalJs(`document.querySelector('[data-circle-open="50101"]').matches('.c-voice[data-say="50101"] a[href="#circle-50101"]')`), true, "Open is a link on the opening message itself");
-    await p.evalJs(`document.querySelector('[data-circle-open="50101"]').click(); true`);
-    await p.until(`location.hash === "#circle-50101"`, "Open is the circle link");
+    // (POS-1726, Darko: "both Open Room and Open should A) open in a new tab": until 2026-12-19 Open was the in-page #circle- link; it is now that view's
+    // full-page address, in a new tab, and the in-page address is followed here)
+    assert.equal(await p.evalJs(`document.querySelector('[data-circle-open="50101"]').matches('.c-voice[data-say="50101"] a[href="/conversations/?full=1#circle-50101"][target="_blank"]')`), true, "Open is a link on the opening message itself, to a new tab");
+    await p.evalJs(`location.hash = "#circle-50101"; true`);
+    await p.until(`location.hash === "#circle-50101"`, "the circle link");
     await p.until(SELECTED_READY, "the one-conversation view");
     await p.until(`!!${SELECTED}.querySelector('[data-thread="t-50101"] > [data-thread-dot]')`, "the opener's thread");
     await p.evalJs(`${SELECTED}.querySelector('[data-thread="t-50101"] > [data-thread-dot]').click(); true`);
@@ -1308,7 +1312,7 @@ test(`CORE-128 (${readerNote}): the host owns the room's header (none repeated i
     // an opened circle: every statement, replies included. CORE-117: a statement's "Open" goes to that conversation's OWN view (the #circle- link: the one-conversation view),
     // so the opened circle is read THERE, in the page's one selected card, wearing the same provider the lists do
     const picked = `[...${SELECTED}.querySelectorAll("[data-circle-reader] .cr-head-line")]`;
-    await p.evalJs(`document.querySelector('[data-circle-open="50101"]').click(); true`);
+    await p.evalJs(`location.hash = "#circle-50101"; true`);          // (POS-1726: Open itself now opens a new tab; its view is followed in place here)
     await p.until(SELECTED_READY, "the circle opened (in the one-conversation view)");
     // the visitor opens every folded thread (the replies), as the FALSIFIER test does, until none is folded
     for (let i = 0; i < 20; i++) {

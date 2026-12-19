@@ -276,6 +276,18 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       <p class="c-fine" data-dials></p>
     </footer>
   </main>
+  <!-- POS-1726, Darko on the prototype: "both Open Room and Open should A) open in a new tab, and B) that tab should be solely dedicated to showing that
+       conversation. full immersion. no postmark rail, no subrail. fill the page completely." THE IMMERSIVE MODE is this page's one-conversation view
+       (?room=<id> or #circle-<id>) with `full=1` in the address. This runs in <head>, before anything is drawn, so the town's header, rail, sub-rail and
+       footer never flash: the page's own styles hide them under html.c-full (the layout is not changed). -->
+  <script is:inline slot="head" data-full-mode>
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search);
+        if (q.get("full") === "1" && (q.get("room") || /^#circle-\d{1,18}$/.test(location.hash))) document.documentElement.classList.add("c-full");
+      } catch (e) { /* the ordinary page */ }
+    })();
+  </script>
   {protoOn && (
     <aside class="c-proto" data-proto-bar aria-label="Prototype switches">
       <style is:inline data-proto>
@@ -297,6 +309,18 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         <select data-proto-key="pm.proto.place" data-proto-attr="data-proto-place">
           <option value="said">shown once the office has said so, no new ask (recommended)</option>
           <option value="ask">asked when you change the chooser (one more read)</option>
+        </select>
+      </label>
+      <label>Fork C, the speaking box in the full-page tab:
+        <select data-proto-key="pm.proto.box" data-proto-attr="data-proto-box">
+          <option value="none">none: this tab is for reading (recommended)</option>
+          <option value="here">the box is here too, under the room</option>
+        </select>
+      </label>
+      <label>Fork D, a live room in the full-page tab:
+        <select data-proto-key="pm.proto.follow" data-proto-attr="data-proto-follow">
+          <option value="still">still: what was there when opened, with a "new lines" press (recommended)</option>
+          <option value="follow">follows along as the town talks</option>
         </select>
       </label>
       <script is:inline data-proto>
@@ -733,22 +757,17 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
 
       // THE ROOM'S OWN PAGE (POS-1726): the label is still being settled with Darko, so it lives here once
       var ROOM_PAGE_WORDS = "Open room";
-      function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)); }
+      // Darko: "both Open Room and Open should A) open in a new tab, and B) that tab should be solely dedicated to showing that conversation": both
+      // addresses are this page's one-conversation view in its full-page mode (`full=1`), and both open a new tab
+      function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)) + "&full=1"; }
+      function circlePageHref(id) { return "/conversations/?full=1#circle-" + encodeURIComponent(String(id)); }
+      function newTab(a) { a.target = "_blank"; a.rel = "noopener"; return a; }
       function roomPageLink(t) {
         var a = el("a", "c-room-page", ROOM_PAGE_WORDS);
         a.href = roomPageHref(t);
         a.setAttribute("data-room-page", "");
-        a.title = "this conversation on a page of its own";
-        // an ordinary primary press opens the view IN PLACE, as "← All conversations" leaves it (the page, its speaking area and a draft stay; the one
-        // view asks the office its one named-room read); a modified press, a middle button or no script follows the link as any link does
-        a.addEventListener("click", function (ev) {
-          if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-          ev.preventDefault();
-          try { history.pushState(null, "", a.getAttribute("href")); } catch (e) { location.href = a.getAttribute("href"); return; }
-          syncSelected();
-          try { window.scrollTo(0, 0); } catch (e) { /* the view is on the page either way */ }
-        });
-        return a;
+        a.title = "this conversation on a page of its own, in a new tab";
+        return newTab(a);
       }
       function statementsWords(t) {
         return t.voice_count + (t.voice_count === 1 ? " statement" : " statements");
@@ -952,7 +971,14 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
             var a = document.activeElement;
             return list.contains(sayEl) && a && sayEl.contains(a) ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
           },
-          afterDraw: function (list, typing) { if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing); if (typeof markMine === "function") markMine(list); },
+          afterDraw: function (list, typing) {
+            if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing);
+            if (typeof markMine === "function") markMine(list);
+            // POS-1726: a line's "Open" opens its circle in a new tab (the drawing makes the link; its address is circleHref below)
+            if (typeof newTab === "function") Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), newTab);
+          },
+          // POS-1726: where a line's "Open" goes: its circle in this page's full-page mode
+          circleHref: function (line, id) { return typeof circlePageHref === "function" ? circlePageHref(id) : "#circle-" + encodeURIComponent(id); },
         });
         return rooms;
       }
@@ -1758,6 +1784,8 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         var chip = sel.card.querySelector(".c-chip");
         if (room.live && !chip) title.after(el("span", "c-chip live", "live"));
         else if (!room.live && chip) chip.remove();
+        // POS-1726: in the full-page tab the place is the tab's title too, and the room is drawn whole from the list the page already holds (FULL below)
+        if (FULL) { try { document.title = (room.place || "A conversation") + " · Postmark"; } catch (e) { /* the tab keeps its title */ } fullRoomSync(); }
       }
       // THE READER MOVED INSIDE THE VIEW (its Back to the room, a room opener's Open, a stub's link). The page follows what is on screen: whatever moved, a reply
       // target chosen before it is dropped (a target belongs to the conversation it was chosen in); a different circle becomes the selected one (the card, the
@@ -1791,8 +1819,86 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         var read = find && find.circle_read && typeof find.circle_read === "object" ? find.circle_read : null;
         sel.says = read && isFinite(read.says) ? Number(read.says) : null;        // how many lines the office says this conversation holds, as of this read
         if (find && find.room && find.room.id !== undefined && find.room.id !== null) paintSelectedPlace(sel, find.room);
+        if (FULL && read) fullCirclePeople(sel, read);
         offerSelected(sel);
       }
+
+      // ── THE FULL-PAGE TAB (POS-1726) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+      // Darko: "that tab should be solely dedicated to showing that conversation. full immersion … its one purpose is to present that room or circle in a
+      // clear, immersive, visually appealing way". It IS the one-conversation view above, in `html.c-full` (set in <head> from `full=1`): the same reads,
+      // the same reader for a circle, the same way back. Two things are its own, and neither asks the office anything:
+      //   · A ROOM the page's own list holds (its poll's answer: a live room, or one on the finished page held) is drawn WHOLE with the page's one room
+      //     drawing, the cards' drawing, from that list's lines (the newest the office's list carries), with its speakers; the World reader's room step,
+      //     a list of first lines, stands aside. A room the list does not hold stays the reader's, as it is today.
+      //   · FORK D (Darko's to choose; the prototype's switch, `data-proto-follow`): "still" (the default, as the one-conversation view is today) keeps
+      //     what was there when the tab opened and says when the list holds newer lines, with a press that draws them from the list in hand; "follow"
+      //     redraws the room from each poll's answer. Either way the only reads are the page's ordinary poll.
+      var FULL = document.documentElement.classList.contains("c-full");
+      var FOLLOW = FULL && document.documentElement.getAttribute("data-proto-follow") === "follow";
+      function heldThread(id) {
+        var all = [].concat(lastLive || [], latestClosed || [], closedList || []);
+        for (var i = 0; i < all.length; i++) if (all[i] && String(all[i].id) === String(id)) return all[i];
+        return null;
+      }
+      function drawFull(box, t) {
+        box.__t = t;
+        fillPeople(box.querySelector(".c-people"), t);
+        drawRoom(box, t, false);
+        var fresh = box.querySelector("[data-full-fresh]");
+        if (fresh) fresh.hidden = true;
+      }
+      function fullRoomSync() {
+        var sel = selected;
+        if (!FULL || !sel || sel.cid || sel.room === null || sel.room === undefined) return;
+        var t = heldThread(sel.room);
+        if (!t || !Array.isArray(t.voices) || !t.voices.length) return;      // not in the list the page holds: the reader shows it, as today
+        var box = sel.card.querySelector("[data-full-room]");
+        if (!box) {
+          box = el("div", "c-full-room");
+          box.setAttribute("data-full-room", "");
+          box.appendChild(el("p", "c-people"));
+          var list = el("ol", "c-voices");
+          list.addEventListener("click", function (ev) { roomPress(box, ev); });
+          box.appendChild(list);
+          var fresh = el("p", "c-fine c-full-fresh");
+          fresh.setAttribute("data-full-fresh", "");
+          fresh.setAttribute("role", "status");
+          fresh.hidden = true;
+          fresh.appendChild(el("span", null, "")).setAttribute("data-full-fresh-words", "");
+          var show = el("button", "c-act", "Show them");
+          show.type = "button";
+          show.addEventListener("click", function () { if (box.__next) drawFull(box, box.__next); });
+          fresh.appendChild(document.createTextNode(" "));
+          fresh.appendChild(show);
+          box.appendChild(fresh);
+          sel.card.insertBefore(box, sel.host);
+          sel.host.hidden = true;                  // the reader's room step (first lines only) stands aside for the whole room
+          drawFull(box, t);
+          return;
+        }
+        box.__next = t;
+        if (FOLLOW) { drawFull(box, t); return; }
+        // still: the same lines, redrawn only if what they are drawn with changed (the faces landed, Reply became possible); the drawing decides
+        if (box.__t) { fillPeople(box.querySelector(".c-people"), box.__t); drawRoom(box, box.__t, false); }
+        var more = Math.max(0, Number(t.voice_count || 0) - Number((box.__t && box.__t.voice_count) || 0));
+        var row = box.querySelector("[data-full-fresh]");
+        var words = row.querySelector("[data-full-fresh-words]");
+        var text = more ? (more === 1 ? "1 new line in this room." : more + " new lines in this room.") : "";
+        if (words.textContent !== text) words.textContent = text;
+        row.hidden = !more;
+      }
+      // a circle's speakers, from the lines its one read carries (no ask: the answer the reader was given)
+      function fullCirclePeople(sel, read) {
+        var seen = {}, handles = [];
+        (Array.isArray(read.lines) ? read.lines : []).forEach(function (l) { var h = l && typeof l.handle === "string" ? l.handle : ""; if (h && !seen[h]) { seen[h] = true; handles.push(h); } });
+        var p = sel.card.querySelector("[data-full-people]");
+        if (!p) { p = el("p", "c-people"); p.setAttribute("data-full-people", ""); sel.card.insertBefore(p, sel.host); }
+        p.textContent = "";
+        handles.forEach(function (h, i) { if (i) p.appendChild(document.createTextNode(" · ")); p.appendChild(personNode(h, "")); });
+      }
+      ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) {
+        document.addEventListener(e, function () { var b = document.querySelector("[data-full-room]"); if (b && b.__t) drawRoom(b, b.__t, false); });
+      });
       // how many lines the LIST the page already holds shows in this conversation (the say and everything under it), or null when no room on the page holds it
       function selectedInList(sel) {
         var found = null;
@@ -1852,6 +1958,8 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         // an ordinary primary press leaves IN PLACE (the page, its one speaking area, an unsent draft and the chosen actor all stay); the link keeps its ordinary
         // href, so a modified press (new tab, new window, download, middle button) and a browser with no script behave as any link does
         back.addEventListener("click", function (ev) {
+          // the full-page tab (POS-1726) has no lists to go back to in place: its way back is the ordinary page, followed as a link
+          if (FULL) return;
           if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
           ev.preventDefault();
           try { history.pushState(null, "", "/conversations/"); } catch (e) { location.href = "/conversations/"; return; }
@@ -2248,6 +2356,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         // each mounted reader whose room moved takes the new talk IN PLACE (it offers "new — show"; it never pulls a reader along)
         refreshReaders(liveBox, false); refreshReaders(closedBox, false);
         refreshSelected();
+        if (typeof fullRoomSync === "function") fullRoomSync();     // POS-1726: the full-page room takes this same answer (no ask of its own)
         if (!anchored) { anchored = true; anchorFromHash(); }
         pinNext = false;
         if (dials && d.earshot_m) {
@@ -2338,13 +2447,16 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     // once, and mounts it with the keyless office reads. Reply buttons exist only for a signed-in reader (the office still judges the say),
     // and a Reply press is announced as a `pm:reply-target` event for the speak box below. Nothing here derives a link, a parent or a circle.
     const __getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
+    // POS-1726, FORK C: the full-page tab is for reading unless the prototype's switch puts the speaking box there too (`data-proto-box="here"`, set on the
+    // dev server only); a tab with no box offers no Reply, since a Reply moves the box
+    const readingOnly = () => document.documentElement.classList.contains("c-full") && document.documentElement.getAttribute("data-proto-box") !== "here";
     // CORE-177: the door mounts through the site's ONE reader setup (circle-reader-mount.mjs mountRoom), the same one the event page's rooms use:
     // the staged World reader, its CSS added once, the keyless office reads; this page adds what is its own (Reply for a signed-in reader, the
     // #circle- link, and, CORE-128 / WLD-215, its face provider and its own card header, so the reader leaves its header out)
     window.__pmCircleReaders = {
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
-      canReply: () => tokenIsFresh(__getTok()),
+      canReply: () => tokenIsFresh(__getTok()) && !readingOnly(),
       async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, dressSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null } = {}) {
         // CORE-156: the reader's reads go through here so that (1) a circle the page has ALREADY asked the office for is not asked for twice: `primed` is
         // that answer, handed to the reader for its first read of that circle and spent once; and (2) the page is told every circle answer the reader is
@@ -2378,7 +2490,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
         // CORE-177: mounted through the site's ONE reader setup (mountRoom: the staged World reader, its CSS once), with this source
         const m = await mountRoom({
           doc: document, host, roomId, source,
-          canReply: tokenIsFresh(__getTok()),
+          canReply: tokenIsFresh(__getTok()) && !readingOnly(),
           onReply: (target) => document.dispatchEvent(new CustomEvent("pm:reply-target", { detail: target })),
           onState, onNavigate, circle,
           hrefForCircle: (c) => `#circle-${encodeURIComponent(c)}`,
@@ -3035,6 +3147,40 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     .convo .c-room-page:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-room-page:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-room-page + .c-hold { margin-left: 0.45em; }
+
+    /* POS-1726: THE FULL-PAGE TAB (html.c-full, set in <head> from `full=1`). The town's own chrome is the layout's and is not changed: this page hides it
+       here. Then nothing but the one conversation: its place as the title, its speakers, its lines at a reading measure, one quiet way back. */
+    html.c-full .pm-townhead, html.c-full .pm-chiprow, html.c-full .pm-doorfoot, html.c-full .pm-likeness, html.c-full .pm-tut, html.c-full .pm-totop { display: none !important; }
+    html.c-full body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #1b2440 0%, #0d1322 55%, #090c16 100%) fixed #090c16; }
+    html.c-full body > main, html.c-full .pm-shell { max-width: none; margin: 0; padding: 0; }
+    html.c-full main.convo { max-width: none; margin: 0; padding: clamp(1.4rem, 5vw, 3.5rem) 16px 5rem; box-sizing: border-box; }
+    html.c-full .convo > *:not([data-selected]) { display: none !important; }
+    html.c-full .convo > [data-selected] { max-width: 44rem; margin: 0 auto; }
+    html.c-full .convo .c-selected { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+    html.c-full .convo .c-selected-back {
+      margin: 0 0 2.4rem; font: 0.74rem/1.4 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase;
+      color: rgba(232, 196, 139, 0.6); border-bottom-color: rgba(232, 196, 139, 0.25);
+    }
+    html.c-full .convo .c-selected-back:hover { color: var(--pm-gold-bright); }
+    html.c-full .convo [data-selected-place] {
+      display: block; margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.7rem); line-height: 1.15; letter-spacing: 0.005em; color: #f6e6c4;
+    }
+    html.c-full .convo .c-selected > .c-chip { margin: 0 0 0.4rem; }
+    /* the reader's room step draws its own header and the page's place line stands down for it (CORE-177); with the whole room drawn here instead, the
+       page's place line and live mark are the title again */
+    html.c-full .convo .c-selected.is-room-step:has([data-full-room]) [data-selected-place] { display: block; }
+    html.c-full .convo .c-selected.is-room-step:has([data-full-room]) > .c-chip { display: inline-flex; }
+    html.c-full .convo .c-selected > .c-people, html.c-full .convo .c-full-room > .c-people { margin: 0.8rem 0 2rem; font-size: 0.88rem; }
+    html.c-full .convo .c-full-room .c-voices, html.c-full .convo [data-selected] .c-voices { max-height: none; overflow: visible; }
+    html.c-full .convo .c-full-room .c-voice { padding-top: 1.1rem; padding-bottom: 1.1rem; }
+    html.c-full .convo .c-full-room .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; }
+    html.c-full .convo .c-circles { font-size: 1.06rem; line-height: 1.7; }
+    html.c-full .convo .c-full-fresh { margin: 1.2rem 0 0; }
+    html.c-full .convo .c-full-fresh[hidden] { display: none; }
+    /* FORK C: no speaking box in the tab, unless the prototype's switch says it is here too */
+    html.c-full .convo [data-selected] .c-say { display: none; }
+    html.c-full[data-proto-box="here"] .convo [data-selected] .c-say { display: block; margin-top: 2.6rem; }
+    html.c-full .c-proto { margin-top: 0.8rem; }
     .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
     /* the line keeps the page's reading column, as the rooms do: auto sides, so global.css's `main > *` centres it in the shell's width (POS-1503) */
     .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 auto 1rem; color: #b9ad93; font-size: 0.9rem; }

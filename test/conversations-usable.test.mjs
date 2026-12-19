@@ -83,12 +83,35 @@ test("BUILT PAGE: a dist-town build newer than the page carries no prototype swi
 
 // ── 2b. a card's "Open room" (POS-1726, Darko on the prototype: "next to pin, we should have the ability to open a page dedicated to that conversation") ──
 
-test("TEXT PIN: a card with an id carries one 'Open room' link to the page's own ?room= view, its label in one constant, its address set again by the reconcile", () => {
+test("TEXT PIN: a card with an id carries one 'Open room' link to the page's own ?room= view in its full-page mode, in a new tab; a line's Open goes to its circle's", () => {
+  // Darko, 2026-12-19: "both Open Room and Open should A) open in a new tab, and B) that tab should be solely dedicated to showing that conversation"
   assert.match(PAGE, /var ROOM_PAGE_WORDS = "Open room";/, "the label, in one place (it is still being settled)");
-  assert.match(PAGE, /function roomPageHref\(t\) \{ return "\/conversations\/\?room=" \+ encodeURIComponent\(String\(t\.id\)\); \}/, "the address is the existing one-room view, the id encoded");
+  assert.match(PAGE, /function roomPageHref\(t\) \{ return "\/conversations\/\?room=" \+ encodeURIComponent\(String\(t\.id\)\) \+ "&full=1"; \}/, "the existing one-room view, the id encoded, full-page");
+  assert.match(PAGE, /function circlePageHref\(id\) \{ return "\/conversations\/\?full=1#circle-" \+ encodeURIComponent\(String\(id\)\); \}/, "a circle's own view, full-page");
+  assert.match(PAGE, /function newTab\(a\) \{ a\.target = "_blank"; a\.rel = "noopener"; return a; \}/, "a new tab, with no hold on this one");
   assert.match(PAGE, /if \(t\.id\) head\.appendChild\(roomPageLink\(t\)\);\n\s*head\.appendChild\(pinButton\(card\)\);/, "only where the room has an id, and just before Pin");
-  assert.match(PAGE, /var a = el\("a", "c-room-page", ROOM_PAGE_WORDS\);/, "an anchor, so it opens in a new tab like any link");
+  assert.match(PAGE, /var a = el\("a", "c-room-page", ROOM_PAGE_WORDS\);[\s\S]{0,300}return newTab\(a\);/, "an anchor, opening a new tab");
+  assert.match(PAGE, /Array\.prototype\.forEach\.call\(list\.querySelectorAll\("a\[data-circle-open\]"\), newTab\);/, "and each line's Open, after every drawing");
   assert.match(PAGE, /var page = card\.querySelector\("\[data-room-page\]"\);\n\s*if \(page && t\.id && page\.getAttribute\("href"\) !== roomPageHref\(t\)\) page\.setAttribute\("href", roomPageHref\(t\)\);/, "a kept card's link is set in place");
+});
+
+test("TEXT PIN: the full-page mode is set in <head> only for full=1 with a room or a circle, and hides the town's chrome from this page's own styles", () => {
+  const head = /<script is:inline slot="head" data-full-mode>([\s\S]*?)<\/script>/.exec(PAGE);
+  assert.ok(head, "a script slotted into <head>, so nothing flashes before it runs");
+  assert.match(head[1], /if \(q\.get\("full"\) === "1" && \(q\.get\("room"\) \|\| \/\^#circle-\\d\{1,18\}\$\/\.test\(location\.hash\)\)\) document\.documentElement\.classList\.add\("c-full"\);/);
+  // run that line against each address: it is the decision
+  const decide = (search, hash) => { const cls = new Set(); const location = { search, hash }; const document = { documentElement: { classList: { add: (c) => cls.add(c) } } };
+    new Function("location", "document", "URLSearchParams", head[1])(location, document, URLSearchParams); return cls.has("c-full"); };
+  assert.equal(decide("?room=t1-x&full=1", ""), true);
+  assert.equal(decide("?full=1", "#circle-42"), true);
+  assert.equal(decide("?room=t1-x", ""), false, "the ordinary one-room view");
+  assert.equal(decide("?full=1", ""), false, "full with nothing to show is the ordinary page");
+  assert.equal(decide("", "#circle-42"), false, "the ordinary one-circle view");
+  for (const chrome of [".pm-townhead", ".pm-chiprow", ".pm-doorfoot"]) assert.ok(PAGE.includes(`html.c-full ${chrome}`), `the page's own style hides ${chrome}`);
+  // FORK C: Reply only where the box is; FORK D: follow only by the switch
+  assert.match(PAGE, /const readingOnly = \(\) => document\.documentElement\.classList\.contains\("c-full"\) && document\.documentElement\.getAttribute\("data-proto-box"\) !== "here";/);
+  assert.equal((PAGE.match(/tokenIsFresh\(__getTok\(\)\) && !readingOnly\(\)/g) || []).length, 2, "both places Reply is decided");
+  assert.match(PAGE, /var FOLLOW = FULL && document\.documentElement\.getAttribute\("data-proto-follow"\) === "follow";/);
 });
 
 test("INVENTED FIXTURE ANSWERS: a live room the capture did not keep is answered on ?room= from the list's own lines, its circles on ?circle=; anything else is still refused", () => {
