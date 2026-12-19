@@ -35,7 +35,7 @@ const ev = (slug, title, starts, phase, hours = 2, more = {}) => ({
   place: { mark: null, name: "The Invented Green", x: 1, y: 2 }, doors_open: at(starts, -0.5), starts, ends: at(starts, hours), phase,
   starts_in_s: 0, ends_in_s: 0, rsvps: { total: 0, residents: [] }, revised: 0, cancelled: false, ...more,
 });
-const PAST = ["01", "03", "05", "07"].map((d) => ev(`early-${d}`, `An early December gathering (the ${Number(d)}th)`, `2026-12-${d}T19:00:00.000Z`, "ended"));
+const PAST = [["01", "1st"], ["03", "3rd"], ["05", "5th"], ["07", "7th"]].map(([d, nth]) => ev(`early-${d}`, `An early December gathering (the ${nth})`, `2026-12-${d}T19:00:00.000Z`, "ended"));
 const NOV = ev("november-fair", "A November fair", "2026-11-20T19:00:00.000Z", "ended");
 const DEC9 = ev("lantern-mending", "Lantern mending", "2026-12-09T19:00:00.000Z", "ended");
 const DEC11 = ev("quiet-reading", "A quiet reading", "2026-12-11T19:00:00.000Z", "ended");
