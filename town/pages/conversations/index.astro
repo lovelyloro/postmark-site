@@ -1059,7 +1059,19 @@ for (const r of residentRoll as any[]) {
       // timer, never the first paint: the scroll trigger arms on the reader's own wheel, touch, key or pointer); nothing in a hidden tab; a failed read
       // says so and leaves the button, with no retry by itself; an answer without lines leaves the plain sentence and no button. The lines loaded are kept
       // for the room across every poll (the list keeps answering with only its newest), each line once: matched by its id, else its instant and speaker.
-      var EARLIER = {};                 // room id -> { lines, before, remaining, total, source, inflight, failed, none }
+      // ONE READ PER ACT OF THE READER (POS-1726, Wright: "a single fling must not chain through the room"): the `?room=` and `?circle=` reads are paced per
+      // address at the front door and must stay as rare as they are (THE VERSION ASK, below). So a scroll loads once per act: an act is a touch or a pointer
+      // put down, or a wheel or key that comes after the reader's hand has been still for STILL_MS. A read spends the act it was made in, and the act going
+      // on when its answer lands; the next read needs a new act (or a press, which is its own). A fling of many wheel events is one act, and reads once.
+      var HAND = { act: 0, last: 0 };
+      var STILL_MS = 500;
+      ["wheel", "keydown"].forEach(function (e) {
+        window.addEventListener(e, function () { var now = Date.now(); if (now - HAND.last >= STILL_MS) HAND.act++; HAND.last = now; }, { passive: true, capture: true });
+      });
+      ["touchstart", "pointerdown"].forEach(function (e) {
+        window.addEventListener(e, function () { HAND.act++; HAND.last = Date.now(); }, { passive: true, capture: true });
+      });
+      var EARLIER = {};                 // room id -> { lines, before, remaining, total, source, inflight, failed, slowed, spent, none }
       var NEAR_TOP_PX = 160;
       function lineKey(v) { var k = v ? sayKey(v.id) : null; return k !== null ? "s" + k : "p" + String(v && v.at_ms != null ? v.at_ms : v && v.at) + "-" + String(v && v.handle); }
       function lineMs(v) { var n = Number(v && v.at_ms); if (isFinite(n) && n > 0) return n; var d = Date.parse(v && v.at); return isFinite(d) ? d : 0; }
@@ -1089,7 +1101,10 @@ for (const r of residentRoll as any[]) {
         else if (remaining > 0) words += " The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
         else words = st && st.source === "memory" ? "This is as far back as this office's memory of the town's talk goes; this room may hold more than is shown here."
           : st && st.source === "record" ? "This is the start of this room." : "The office didn't say whether anything was said before these.";
-        if (st && st.failed) words += " The earlier messages couldn't be read just now. That is not the same as there being none.";
+        // a refused or slow read (the front door's 429, a 503, no answer in time) is said in the room's own words; the button stays, and nothing asks again
+        // until the reader presses it or scrolls up again
+        if (st && st.failed) words += (st.slowed ? " The office asked this page to wait, so the earlier messages weren't read."
+          : " The earlier messages couldn't be read just now. That is not the same as there being none.") + " Press the button, or scroll up again, to ask once more.";
         var b = box.querySelector("[data-room-earlier-more]");
         var offer = !(st && st.none) && remaining > 0 && cursor !== null && !!window.__pmRoomVoices;
         if (offer && !b) {
@@ -1114,14 +1129,17 @@ for (const r of residentRoll as any[]) {
         var rv = window.__pmRoomVoices;
         if (!rv || typeof rv.read !== "function") return;
         var id = String(t.id);
-        var st = EARLIER[id] || (EARLIER[id] = { lines: [], before: undefined, remaining: null, source: null, inflight: false, failed: false, none: false });
-        if (st.inflight || st.none || (st.failed && !pressed)) return;
+        var st = EARLIER[id] || (EARLIER[id] = { lines: [], before: undefined, remaining: null, source: null, inflight: false, failed: false, slowed: false, spent: 0, none: false });
+        if (st.inflight || st.none) return;
+        // a scroll reads only in an act of the reader's that no read has spent (ONE READ PER ACT, above); a press is its own act
+        if (!pressed && HAND.act <= st.spent) return;
         var cursor = st.lines.length ? st.before : servedCursor(t);
         if (cursor === null || cursor === undefined || (st.lines.length && !(st.remaining > 0))) return;
-        st.inflight = true; st.failed = false;
+        st.inflight = true; st.failed = false; st.slowed = false; st.spent = HAND.act;
         drawEarlier(card, card.__t);
         rv.read(id, cursor).then(function (got) {
           st.inflight = false;
+          st.spent = HAND.act;                                  // the act still going on as the answer lands is spent too: a fling reads once
           if (EARLIER[id] !== st) return;                       // the room's card left the page meanwhile
           if (!got) { st.none = true; drawEarlier(card, card.__t); return; }
           var hold = holdPlace(card);
@@ -1136,10 +1154,13 @@ for (const r of residentRoll as any[]) {
           drawRoom(card, card.__t, false);
           drawEarlier(card, card.__t);
           hold();
-        }, function () {
+        }, function (err) {
           st.inflight = false;
+          st.spent = HAND.act;
           if (EARLIER[id] !== st) return;
           st.failed = true;
+          // the front door's "slow down" (429) is said as that; a bounce (503), no answer in time, the network: couldn't be read
+          st.slowed = !!err && err.status === 429;
           drawEarlier(card, card.__t);
         });
       }
@@ -2555,15 +2576,24 @@ for (const r of residentRoll as any[]) {
     window.__pmRoomDrawing = createRoomDrawing;
     document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
     // POS-1726: the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
-    // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws. The inline script's
-    // EARLIER block makes it only on a reader's press or scroll.
+    // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws, carrying `status`
+    // (the office's number, "timeout" when no answer came in EARLIER_WAIT_MS, "network" otherwise), so the room can say which. It never asks again by
+    // itself. The inline script's EARLIER block makes it only on a reader's press or scroll, once per act.
+    const EARLIER_WAIT_MS = 15000;
+    const failed = (status, words) => Object.assign(new Error(words), { status });
     window.__pmRoomVoices = {
       read: async (roomId, before) => {
         const url = roomVoicesUrl(OFFICE_BASE, roomId, before);
-        if (!url || before === null || before === undefined) throw new Error("not a cursor the office served");
-        const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
-        if (res.status !== 200) throw new Error(`the office answered ${res.status}`);
-        return voicesOf(await res.json());
+        if (!url || before === null || before === undefined) throw failed("cursor", "not a cursor the office served");
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), EARLIER_WAIT_MS) : null;
+        try {
+          let res;
+          try { res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: ctl ? ctl.signal : undefined }); }
+          catch (e) { throw ctl && ctl.signal.aborted ? failed("timeout", "the office did not answer in time") : failed("network", "the read did not reach the office"); }
+          if (res.status !== 200) throw failed(res.status, `the office answered ${res.status}`);
+          return voicesOf(await res.json());
+        } finally { if (timer) clearTimeout(timer); }
       },
       coverageOf,
     };

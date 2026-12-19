@@ -1587,9 +1587,16 @@ test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near 
     await q.evalJs(`${MORE}.click(); true`);
     await q.until(`/couldn't be read just now/.test(${EWORDS})`, "the failure, said");
     assert.equal(await q.evalJs(`!!${MORE} && ${MORE}.textContent === "Show 20 earlier messages"`), true, "the button stays");
+    assert.match(await q.evalJs(EWORDS), /Press the button, or scroll up again, to ask once more\.$/, "and says how to ask again");
+    // nothing asks again by itself (no timer, no poll); a programmatic scroll to the top is no act of the reader's
+    await q.poll();
+    await q.evalJs(`(() => { ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 1200));
+    assert.deepEqual(reads(down), [String(FLAT[0].at_ms)], "no retry by itself");
+    // the reader's own new scroll asks once more (POS-1726: "the next read again needs the reader's own press or scroll")
     await q.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); return true; })()`);
     await new Promise((ok) => setTimeout(ok, 600));
-    assert.deepEqual(reads(down), [String(FLAT[0].at_ms)], "a scroll after a failure does not retry by itself");
+    assert.deepEqual(reads(down), [String(FLAT[0].at_ms), String(FLAT[0].at_ms)], "the reader's new scroll: one more read, of the same served cursor");
     // an office that answers without lines: the plain sentence and no button
   } finally { await q.close(); }
   const bare = { live: [longRoom()], roomVoices: () => ({ status: 200, body: { now: 1, find: { room: roomHeader(ROOM), source: "record" } } }) };
@@ -1600,6 +1607,49 @@ test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near 
     await r.until(`!${MORE}`, "an answer without lines takes the button away");
     assert.equal(await r.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here. The 20 said before them are not shown on this page.");
   } finally { await r.close(); }
+});
+
+// ONE READ PER ACT (POS-1726, Wright: "a single fling must not chain through the room"; the `?room=` reads are paced per address at the front door and must
+// stay as rare as they are). A fling is many wheel events with no pause; it reads once, however often it brings the top near. The next read needs a new act.
+const fling = (n, gapMs) => `(async () => { for (let i = 0; i < ${n}; i++) { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); await new Promise((ok) => setTimeout(ok, ${gapMs})); } return true; })()`;
+test("POS-1726 · EARLIER MESSAGES, ONE READ PER ACT: one fling of many wheel events makes exactly one read; a second, separate scroll makes the next; a 429 is said in the room's words, keeps the button, and is not retried by itself", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    await p.styled();
+    // one fling: 40 wheel events, 40 ms apart (1.6 s of the reader's hand never still), each bringing the top of the lines near
+    await p.evalJs(fling(40, 40));
+    await p.until(`${ROWS}.length >= ${FLAT.length + 10}`, "the first earlier page");
+    await new Promise((ok) => setTimeout(ok, 300));
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms)], "one fling, ONE read, though it brought the top near forty times and its answer landed mid-fling");
+    assert.equal(await p.evalJs(`!!${MORE} && ${MORE}.textContent`), "Show 10 earlier messages", "the next page waits for the reader");
+    // the hand is still: nothing more
+    await new Promise((ok) => setTimeout(ok, 900));
+    assert.equal(reads(state).length, 1, "nothing read while the hand is still");
+    // a second, separate scroll: the next read, of the cursor the last answer served
+    await p.evalJs(fling(10, 40));
+    await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "the second earlier page");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(EARLY[10].at_ms)], "a new act, ONE more read");
+  } finally { await p.close(); }
+  // the front door's "slow down": said as that, the button kept, no read until the reader's own next act
+  const slow = { live: [longRoom()], roomVoices: () => ({ status: 429, body: { error: "slow_down" } }) };
+  const q = await openPage(b, base, { office: makeOffice(slow), view: "flat", height: 700 });
+  try {
+    await q.until(`!!${MORE}`, "the button");
+    await q.styled();
+    await q.evalJs(fling(30, 40));
+    await q.until(`/asked this page to wait/.test(${EWORDS})`, "the refusal, said");
+    assert.equal(await q.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here; the 20 said before them are not shown yet. The office asked this page to wait, so the earlier messages weren't read. Press the button, or scroll up again, to ask once more.");
+    assert.equal(await q.evalJs(`!!${MORE} && ${MORE}.textContent`), "Show 20 earlier messages", "the button stays");
+    await q.poll();
+    await new Promise((ok) => setTimeout(ok, 1200));
+    assert.equal(reads(slow).length, 1, "one fling, one refused read, and no retry by itself (no timer, no poll)");
+    await q.evalJs(`${MORE}.click(); true`);
+    await new Promise((ok) => setTimeout(ok, 600));
+    assert.equal(reads(slow).length, 2, "the reader's press asks once more");
+  } finally { await q.close(); }
 });
 
 // the page's own styles, in before the first paint (the harness serves the page bare): a room's pane is then the scroll box it is on the page when first drawn
