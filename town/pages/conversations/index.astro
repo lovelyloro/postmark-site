@@ -1183,23 +1183,40 @@ for (const r of residentRoll as any[]) {
         };
       }
       // the scroll trigger: armed only by the reader's own hand (wheel, touch, key, pointer), so no paint or programmatic scroll ever loads by itself
+      // A reader already AT the top scrolls up and nothing scrolls, so no scroll event comes: their upward wheel, touch drag or key there is the act itself
+      // (an upward wheel, a key that scrolls up outside a field the reader is typing in; ONE READ PER ACT still holds)
+      function upward(e) {
+        if (!e) return false;
+        if (e.type === "wheel") return e.deltaY < 0;
+        if (e.type === "keydown") {
+          var tg = e.target, typing = tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || ""));
+          return !typing && (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home");
+        }
+        return e.type === "touchmove";
+      }
       function armEarlier(card, list) {
-        var armed = false, arm = function () { armed = true; };
-        ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (e) { list.addEventListener(e, arm, { passive: true }); });
-        list.addEventListener("scroll", function () {
+        var armed = false;
+        var near = function () {
           if (!armed || document.documentElement.classList.contains("c-full")) return;
           if (list.scrollTop <= NEAR_TOP_PX && card.querySelector("[data-room-earlier-more]")) loadEarlier(card, false);
-        }, { passive: true });
+        };
+        ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
+          list.addEventListener(e, function (ev) { armed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) near(); }, { passive: true });
+        });
+        list.addEventListener("scroll", near, { passive: true });
       }
       if (document.documentElement.classList.contains("c-full")) {
         var pageArmed = false;
-        ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (e) { window.addEventListener(e, function () { pageArmed = true; }, { passive: true }); });
-        window.addEventListener("scroll", function () {
+        var pageNear = function () {
           if (!pageArmed) return;
           var card = document.querySelector("[data-live] > .c-thread, [data-closed] > .c-thread");
           var list = card && card.querySelector(".c-voices");
           if (list && card.querySelector("[data-room-earlier-more]") && list.getBoundingClientRect().top > -NEAR_TOP_PX) loadEarlier(card, false);
-        }, { passive: true });
+        };
+        ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
+          window.addEventListener(e, function (ev) { pageArmed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) pageNear(); }, { passive: true });
+        });
+        window.addEventListener("scroll", pageNear, { passive: true });
       }
 
       // A kept card moves only its numbers: place, live chip, counts, last, people. Nothing a reader is standing on is rebuilt.

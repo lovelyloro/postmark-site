@@ -1628,10 +1628,16 @@ test("POS-1726 · EARLIER MESSAGES, ONE READ PER ACT: one fling of many wheel ev
     // the hand is still: nothing more
     await new Promise((ok) => setTimeout(ok, 900));
     assert.equal(reads(state).length, 1, "nothing read while the hand is still");
-    // a second, separate scroll: the next read, of the cursor the last answer served
-    await p.evalJs(fling(10, 40));
+    // a second, separate scroll, by a reader already at the very top: their wheel scrolls nothing, so no scroll event comes, and the wheel is the act
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 0; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 700));      // that scroll's event comes and goes: it is no act of the reader's
+    assert.equal(reads(state).length, 1, "a scroll the page made reads nothing");
+    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: 400 })); return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 300));
+    assert.equal(reads(state).length, 1, "a wheel DOWN at the top reads nothing");
+    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); return true; })()`);
     await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "the second earlier page");
-    assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(EARLY[10].at_ms)], "a new act, ONE more read");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(EARLY[10].at_ms)], "a new act, ONE more read, of the cursor the last answer served");
   } finally { await p.close(); }
   // the front door's "slow down": said as that, the button kept, no read until the reader's own next act
   const slow = { live: [longRoom()], roomVoices: () => ({ status: 429, body: { error: "slow_down" } }) };
