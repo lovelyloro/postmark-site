@@ -79,7 +79,7 @@ function rig(off, { fail = false } = {}) {
     const body = off.answer(url);
     ok({ ok: true, json: () => Promise.resolve(body) });
   });
-  const paint = (b, threads) => { b.children.length = 0; painted.push((threads ?? []).map((t) => t.id)); };
+  const paint = (b, threads, emptyWords) => { b.children.length = 0; painted.push((threads ?? []).map((t) => t.id)); painted.words = emptyWords; };
   const make = new Function("API", "fetch", "paint", "closedBox", "document", `${elSrc}\n${block}
     return { get closedList() { return closedList; }, get earlierInfo() { return earlierInfo; }, get cursor() { return cursor; }, get trail() { return trail; },
              get pageNote() { return pageNote; }, get olderLine() { return olderLine; }, isExhausted,
@@ -108,7 +108,10 @@ test("empty memory: the page still offers Show earlier, and it reaches the recor
   const { state, box, poll, painted } = rig(off);
   poll();
   assert.deepEqual(painted.at(-1), [], "memory holds no finished thread");
-  assert.deepEqual(labels(box), ["Show earlier"], "the button is there with nothing to count back from");
+  // (until 2026-12-19 this button said "Show earlier" here too; POS-1726 row 8 names it for what it reads when nothing finished is held, and the
+  // empty words say the earlier ones are in the record)
+  assert.deepEqual(labels(box), ["Read earlier conversations from the record"], "the button is there with nothing to count back from, named for what it reads");
+  assert.equal(painted.words, "Nothing has gone quiet in the office's recent memory. Earlier conversations are kept in the town's record.", "and the list says where the earlier ones are");
   state.showEarlier();
   await flush();
   assert.equal(new URL("http://x" + off.asked.at(-1)).searchParams.get("before"), EVER, "asked from the end of time");

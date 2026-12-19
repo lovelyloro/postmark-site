@@ -179,7 +179,7 @@ const LINES = () => [
 ];
 const thread = (lines = LINES()) => ({ id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, started: lines[0].at, latest: lines.at(-1).at, voice_count: lines.length,
   participants: [...new Set(lines.map((l) => l.handle))], voices: lines });
-const conversations = (threads) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-10T06:00:00.000Z", live: threads, closed: [], pinned: [], earlier: { source: "memory", remaining: 0, before: null } });
+const conversations = (threads, pinned = []) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-10T06:00:00.000Z", live: threads, closed: [], pinned, earlier: { source: "memory", remaining: 0, before: null } });
 // where the apex's bare read stands each resident (postmark-office GET /world/apex?handle=…&read_shape=v2: `you.at`, `you.here`); a resident absent
 // from this table is one the office refuses to read
 const PLACES = { "moss-tern": { at: { x: 812, y: -240 }, here: "the Swallets" }, "ink-wren": { at: { x: 1400, y: 5600 }, here: "aboard the Post Office" } };
@@ -187,7 +187,8 @@ const PLACES = { "moss-tern": { at: { x: 812, y: -240 }, here: "the Swallets" },
 function makeOffice(state) {
   state.said = []; state.listens = []; state.places = [];
   return (method, path, body) => {
-    if (path.startsWith("/world/conversations?closed=") || path === "/world/conversations") return { status: 200, body: conversations(state.live) };
+    if (path.startsWith("/world/conversations?closed=") || path === "/world/conversations") return { status: 200, body: conversations(state.live, state.pinned) };
+    if (path === "/me" && state.signedOut) return { status: 401, body: { error: "bounce", code: 401, defect: "not signed in" } };
     let m;
     if ((m = /^\/world\/conversations\?circle=(\d+)/.exec(path))) {
       const lines = state.live[0].voices.map((v) => ({ ...v, depth: v.reply_to ? 1 : 0 })).filter((v) => v.circle === Number(m[1]));
@@ -210,6 +211,7 @@ function makeOffice(state) {
       if (state.refuseOther && b.reply_to != null) return { status: 422, body: { spoke: false, error: "bounce", code: 422, defect: "you just spoke", hint: "a voice every 15 seconds — try again in 9s" } };
       if (state.refuseRoom && b.reply_to != null) return { status: 422, body: { spoke: false, error: "bounce", code: 422, defect: `say ${b.reply_to} is not in the room you are speaking into`, hint: "a reply must come from the same room as the say it answers (call 21)" } };
       const who = b.human ? b.with : b.handle;
+      if (typeof state.onSaid === "function") state.onSaid(b, 61100 + state.said.length);   // a test that wants the said line to land in the room (POS-1726)
       return { status: 200, body: { spoke: true, where: { place: PLACES[who]?.here ?? "the Swallets", ...(PLACES[who]?.at ?? { x: 812, y: -240 }) }, listeners: ["pica"], ...(b.human ? { standing_with: who } : {}), said: { id: 61100 + state.said.length, ...(b.reply_to ? { reply_to: b.reply_to } : {}) } } };
     }
     return { status: 404, body: { error: "bounce", code: 404 } };
@@ -661,4 +663,112 @@ test("POS-1595: another login, a resident who has left, an unreadable value or a
       assert.equal(await p.evalJs(AS), "ink-wren", "storage off: nothing kept, so the reload opens on the first voice as before");
     } finally { await p.close(); }
   }
+});
+
+// ── POS-1726, A Usable Conversations Page: the prototype's first pass, run in the same harness (the page's <main> and its scripts; the dev-only
+//    "Prototype switches" bar sits outside <main>, so here every fork is at its default: notices folded, a resident's place only once the office says) ──
+
+const WHO = `document.querySelector("[data-say-who]").textContent`;
+const GATES = `(() => { const v = (s) => { const n = document.querySelector(s); return !!n && !n.hidden; }; return { out: v("[data-say-signedout]"), visitor: v("[data-say-visitor]"), form: v("[data-say-form]") }; })()`;
+
+test("POS-1726: the four sign-in states still render (signed out, nobody at home, one resident, two), each with the room, and the box's one sentence where there is a box", async () => {
+  const { b, base } = await boot();
+  const cases = [
+    { as: "out", state: { signedOut: true }, init: `localStorage.removeItem("pm.oauth.token");`, gates: { out: true, visitor: false, form: false } },
+    { as: "visitor", state: { me: { household: "nobody-login", visitor: true, handles: [] } }, gates: { out: false, visitor: true, form: false } },
+    { as: "one", state: { me: { handles: ["moss-tern"], household: "tern-login", households: { "moss-tern": { slug: "tern-hollow" } } } }, gates: { out: false, visitor: false, form: true }, who: /^You are speaking as (Moss Tern|moss-tern)\. The office says where (Moss Tern|moss-tern) stands when your line is heard\.$/ },
+    { as: "many", state: {}, gates: { out: false, visitor: false, form: true }, who: /^You are speaking as (Ink Wren|ink-wren)\. / },
+  ];
+  for (const c of cases) {
+    const state = { live: [thread()], ...c.state };
+    const p = await openPage(b, base, { office: makeOffice(state), init: c.init ?? "" });
+    try {
+      await p.until(`!!${CARD}?.querySelector(".c-voice")`, `${c.as}: the room and its lines`);
+      await p.until(`(() => { const g = ${GATES}; return g.out || g.visitor || g.form; })()`, `${c.as}: the box's state`);
+      assert.deepEqual(await p.evalJs(GATES), c.gates, `${c.as}: exactly its gate`);
+      if (c.who) {
+        await p.until(`${c.who}.test(${WHO})`, `${c.as}: the sentence`);
+        assert.match(await p.evalJs(WHO), c.who);
+        assert.deepEqual(state.places, [], `${c.as}: speaking as a resident, no place is asked for (Fork B's default)`);
+      }
+      assert.equal(await p.evalJs(`document.querySelectorAll("[data-proto-bar], [data-proto-key]").length`), 0, `${c.as}: no prototype switch in the page's own markup`);
+    } finally { await p.close(); }
+  }
+});
+
+test("POS-1726 rows 3 and 4: speaking as yourself with nobody chosen, Speak can't be pressed and says why; choosing a resident opens it, and the sentence says beside whom and where", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(SAY, "the speak box");
+    await asHuman(p);
+    await p.until(`document.querySelector("[data-say-send]").disabled && !document.querySelector("[data-say-why]").hidden`, "a Speak that can't be pressed, with its reason");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-why]").textContent`), "Choose which of your residents you stand beside, above; then Speak opens.");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-send]").getAttribute("aria-describedby")`), "c-say-why", "the reason is Speak's description");
+    assert.match(await p.evalJs(WHO), /^You are speaking as yourself\. Choose which of your residents you stand beside\.$/);
+    await chooseBeside(p, "moss-tern");
+    await p.until(`!document.querySelector("[data-say-send]").disabled && document.querySelector("[data-say-why]").hidden`, "Speak opens, and the reason goes");
+    await p.until(`/beside (Moss Tern|moss-tern), in the Swallets\\.$/.test(${WHO})`, "the sentence with the apex's place");
+    assert.deepEqual(state.places, ["moss-tern"], "the one read the box has always made for a shoulder, and no other");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 row 5: a refused say says 'Not said.' and keeps the draft in the box; a say that lands says 'Said.', empties the box, and marks your own line in the room", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()], refuseRoom: true };
+  state.onSaid = (body, id) => { state.live = [thread([...LINES(), line(id, body.handle, body.text, 6)])]; };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(SAY, "the speak box");
+    await OPEN(p);
+    await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+    await p.evalJs(`${ROW(61004)}.querySelector("[data-reply]").click(); true`);
+    await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+    assert.match(await p.evalJs(`document.querySelector("[data-say-reply-clear]").textContent`), /^Stop replying$/, "the way out says what it does");
+    const draft = "words the office refuses, kept";
+    await sendSay(p, draft);
+    await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
+    const bounce = await p.evalJs(`document.querySelector("[data-say-bounce]").textContent`);
+    assert.match(bounce, /^Not said\. /, "a refusal opens with its verdict");
+    assert.match(bounce, /Your words are still in the box\.$/);
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), draft, "the refused draft is still in the box, word for word");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-heard]").hidden`), true, "and no success is shown");
+    // let it go, and say something that lands
+    await p.evalJs(`document.querySelector("[data-say-reply-clear]").click(); true`);
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), draft, "letting the reply go keeps the draft too");
+    state.refuseRoom = false;
+    await sendSay(p, "a line that lands");
+    await p.until(`!document.querySelector("[data-say-heard]").hidden`, "the success");
+    assert.match(await p.evalJs(`document.querySelector("[data-say-heard]").textContent`), /^Said\. Heard in|^Said\. Heard at/, "a success opens with its verdict");
+    assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "", "a say that landed empties the box");
+    await p.until(`!!${ROW(61102)}?.classList.contains("is-mine")`, "your own line, marked in the room");
+    assert.equal(await p.evalJs(`document.querySelectorAll(".c-voice.is-mine").length`), 1, "only your line is marked");
+    assert.equal(await p.evalJs(`!!document.querySelector("[data-say-heard] .c-say-find")`), true, "and the success offers to show it");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
+  const { b, base } = await boot();
+  const pinned = [
+    { id: "pica/a-reading", title: "NOW at the Quay: a reading, until 2027-01-06 23:00Z", place: "the Quay", text: "An invented notice's body.", announcements: [] },
+    { id: "seth/a-supper", title: "NOW at the Swallets: a supper", place: "the Swallets", text: "Another invented body.", announcements: [{ at: "2026-12-13T17:16:00.000Z", text: "An invented update." }] },
+  ];
+  const state = { live: [thread()], pinned };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(`document.querySelectorAll("[data-pinned] details.c-pin").length === 2`, "two folded notices");
+    assert.deepEqual(await p.evalJs(`[...document.querySelectorAll("[data-pinned] details.c-pin")].map((d) => d.open)`), [false, false], "folded to their title line");
+    assert.deepEqual(await p.evalJs(`[...document.querySelectorAll("[data-pinned] summary .c-pin-title")].map((h) => h.textContent)`), pinned.map((n) => n.title), "each title line says the notice's title");
+    assert.equal(await p.evalJs(`document.querySelectorAll("[data-pinned] summary .c-pin-more")[1].textContent`), "read · 1 update");
+    await p.evalJs(`document.querySelector("[data-pinned] details.c-pin summary").click(); true`);
+    await p.until(`document.querySelector("[data-pinned] details.c-pin").open`, "the press opens it");
+    await p.evalJs(`window.__pin = document.querySelector("[data-pinned] details.c-pin"); true`);
+    // the next answer moves the room's count (so its paint can be seen) and brings back the same notices
+    state.live = [{ ...thread(), voice_count: 99 }];
+    await p.poll();
+    await p.until(`${CARD}.querySelector("[data-c-count]").textContent === "99 statements"`, "the next answer was painted");
+    assert.equal(await p.evalJs(`document.querySelector("[data-pinned] details.c-pin") === window.__pin && window.__pin.open`), true, "the same notice, still open: the same answer redraws nothing");
+    assert.equal(await p.evalJs(`document.querySelectorAll("[data-pinned] details.c-pin")[1].open`), false, "and the other stays folded");
+  } finally { await p.close(); }
 });

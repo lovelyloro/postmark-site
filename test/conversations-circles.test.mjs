@@ -301,7 +301,7 @@ test("UI-42 · AGO: each message says how long ago it was said (its exact UTC ti
     assert.equal(drawn[50107].text, "2 days ago", "two days old");
     assert.doesNotMatch(drawn[50101].text, /ago|\d{2}:\d{2}Z/, "twenty days old: its date, not an age and NOT a clock");
     // Darko's narrowing: the room's began and latest keep their UTC clock
-    assert.match(await p.evalJs(`${CARD}.querySelector("[data-c-latest]").textContent`), /^latest 2026-11-14 20:14Z$/, "the card's latest is unchanged");
+    assert.match(await p.evalJs(`${CARD}.querySelector("[data-c-latest]").textContent`), /^latest 14 Nov( 2026)?, 20:14 UTC$/, "the card's latest is unchanged");   // (POS-1726 row 7 words; until 2026-12-19 "latest 2026-11-14 20:14Z")
     // THE TICK, in place: three minutes later by the page's clock, the same <time> element reads three minutes older, and the row is the same element too.
     // The page's minute timer and a tab coming back both call the same agoTick; the tab coming back is the one a test can fire without waiting a minute.
     await p.evalJs(`(() => { window.__row = ${CARD}.querySelector('.c-voice[data-say="50114"]'); window.__time = window.__row.querySelector("time.c-ago"); const real = Date.now.bind(Date); Date.now = () => real() + 3 * 60_000; document.dispatchEvent(new Event("visibilitychange")); return true; })()`);
@@ -616,8 +616,10 @@ test(`B · A ROOM LONGER THAN ITS READ (${readerNote}): the card says how many s
     assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the lines the read carries are drawn as any room's are");
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-show]")`, "the way to the earlier conversations");
     // the card says plainly what it holds, what is here, and what the button does
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button lists this room's conversations by their first line.");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "List this room's conversations");
+    // (POS-1726 row 7: until 2026-12-19 the button said "List this room's conversations", and the line "the button lists this room's conversations by
+    // their first line")
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button below lists this room's conversations, earlier ones included, each by its first line.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "Show this room's earlier conversations");
     if (!HAS_READER) return;                    // a pinned World that predates the reader: the last part below (the reader withheld on purpose) is what holds
     await new Promise((ok) => setTimeout(ok, 600));
     assert.deepEqual(findReads(p), [], "nothing was read for it on load");
@@ -1250,8 +1252,10 @@ test("CORE-128: a card's metadata is ONE group above the talk (counts, began, la
     const meta = await p.evalJs(`(() => { const c = ${CARD}; const m = c.querySelector(".c-meta"); return { text: m.textContent.replace(/\\s+/g, " ").trim(), order: [...c.children].map((e) => e.className.split(" ")[0]).slice(0, 4), live: c.querySelectorAll(".c-chip.live").length, groups: c.querySelectorAll(".c-meta").length, whole: c.textContent }; })()`);
     assert.match(meta.text, /14 statements/);
     assert.match(meta.text, /4 speakers/);
-    assert.match(meta.text, /began 2026-11-14 20:01Z/);
-    assert.match(meta.text, /latest 2026-11-14 20:14Z/);
+    // (POS-1726 row 7: the same dates and UTC clock in words; until 2026-12-19 "began 2026-11-14 20:01Z", and the grid numbers led the line)
+    assert.match(meta.text, /began 14 Nov( 2026)?, 20:01 UTC/);
+    assert.match(meta.text, /latest 14 Nov( 2026)?, 20:14 UTC/);
+    assert.doesNotMatch(meta.text, /\b0,0\b/, "the grid numbers (this room's 0,0) are the place link's title now, not the card's words");
     assert.doesNotMatch(meta.whole.split("There is")[0], /\blast \d+[smhd] ago\b|\bjust now\b/, "no relative 'last … ago / now' narration in the card's metadata");
     assert.deepEqual(meta.order.slice(0, 3), ["c-thread-head", "c-meta", "c-people"], "title/live, then the metadata, then the speakers, all above the talk");
     assert.equal(meta.live, 1, "the live mark once");
@@ -1275,7 +1279,7 @@ test("CORE-128: a card's metadata is ONE group above the talk (counts, began, la
     // a poll with new talk moves the numbers in place and does not rebuild the speakers
     state.live = [{ ...withHuman, voice_count: 15, latest: "2026-11-14T20:16:00.000Z" }];
     await p.tick();
-    await p.until(`${CARD}.querySelector("[data-c-count]").textContent === "15 statements" && ${CARD}.querySelector("[data-c-latest]").textContent === "latest 2026-11-14 20:16Z"`, "the numbers moved in place");
+    await p.until(`${CARD}.querySelector("[data-c-count]").textContent === "15 statements" && /^latest 14 Nov( 2026)?, 20:16 UTC$/.test(${CARD}.querySelector("[data-c-latest]").textContent)`, "the numbers moved in place");
     assert.equal(await p.evalJs(`${CARD}.querySelector(".c-person a.c-who") === window.__link`), true, "the speakers were not rebuilt by the poll");
   } finally { RESIDENTS_META = null; RESIDENTS_META_DELAY_MS = 0; await p.close(); }
 });
@@ -1499,8 +1503,8 @@ test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so and 
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
     assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "the lines the read carries, without circles");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button lists this room's conversations by their first line.");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "List this room's conversations", "the World's list, by its own words: not 'flat'");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button below lists this room's conversations, earlier ones included, each by its first line.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "Show this room's earlier conversations", "the World's list, by its own words: not 'flat' (POS-1726 row 7's name)");
     assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
   } finally { await p.close(); }
 });
