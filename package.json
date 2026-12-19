@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "astro dev --config astro.config.town.mjs",
+    "dev:conversations": "node tools/dev-conversations.mjs",
     "fetch:postmark": "node tools/fetch-town.mjs",
     "build": "astro build --config astro.config.town.mjs",
     "clean": "node tools/clean-dist.mjs",
