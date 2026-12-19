@@ -2916,10 +2916,12 @@ for (const r of residentRoll as any[]) {
         let unspentRoom = (circle === null || circle === undefined) && primed && typeof primed === "object" && primed.find && typeof primed.find === "object"
           && primed.find.room && String(primed.find.room.id) === String(roomId) ? primed : null;
         const source = {
-          room: async (id) => {
-            if (unspentLink) { const body = unspentLink; unspentLink = null; return noted(body); }
-            if (unspentRoom && String(id) === String(roomId)) { const body = unspentRoom; unspentRoom = null; return noted(body); }
-            return noted(await office.room(id));
+          // postmark#5395: a full room's later NAMED page is asked by the `after` its own `circles.elsewhere_next` served; a primed answer is the first page only
+          room: async (id, after) => {
+            const first = after === undefined || after === null || after === "";
+            if (unspentLink && first) { const body = unspentLink; unspentLink = null; return noted(body); }
+            if (unspentRoom && first && String(id) === String(roomId)) { const body = unspentRoom; unspentRoom = null; return noted(body); }
+            return noted(await office.room(id, first ? undefined : after));
           },
           circle: async (id, after) => {
             const first = after === undefined || after === null || after === "";

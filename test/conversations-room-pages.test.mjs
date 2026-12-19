@@ -12,6 +12,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { officeSource, roomUrl } from "../src/lib/circle-reader-mount.mjs";
 
 const ROOM = "t1797000000000-wren";
@@ -33,4 +34,28 @@ test("#5395: officeSource.room(id, after) asks that page, and a cursor it cannot
   assert.deepEqual(await src.room(ROOM, 70005), body);
   await assert.rejects(src.room(ROOM, "nope"), /not an address/);
   assert.deepEqual(asked, [`/api/world/conversations?room=${ROOM}`, `/api/world/conversations?room=${ROOM}&after=70005`], "nothing was asked for the bad cursor");
+});
+
+// The Conversations page does not hand the reader the adapter's source directly: it wraps it (town/pages/conversations/index.astro, the reader's `source`),
+// to spend a room answer it already holds (POS-1429) and to read captions. That wrapper must carry `after` too, or the page asks page one again for every
+// "Show more" and the reader falls back to the bare buttons (caught on the BUILT page while making the pictures for #5395). The block is run as written.
+const PAGE = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8");
+function pageSource({ primedRoom = null } = {}) {
+  const m = /\n(\s*)const source = \{\n([\s\S]*?)\n\1\};/.exec(PAGE);
+  assert.ok(m, "the Conversations page still builds the reader's source as `const source = { … }`");
+  const asked = [];
+  const office = { room: async (id, after) => { asked.push(["room", id, after]); return { find: { circles: {}, asked: after ?? null } }; }, circle: async () => ({ find: {} }) };
+  // eslint-disable-next-line no-new-func
+  const source = new Function("office", "noted", "state", `let unspentRoom = state.primedRoom; let unspent = null; const circle = null; const onCircleRead = null;\nreturn {\n${m[2]}\n};`)(office, (b) => b, { primedRoom });
+  return { source, asked };
+}
+
+test("#5395: the Conversations page's own source carries a served `after` to the office, and spends its primed room on the first page only", async () => {
+  const primed = { find: { circles: {}, primed: true } };
+  const { source, asked } = pageSource({ primedRoom: primed });
+  assert.equal(await source.room("t1-wren", 70018).then((b) => b.find.asked), 70018, "a later page is asked of the office even while the primed first page is unspent");
+  assert.equal(await source.room("t1-wren"), primed, "the first page is the primed answer, spent once");
+  await source.room("t1-wren");
+  await source.room("t1-wren", null);
+  assert.deepEqual(asked, [["room", "t1-wren", 70018], ["room", "t1-wren", undefined], ["room", "t1-wren", undefined]]);
 });
