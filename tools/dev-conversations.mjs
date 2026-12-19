@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const scenario = process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "mixed";
 const rest = process.argv.slice(process.argv[2] && !process.argv[2].startsWith("-") ? 3 : 2);
-const astro = createRequire(join(root, "package.json")).resolve("astro/astro.js");
+// astro's package exports no launcher path, so its bin file is found beside its package.json
+const astro = join(dirname(createRequire(join(root, "package.json")).resolve("astro/package.json")), "bin", "astro.mjs");
 
 const child = spawn(process.execPath, [astro, "dev", "--config", "astro.config.town.mjs", ...rest], {
   cwd: root,
