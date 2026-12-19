@@ -255,7 +255,7 @@ test("the profile read is the island's errand, asked once per handle", () => {
     "one read per handle for the life of the mount");
   assert.match(island, /const r = await fetch\(OFFICE \+ "\/residents\/" \+ handle, \{ headers: \{ accept: "application\/json" \} \}\);/,
     "and it is GET /residents/{handle} — a door that already exists, read keylessly because a resident's card is public");
-  assert.match(island, /dispatch, readTerms, refresh: door, readVoices, readResident,/,
+  assert.match(island, /dispatch, readTerms, refresh: door, readVoices: ear \? ear\.read : readVoices, readResident,/,
     "handed to the mount beside the other reads");
 });
 

@@ -11,6 +11,13 @@
 // that is never released after a rejection, a non-OK answer or a throw; a wait that does not grow, does not cap, or does not return to 7000 after a
 // success; a failure that settles in a hidden tab and starts the poll again; a tab that comes back with a burst; a notice that says the town is
 // quiet instead of that the page is waiting to retry; or POLL_MS / its sentence changed.
+//
+// POS-1522, THE CHEAP QUESTION FIRST. An ask is now two steps: GET …/world/conversations/version ({ v }), then the list ONLY when `v` moved, with `v` in
+// the list's query so nginx's thirty-second copy of an older list cannot answer it. The tests at the end hold it: an unmoved `v` fetches no list; a
+// moved one fetches the list under the new `v`; an office with no version read (a 404, an answer with no `v`) is polled exactly as before and asked
+// for the version again only after five minutes; a version ask that merely failed falls back for that one ask; and the two steps are ONE ask to the
+// scheduler. FALSIFIERS: a list fetched on an unmoved `v`; a moved `v` answered from the held list; a `v` missing from the list's query; a 404 that
+// is asked again at every poll (two requests a poll, for ever); a failed version ask that turns the version off; a second ask let out between the steps.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -51,9 +58,13 @@ function rig({ hidden = false } = {}) {
   return { clock, env, asks, poller, advance, flush };
 }
 
-test("the page keeps its pace and its sentence: POLL_MS is 7000 and the page still says it refreshes every N seconds from it", () => {
+// LAW POS-1522/a (Darko, 2026-12-11, "Yes, those words"): the Conversations page's sentence becomes "This page checks for new talk every 7 seconds."
+// Until 2026-12-12 this test pinned the old words, "This page refreshes every 7 seconds."
+test("the page keeps its pace and its sentence: POLL_MS is 7000 and the page says it checks for new talk every N seconds from it", () => {
   assert.match(page, /var POLL_MS = 7000;/);
-  assert.match(page, /This page refreshes every " \+ \(POLL_MS \/ 1000\) \+ " seconds\./);
+  assert.match(page, /This page checks for new talk every " \+ \(POLL_MS \/ 1000\) \+ " seconds\./,
+    'POS-1522/a: "This page checks for new talk every 7 seconds."');
+  assert.equal(/This page refreshes every/.test(page), false, "and the old words are gone from the page");
   assert.deepEqual([...POLL_BACKOFF_MS], [15000, 30000, 60000], "the back-off steps are the issue's 15 → 30 → 60");
   assert.equal(/setInterval\(tick/.test(page), false, "no fixed-interval poll is left: the next ask is armed from the settlement");
 });
@@ -215,9 +226,11 @@ test("the page's main-list ask answers false and SAYS it is waiting to retry (no
   const said = [];
   const held = [];
   let retryMs = 15000;
-  const make = (fetchImpl) => new Function("fetch", "paint", "paintPinned", "holdNewest", "redraw", "refreshReaders", "refreshSelected", "anchorFromHash", "liveBox", "closedBox", "poller", "pageUrl", "POLL_MS", "dials",
+  // (POS-1522: every invented answer below serves the version ask and the list ask alike. None carries a `v`, and none of the failures is a 404, so each
+  // ask is the version ask finding no version read, or failing, and then the list ask the assertions are about.)
+  const make = (fetchImpl) => new Function("fetch", "paint", "paintPinned", "holdNewest", "redraw", "refreshReaders", "refreshSelected", "anchorFromHash", "liveBox", "closedBox", "poller", "pageUrl", "POLL_MS", "dials", "API",
     `var anchored = false, pinNext = true; ${askSrc}\nreturn ask;`)(
-    fetchImpl, (box, threads, words) => said.push([threads, words]), () => {}, () => false, () => {}, () => {}, () => {}, () => {}, "live", "closed", { retryMs: () => retryMs }, () => "/api/world/conversations?closed=40", 7000, null);
+    fetchImpl, (box, threads, words) => said.push([threads, words]), () => {}, () => false, () => {}, () => {}, () => {}, () => {}, "live", "closed", { retryMs: () => retryMs }, () => "/api/world/conversations?closed=40", 7000, null, "/api/world/conversations");
   const body = (b) => ({ ok: true, json: () => Promise.resolve(b) });
   // the office answers
   assert.equal(await make(() => Promise.resolve(body({ live: [], closed: [], pinned: [] })))(), true);
@@ -243,4 +256,203 @@ test("the page's main-list ask answers false and SAYS it is waiting to retry (no
   retryMs = 60000;
   said.length = 0; await make(() => Promise.reject(new Error("x")))();
   assert.match(said[0][1], /waiting 60 seconds to retry/, "the words follow the ladder");
+});
+
+// ── POS-1522: the cheap question first ─────────────────────────────────────────────────────────────────────────────
+
+const LIST = "/api/world/conversations?closed=40";
+const VERSION = "/api/world/conversations/version";
+const answer = (status, b) => ({ ok: status >= 200 && status < 300, status, json: () => (b === undefined ? Promise.reject(new SyntaxError("not json")) : Promise.resolve(b)) });
+const listBody = (n) => ({ live: [{ id: `room-${n}` }], closed: [], pinned: [], earshot_m: 60 });
+
+/**
+ * The page's own ask (the POLL-ASK block), over an invented office. `office(url)` answers each request (an `answer(...)`, a thrown error for a request that
+ * failed, or a promise the test holds); `asked` is every URL fetched, in order; `painted` is every list the page painted (or the words it said instead).
+ * `clock.t` is the page's Date.now(). `poller` is what officeSilent reads its retry wait from.
+ */
+function pageAsk(office, { poller = { retryMs: () => 15000 } } = {}) {
+  const asked = [], painted = [], clock = { t: 1_000_000 };
+  const fetchImpl = (url) => { asked.push(url); try { return Promise.resolve(office(url)); } catch (e) { return Promise.reject(e); } };
+  const dials = { textContent: "" };
+  const ask = new Function("fetch", "paint", "paintPinned", "holdNewest", "redraw", "refreshReaders", "refreshSelected", "anchorFromHash", "liveBox", "closedBox", "poller", "pageUrl", "POLL_MS", "dials", "API", "Date",
+    `var anchored = false, pinNext = true; ${askSrc}\nreturn ask;`)(
+    fetchImpl, (box, threads, words) => painted.push(threads === null ? words : threads), () => {}, () => false, () => {}, () => {}, () => {}, () => {}, "live", "closed", poller, () => LIST, 7000, dials, "/api/world/conversations", { now: () => clock.t });
+  return { ask, asked, painted, clock, dials };
+}
+
+test("VERSION UNCHANGED: no list is fetched; the list already held is painted again, and the ask still answers true", async () => {
+  const p = pageAsk((url) => (url === VERSION ? answer(200, { v: "aaaa" }) : answer(200, listBody(1))));
+  assert.equal(await p.ask(), true);
+  assert.deepEqual(p.asked, [VERSION, `${LIST}&v=aaaa`], "the first ask: the version, then the list under it");
+  for (let i = 0; i < 5; i++) assert.equal(await p.ask(), true, "an unmoved version is an answered ask (the scheduler keeps its pace)");
+  assert.deepEqual(p.asked.slice(2), [VERSION, VERSION, VERSION, VERSION, VERSION], "five more asks: five version asks and NOT ONE list");
+  assert.equal(p.painted.length, 6, "each ask still painted (the faces landing, a hash change and a say repaint through the ask)");
+  for (const threads of p.painted) assert.deepEqual(threads, listBody(1).live, "and what it painted is the list it holds");
+  // LAW POS-1522/a (Darko, 2026-12-11, "Yes, those words"). Until 2026-12-12 this asserted the old "This page refreshes every 7 seconds."
+  assert.match(p.dials.textContent, /This page checks for new talk every 7 seconds\.$/, 'POS-1522/a: the page prints "This page checks for new talk every 7 seconds."');
+});
+
+test("VERSION MOVED: the list is fetched once, with the new version in its query, and that list is what the next unmoved asks repaint", async () => {
+  let v = "aaaa", n = 1;
+  const p = pageAsk((url) => (url === VERSION ? answer(200, { v }) : answer(200, listBody(n))));
+  await p.ask();
+  v = "bb_b-B"; n = 2;                                   // a voice landed: the office's version moved
+  assert.equal(await p.ask(), true);
+  assert.deepEqual(p.asked.slice(2), [VERSION, `${LIST}&v=bb_b-B`], "the moved version is in the list's query: a cache entry of its own, never the old list's");
+  assert.deepEqual(p.painted.at(-1), listBody(2).live, "the new list is on the page");
+  await p.ask();
+  assert.deepEqual(p.asked.slice(4), [VERSION], "and it is fetched once, not at every ask after");
+  assert.deepEqual(p.painted.at(-1), listBody(2).live);
+  // a version is only ever a cache name: whatever the office hands back is sent as one query value, and never as a room or a circle
+  v = "a b&room=x";
+  await p.ask();
+  assert.equal(p.asked.at(-1), `${LIST}&v=a%20b%26room%3Dx`);
+  for (const url of p.asked) assert.doesNotMatch(url, /[?&](room|circle)=/, "the paced ?room= and ?circle= reads are never made by the poll");
+});
+
+test("FALLBACK, AN OFFICE WITH NO VERSION READ (a 404): the list is polled exactly as before, one request an ask, and the version is asked again only after five minutes", async () => {
+  let has = false;
+  const p = pageAsk((url) => (url === VERSION ? (has ? answer(200, { v: "aaaa" }) : answer(404, { error: "bounce", code: 404 })) : answer(200, listBody(1))));
+  assert.equal(await p.ask(), true);
+  assert.deepEqual(p.asked, [VERSION, LIST], "no version read: the list is asked with no `v`, the request the page always made");
+  for (let i = 0; i < 4; i++) { p.clock.t += 7000; assert.equal(await p.ask(), true); }
+  assert.deepEqual(p.asked.slice(2), [LIST, LIST, LIST, LIST], "and every ask after is that ONE request: today's poll, not two requests a poll");
+  assert.equal(p.painted.length, 5, "each of those asks painted what the office sent");
+  // five minutes after the 404, one ask tries the version again; the office is still an older one
+  p.clock.t = 1_000_000 + 5 * 60_000 - 1;
+  await p.ask();
+  assert.equal(p.asked.at(-1), LIST, "one millisecond short of five minutes: still only the list");
+  p.clock.t += 1;
+  await p.ask();
+  assert.deepEqual(p.asked.slice(-2), [VERSION, LIST], "at five minutes the version is asked again, and the list still polled");
+  p.clock.t += 7000;
+  await p.ask();
+  assert.equal(p.asked.at(-1), LIST, "and the five minutes start again");
+  // a newer office is picked up at the next re-probe, with no reload
+  has = true;
+  p.clock.t += 5 * 60_000;
+  await p.ask();
+  assert.deepEqual(p.asked.slice(-2), [VERSION, `${LIST}&v=aaaa`], "the office has the read now: the page is on it");
+  await p.ask();
+  assert.equal(p.asked.at(-1), VERSION, "and an unmoved version fetches nothing");
+});
+
+test("FALLBACK, AN ANSWER THAT IS NOT A VERSION (200 with no `v`, an empty `v`, or not JSON): treated as an office with no version read", async () => {
+  for (const [name, bad] of [["no v", answer(200, { live: [] })], ["empty v", answer(200, { v: "" })], ["v not a string", answer(200, { v: 7 })], ["not JSON", answer(200, undefined)]]) {
+    const p = pageAsk((url) => (url === VERSION ? bad : answer(200, listBody(1))));
+    assert.equal(await p.ask(), true, name);
+    p.clock.t += 7000;
+    assert.equal(await p.ask(), true, name);
+    assert.deepEqual(p.asked, [VERSION, LIST, LIST], `${name}: asked once, then today's poll`);
+  }
+});
+
+test("FALLBACK, A VERSION ASK THAT FAILED (the network, a 500, a 429): that one ask is the plain list ask, and the next ask tries the version again", async () => {
+  for (const [name, fail] of [["a network error", () => { throw new TypeError("Failed to fetch"); }], ["a 500", () => answer(500, {})], ["a 429", () => answer(429, { error: "rate" })]]) {
+    let down = true;
+    const p = pageAsk((url) => (url === VERSION ? (down ? fail() : answer(200, { v: "aaaa" })) : answer(200, listBody(1))));
+    assert.equal(await p.ask(), true, `${name}: the list answered, so the ask is answered`);
+    assert.deepEqual(p.asked, [VERSION, LIST], `${name}: the list is asked with no \`v\``);
+    assert.deepEqual(p.painted.at(-1), listBody(1).live, `${name}: with no list held under a version, the plain list is what is painted`);
+    assert.equal(await p.ask(), true);
+    assert.deepEqual(p.asked.slice(2), [VERSION, LIST], `${name}: a failure is not "no version read": the version is asked again at the very next ask`);
+    down = false;
+    await p.ask();
+    assert.deepEqual(p.asked.slice(4), [VERSION, `${LIST}&v=aaaa`], `${name}: and once it answers the page is on it`);
+  }
+  // AFTER A LIST FETCHED UNDER A VERSION, the plain list is nginx's 30 s copy and can be OLDER: what is PAINTED is never older than what is on the page
+  const said = (at) => ({ live: [{ id: "room", voices: [{ handle: "ann", said: "hi", at_ms: at }] }], closed: [], pinned: [], earshot_m: 60 });
+  let versionDown = false, plainAt = 100;
+  const q = pageAsk((url) => (url === VERSION ? (versionDown ? answer(429, { error: "rate" }) : answer(200, { v: "aaaa" }))
+    : url === `${LIST}&v=aaaa` ? answer(200, said(200)) : answer(200, said(plainAt))));
+  await q.ask();
+  assert.deepEqual(q.painted.at(-1), said(200).live, "the versioned list, whose newest voice is at 200, is on the page");
+  versionDown = true;
+  assert.equal(await q.ask(), true);
+  assert.deepEqual(q.asked.slice(-1), [LIST], "a failed version ask still asks the plain list");
+  assert.deepEqual(q.painted.at(-1), said(200).live, "the plain copy (newest voice 100) is older: the page's own list is painted again, and the voice stays");
+  plainAt = 200;
+  await q.ask();
+  assert.deepEqual(q.painted.at(-1), said(200).live, "a tie keeps the held list");
+  versionDown = false;
+  await q.ask();
+  assert.deepEqual(q.asked.slice(-1), [VERSION], "the held list and its version were kept: an unmoved version fetches nothing");
+  versionDown = true; plainAt = 300;
+  await q.ask();
+  assert.deepEqual(q.painted.at(-1), said(300).live, "a plain copy that IS newer is painted, as before");
+  // when the office is simply down, both steps fail and the ask says what it always said, once
+  const p = pageAsk(() => { throw new TypeError("Failed to fetch"); });
+  assert.equal(await p.ask(), false);
+  assert.deepEqual(p.asked, [VERSION, LIST]);
+  assert.equal(p.painted.length, 1);
+  assert.match(p.painted[0], /isn't answering, so this page is waiting 15 seconds to retry/);
+});
+
+test("THE LIST FAILING UNDER A MOVED VERSION answers false and says so; the next ask fetches that version's list again, and the held list is not lost meanwhile", async () => {
+  let v = "aaaa", listUp = true;
+  const p = pageAsk((url) => (url === VERSION ? answer(200, { v }) : (listUp ? answer(200, listBody(v === "aaaa" ? 1 : 2)) : answer(502, {}))));
+  await p.ask();
+  v = "bbbb"; listUp = false;
+  assert.equal(await p.ask(), false, "the scheduler backs off on this");
+  assert.match(p.painted.at(-1), /isn't answering/);
+  // the list it holds is still the first version's: were the office to name that version again, the page would repaint it with no request
+  v = "aaaa";
+  assert.equal(await p.ask(), true);
+  assert.equal(p.asked.at(-1), VERSION, "the held list was kept through the failure");
+  assert.deepEqual(p.painted.at(-1), listBody(1).live);
+  v = "bbbb"; listUp = true;
+  assert.equal(await p.ask(), true);
+  assert.deepEqual(p.asked.slice(-2), [VERSION, `${LIST}&v=bbbb`], "the version it never got a list for is fetched, not skipped as seen");
+  assert.deepEqual(p.painted.at(-1), listBody(2).live);
+});
+
+test("THE TWO STEPS ARE ONE ASK TO THE SCHEDULER: nothing else is let out between them, the pace runs from the end of the second, and a hidden tab arms nothing", async () => {
+  const held = [];                                       // every request, held until the test answers it
+  const clock = { t: 0, timers: [], next: 1 }, env = { hidden: false };
+  const late = {};
+  const p = pageAsk((url) => new Promise((ok) => held.push({ url, ok })), { poller: { retryMs: () => late.poller.retryMs() } });
+  const poller = late.poller = makePoller({
+    pace: PACE, steps: POLL_BACKOFF_MS, run: p.ask, hidden: () => env.hidden, now: () => clock.t,
+    setT: (fn, ms) => { const id = clock.next++; clock.timers.push({ id, at: clock.t + ms, fn }); return id; },
+    clearT: (id) => { clock.timers = clock.timers.filter((x) => x.id !== id); },
+  });
+  const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  const fire = (ms) => { clock.t += ms; for (const x of clock.timers.filter((y) => y.at <= clock.t)) { clock.timers = clock.timers.filter((y) => y !== x); x.fn(); } };
+
+  assert.equal(poller.tick(), true);
+  await flush();
+  assert.deepEqual(held.map((h) => h.url), [VERSION], "step one is out");
+  assert.equal(poller.tick(), false, "a tick while the version is asked does nothing");
+  held[0].ok(answer(200, { v: "aaaa" })); await flush();
+  assert.deepEqual(held.map((h) => h.url), [VERSION, `${LIST}&v=aaaa`], "step two is out");
+  assert.equal(poller.tick(), false, "a tick while the list is fetched does nothing either: still the one ask");
+  assert.equal(poller.state().armed, false, "and no timer runs while the ask is out");
+  fire(60_000);
+  assert.equal(held.length, 2);
+  held[1].ok(answer(200, listBody(1))); await flush();
+  assert.equal(poller.state().inFlight, false);
+  fire(PACE - 1); await flush();
+  assert.equal(held.length, 2, "6999 ms after the LIST landed: nothing");
+  fire(1); await flush();
+  assert.deepEqual(held.map((h) => h.url).slice(2), [VERSION], "7000 ms after it: the next ask, and it is the cheap one");
+  // the tab hides while that ask is out; it settles (unmoved) and arms nothing; coming back is one ask
+  env.hidden = true; poller.pause();
+  held[2].ok(answer(200, { v: "aaaa" })); await flush();
+  assert.equal(poller.state().armed, false, "nothing armed in a hidden tab");
+  fire(10 * 60_000); await flush();
+  assert.equal(held.length, 3, "ten hidden minutes: not one request");
+  env.hidden = false; poller.resume(); poller.resume(); await flush();
+  assert.deepEqual(held.map((h) => h.url).slice(3), [VERSION], "back: ONE ask, the cheap one");
+  // the office stops answering: the ladder is the same 15 → 30 → 60
+  held[3].ok(answer(500, {})); await flush();
+  assert.equal(held.at(-1).url, LIST, "a failed version ask falls back to the list within the same ask");
+  held.at(-1).ok(answer(500, {})); await flush();
+  assert.equal(poller.state().fails, 1);
+  assert.equal(poller.state().wait, 15000);
+  assert.match(p.painted.at(-1), /waiting 15 seconds to retry/, "and the page says it is waiting, with the wait, as it always did");
+  fire(14_999); await flush();
+  const before = held.length;
+  fire(1); await flush();
+  assert.equal(held.length, before + 1, "the retry comes at 15 s");
+  assert.equal(held.at(-1).url, VERSION, "and it is the cheap ask again");
 });

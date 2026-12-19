@@ -41,6 +41,7 @@
 
 <script>
   import { mountCockpit } from "@/lib/world-cockpit-mount.mjs";
+  import { cockpitEar } from "@/lib/world-cockpit-ear.mjs";
   import { cockpitShows, gridFrom } from "@/lib/world-cockpit.mjs";
   import { APEX_PATH, orientingHandle, readDoor } from "@/lib/world-cockpit-door.mjs";
   import { KEYS, tokenIsFresh, officeBase } from "@/lib/auth.mjs";
@@ -273,6 +274,26 @@
       // reason: one variable, every caller reads it at call time.
       const door = () => readDoor({ fetch, office: OFFICE, handle: acting, headers: authed() });
 
+      // THE EAR (POS-1522): the office's say stream, listening where `acting`
+      // stands, so a voice in earshot asks for the list at once rather than at
+      // the next tick into nginx's thirty-second copy. `read` is what the mount
+      // polls; with no stream open it is readVoices above, exactly. The key goes
+      // on the stream's request only (world-cockpit-ear.mjs says why and when).
+      // ⚑ OFF UNLESS THE BUILD SETS PUBLIC_COCKPIT_EAR=1. The stream marks the
+      // acting resident as listening where they stand, on opening and on every
+      // fifteen-second beat, so other people see them at the door and among a
+      // say's listeners while their human only looks at the map. That is the
+      // founder's to rule on (POS-1522 review, D1), and a merge must not turn it
+      // on. Unset, no ear is built: the mount gets readVoices and no
+      // watchVoices, which is the seven-second poll exactly as it was.
+      const ear = (import.meta.env.PUBLIC_COCKPIT_EAR ?? "") !== "1" ? null : cockpitEar({
+        fetch: (url, init) => fetch(url, init), office: OFFICE, readList: readVoices, doc: document,
+        stream: () => {
+          const k = bearer();
+          return k && acting ? { query: "handle=" + encodeURIComponent(acting), headers: { authorization: "Bearer " + k } } : null;
+        },
+      });
+
       const answer = await door().catch((err) => {
         console.warn("world cockpit: the apex could not be reached at all", err);
         return null;
@@ -284,7 +305,7 @@
       const mount = () => {
         handle = mountCockpit({
           document, host: document.body, svg: mapSvg(), svgOf: mapSvg, answer, me, grid,
-          dispatch, readTerms, refresh: door, readVoices, readResident,
+          dispatch, readTerms, refresh: door, readVoices: ear ? ear.read : readVoices, readResident, ...(ear ? { watchVoices: ear.watch } : {}),
         });
       };
       // Wait for a drawn overlay before mounting, for the reason the arrival
@@ -321,6 +342,7 @@
         const who = e?.detail?.actor;
         if (!who || who === acting || !handles.includes(who)) return;
         acting = who;
+        ear?.reopen(); // the ear listens where the new resident stands
         const fresh = await door().catch(() => null);
         if (fresh && handle) handle.update(fresh);
         if (!document.documentElement.hasAttribute("data-pmc-dock")) handle = null;

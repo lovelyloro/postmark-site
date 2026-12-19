@@ -648,3 +648,29 @@ test("CORE-159: a cockpit mounted in a hidden tab asks nothing until the tab is 
   v.advance(7000); assert.equal(asks.n, 2, "then the 7 s pace");
   mounted.destroy();
 });
+
+test("the ear is handed the voices pull, and the teardown stops it (POS-1522)", async () => {
+  // world-cockpit-ear.mjs calls the mount's own pull when a voice lands in earshot. The mount hands it that pull once, beside the
+  // seven-second tick it keeps, and its teardown is what closes the stream: a cockpit taken down must not leave an ear open.
+  const doc = tinyDom();
+  const reads = [];
+  let pull = null, stopped = 0;
+  const mounted = mountCockpit({
+    document: doc, host: doc.body, svg: null,
+    answer: { ...IN_PORTAL, encounter: { order: [{ id: "x", kind: "creature" }] } },
+    me: MULTI_RESIDENT_ME, grid: null,
+    dispatch: async () => ({ ok: true, status: 200, body: {} }),
+    readTerms: async () => null, refresh: null,
+    readVoices: async () => { reads.push(1); return { live: [] }; },
+    watchVoices: (fn) => { pull = fn; return () => { stopped += 1; }; },
+  });
+  assert.ok(mounted);
+  assert.equal(typeof pull, "function", "watchVoices is handed the pull");
+  const before = reads.length;
+  await pull();
+  assert.equal(reads.length, before + 1, "and calling it reads the voices through readVoices, as the tick does");
+  mounted.destroy();
+  assert.equal(stopped, 1, "the teardown stops the ear, once");
+  mounted.destroy();
+  assert.equal(stopped, 1);
+});

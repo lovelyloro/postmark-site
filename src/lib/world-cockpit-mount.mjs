@@ -861,6 +861,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
  * @param {object|null} o.grid      `gridFrom(skeleton)`
  * @param {(envelope:object)=>Promise<{ok:boolean,status:number,body:any}>} o.dispatch
  * @param {(()=>Promise<object>)|null} o.refresh  re-read the door after an act
+ * @param {((pull:()=>Promise<void>)=>(()=>void))|undefined} o.watchVoices  call `pull` when a voice lands; answers the stop
  * @returns {{destroy:()=>void, update:(answer:object)=>void}|null}
  */
 export function mountCockpit(o) {
@@ -4660,6 +4661,12 @@ export function mountCockpit(o) {
     doc.addEventListener("visibilitychange", onVisibility);
     startVoices();
   }
+  // AND AN EAR, WHEN THE CALLER HAS ONE (POS-1522). `watchVoices(pull)` is
+  // handed this same pull and calls it the moment a voice lands in the reader's
+  // earshot (world-cockpit-ear.mjs, the office's say stream); it answers the
+  // stop. The seven-second tick above stays as it was, and is what the map falls
+  // back to whenever no stream is open. Absent, nothing changes.
+  const unwatchVoices = o.readVoices && o.watchVoices ? o.watchVoices(pullVoices) : null;
 
   // ── the fight, on its own clock ───────────────────────────────────────────
   //
@@ -4876,6 +4883,7 @@ export function mountCockpit(o) {
     (doc.defaultView ?? globalThis).removeEventListener?.("resize", onResize);
     stopVoices();
     doc.removeEventListener("visibilitychange", onVisibility);
+    unwatchVoices?.();
     if (encTimer != null) (doc.defaultView ?? globalThis).clearInterval?.(encTimer);
     doc.removeEventListener("click", onMapClick, true);
     doc.removeEventListener("pointermove", onMapHover);

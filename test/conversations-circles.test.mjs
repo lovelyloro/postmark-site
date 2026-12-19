@@ -512,14 +512,16 @@ test("B · READS: a page of rooms asks the office for the LIST and nothing else:
     await p.until(`document.querySelectorAll(".c-thread .c-voices .c-voice").length >= 12`, "four rooms, drawn");
     await new Promise((ok) => setTimeout(ok, 1200));     // long enough for any read a card would make on load (the old page mounted live cards at once)
     assert.deepEqual(findReads(p), [], "on load: not one ?room= or ?circle= read (four rooms on the page)");
-    assert.deepEqual([...new Set(p.calls.map((c) => c.path))], ["/world/conversations?closed=40"], "the office was asked for the list, and only the list");
+    // POS-1522: the page first asks whether the list changed (GET /world/conversations/version); this invented office has no such read (a 404), so the page asks once and polls the list as before
+    assert.deepEqual([...new Set(p.calls.map((c) => c.path))], ["/world/conversations/version", "/world/conversations?closed=40"], "the office was asked whether the list changed and for the list, and nothing else");
     // every circle of every room, opened, folded and opened again
     const pressed = await p.evalJs(`(() => { let n = 0; for (let round = 0; round < 3; round++) for (const [room, fold] of [...document.querySelectorAll(".c-thread button.c-fold[data-fold]")].map((f) => [f.closest(".c-thread").dataset.thread, f.dataset.fold])) { document.querySelector('.c-thread[data-thread="' + room + '"] [data-fold="' + fold + '"]').click(); n++; } return n; })()`);
     assert.equal(pressed, 24, "control: 8 circles (2 in each of 4 rooms) were each pressed three times");
     assert.equal(await p.evalJs(`document.querySelectorAll(".c-thread .c-voices .c-voice").length`), 4 * FLAT.length, "and every statement of all four rooms is on the page");
     await new Promise((ok) => setTimeout(ok, 500));
     assert.deepEqual(findReads(p), [], "at most one read per circle press was allowed; a press costs NONE");
-    assert.deepEqual([...new Set(p.calls.map((c) => c.path))], ["/world/conversations?closed=40"], "still only the list");
+    assert.deepEqual([...new Set(p.calls.map((c) => c.path))], ["/world/conversations/version", "/world/conversations?closed=40"], "still only those two");
+    assert.equal(p.calls.filter((c) => c.path === "/world/conversations/version").length, 1, "and an office without the version read is asked for it once, not at every poll");
     // CONTROL: this instrument does see such a read when one is made (a message's Open is the one-conversation view, which asks the office about that circle)
     await press(p, `${CARD}.querySelector('a[data-circle-open="50101"]')`);
     await p.until(`location.hash === "#circle-50101"`, "Open is the circle's own link");

@@ -2027,35 +2027,87 @@ for (const r of residentRoll as any[]) {
       // POLL-ASK:BEGIN
       // One ask of the main list. It answers true when the office answered and false when it did not (not OK, not JSON, or the request itself failed: a rejection,
       // an abort, a timeout), which is what the scheduler above backs off on. A failure says so on the page, and says the page is waiting to retry.
+      //
+      // THE CHEAP QUESTION FIRST (POS-1522). The list is the whole town's talk, and nginx keeps one copy of it for thirty seconds for everyone (keyed on the
+      // path and its query, the old copy served while a new one is made), so asking for it every seven seconds showed another resident's voice about 37 seconds
+      // late and mostly fetched the bytes already on the page. So an ask is now TWO steps, still one ask to the scheduler (one in flight, the same pace, the
+      // same back-off, nothing in a hidden tab):
+      //   1. GET <office>/world/conversations/version answers { v }, a few bytes that are never cached: a token that moves when the list would answer differently.
+      //   2. Only when `v` is not the one the list on the page was fetched under: GET the list with `&v=<v>` in its query. A new `v` is a cache entry nginx has
+      //      never filled, so the thirty-second copy of an older list cannot answer it, and everyone who asks for the same `v` shares one answer from the office.
+      //      When `v` has not moved NOTHING is fetched: the list already held is painted again, which is what a poll that brought the same bytes always did
+      //      (the faces landing, a hash change and a say all repaint through here).
+      // AN OFFICE WITHOUT THE VERSION READ (an older office: a 404, or an answer with no `v`) is asked for the list exactly as before, `?closed=` with no `v`,
+      // every seven seconds, and is asked for the version again only after VERSION_REPROBE_MS, so a later office is picked up without a reload and an older one
+      // is not sent two requests a poll. A version ask that FAILED (the network, a 5xx, a 429) is not that: this one ask falls back to the plain list, whose
+      // own answer or failure is the ask's, and the next ask tries the version again. That plain list is nginx's thirty-second copy, which can be OLDER than the
+      // list on the page, so when the page holds a list fetched under a version the plain one is painted only if its newest voice is newer; otherwise the held
+      // list is painted again and kept (the ear's guard, world-cockpit-ear.mjs, restated: an inline script cannot import). A tie keeps the held list.
+      // It must never: paint a list older than the one on the page; send `v` on any read but the main list's (`?room=` and `?circle=` are paced per address
+      // at the front door and must stay as rare as they are); or ask the office twice when once would do.
+      var VERSION_REPROBE_MS = 5 * 60 * 1000;
+      var listV = null;         // the version the held list was fetched under
+      var listHeld = null;      // the newest list fetched under a version, kept so an unmoved version repaints with no request
+      var versionOffAt = null;  // when this office last showed it has no version read (null: it has one, or has not been asked)
       function officeSilent() {
         var s = Math.round(poller.retryMs() / 1000);
         paint(liveBox, null, "The office isn't answering, so this page is waiting " + s + " seconds to retry. The live door is /api/world/conversations.");
         return false;
       }
+      function askVersion() {
+        return fetch(API + "/version", { headers: { accept: "application/json" } })
+          .then(function (r) {
+            if (!r.ok) return r.status === 404 ? { none: true } : null;
+            return r.json().then(function (d) { return d && typeof d.v === "string" && d.v ? { v: d.v } : { none: true }; }, function () { return { none: true }; });
+          }, function () { return null; });
+      }
+      // the instant (ms) of the newest voice a conversations answer carries in its live threads, or -Infinity
+      function newestVoiceMs(d) {
+        var newest = -Infinity;
+        (d && Array.isArray(d.live) ? d.live : []).forEach(function (t) {
+          (t && Array.isArray(t.voices) ? t.voices : []).forEach(function (v) { if (v && isFinite(v.at_ms) && v.at_ms > newest) newest = v.at_ms; });
+        });
+        return newest;
+      }
       function ask() {
-        return fetch(pageUrl(null), { headers: { accept: "application/json" } })
+        if (versionOffAt !== null && Date.now() - versionOffAt < VERSION_REPROBE_MS) return askList(null);
+        return askVersion().then(function (ans) {
+          versionOffAt = ans && ans.none ? Date.now() : null;
+          if (!ans && listHeld) return askList(null, listHeld);
+          if (!ans || ans.none) return askList(null);
+          if (listHeld && ans.v === listV) return show(listHeld);
+          return askList(ans.v);
+        }).catch(function () { return officeSilent(); });
+      }
+      function askList(v, held) {
+        return fetch(pageUrl(null) + (v ? "&v=" + encodeURIComponent(v) : ""), { headers: { accept: "application/json" } })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (d) {
             if (!d) return officeSilent();
-            paintPinned(d.pinned);
-            // live threads follow the newest voice; a finished one is a record,
-            // so it opens at the first thing said rather than the last
-            paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
-            // the newest page of finished conversations: held only while the reader is on it
-            holdNewest(d);
-            redraw();
-            // each mounted reader whose room moved takes the new talk IN PLACE (it offers "new — show"; it never pulls a reader along)
-            refreshReaders(liveBox, false); refreshReaders(closedBox, false);
-            refreshSelected();
-            if (!anchored) { anchored = true; anchorFromHash(); }
-            pinNext = false;
-            if (dials && d.earshot_m) {
-              dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the next settlement."
-                + " This page refreshes every " + (POLL_MS / 1000) + " seconds.";
-            }
-            return true;
+            if (held && newestVoiceMs(d) <= newestVoiceMs(held)) return show(held);   // nginx's copy is not newer than the page's: keep the page's
+            listV = v; listHeld = v ? d : null;
+            return show(d);
           })
           .catch(function () { return officeSilent(); });
+      }
+      function show(d) {
+        paintPinned(d.pinned);
+        // live threads follow the newest voice; a finished one is a record,
+        // so it opens at the first thing said rather than the last
+        paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
+        // the newest page of finished conversations: held only while the reader is on it
+        holdNewest(d);
+        redraw();
+        // each mounted reader whose room moved takes the new talk IN PLACE (it offers "new — show"; it never pulls a reader along)
+        refreshReaders(liveBox, false); refreshReaders(closedBox, false);
+        refreshSelected();
+        if (!anchored) { anchored = true; anchorFromHash(); }
+        pinNext = false;
+        if (dials && d.earshot_m) {
+          dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the next settlement."
+            + " This page checks for new talk every " + (POLL_MS / 1000) + " seconds.";
+        }
+        return true;
       }
       // POLL-ASK:END
       var poller = makePoller({
