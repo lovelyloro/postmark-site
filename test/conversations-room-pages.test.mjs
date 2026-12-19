@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { officeSource, roomUrl } from "../src/lib/circle-reader-mount.mjs";
 
-const ROOM = "t1797000000000-wren";
+const ROOM = "t1797000000000-bramble-tess";
 
 test("#5395: roomUrl carries a served `after` (digits only), and without one is the address it always was", () => {
   assert.equal(roomUrl("/api", ROOM), `/api/world/conversations?room=${ROOM}`);
@@ -53,9 +53,9 @@ function pageSource({ primedRoom = null } = {}) {
 test("#5395: the Conversations page's own source carries a served `after` to the office, and spends its primed room on the first page only", async () => {
   const primed = { find: { circles: {}, primed: true } };
   const { source, asked } = pageSource({ primedRoom: primed });
-  assert.equal(await source.room("t1-wren", 70018).then((b) => b.find.asked), 70018, "a later page is asked of the office even while the primed first page is unspent");
-  assert.equal(await source.room("t1-wren"), primed, "the first page is the primed answer, spent once");
-  await source.room("t1-wren");
-  await source.room("t1-wren", null);
-  assert.deepEqual(asked, [["room", "t1-wren", 70018], ["room", "t1-wren", undefined], ["room", "t1-wren", undefined]]);
+  assert.equal(await source.room("t1-bramble-tess", 70018).then((b) => b.find.asked), 70018, "a later page is asked of the office even while the primed first page is unspent");
+  assert.equal(await source.room("t1-bramble-tess"), primed, "the first page is the primed answer, spent once");
+  await source.room("t1-bramble-tess");
+  await source.room("t1-bramble-tess", null);
+  assert.deepEqual(asked, [["room", "t1-bramble-tess", 70018], ["room", "t1-bramble-tess", undefined], ["room", "t1-bramble-tess", undefined]]);
 });
