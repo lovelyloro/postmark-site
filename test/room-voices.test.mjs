@@ -34,6 +34,8 @@ function makeDoc() {
     const a = /^\[([\w-]+)\]$/.exec(s); if (a) return n.hasAttribute(a[1]);
     const c = /^\.([\w-]+)$/.exec(s); if (c) return n.className.split(/\s+/).includes(c[1]);
     const tc = /^(\w+)\.([\w-]+)$/.exec(s); if (tc) return n.tagName === tc[1].toUpperCase() && n.className.split(/\s+/).includes(tc[2]);
+    // a tag with attributes, as the shared minute tick asks (conversation-time.mjs § refreshAgo: "time[data-ago][datetime]")
+    const ta = /^(\w+)((?:\[[\w-]+\])+)$/.exec(s); if (ta) return n.tagName === ta[1].toUpperCase() && [...ta[2].matchAll(/\[([\w-]+)\]/g)].every((m) => n.hasAttribute(m[1]));
     return n.tagName === s.toUpperCase();
   });
   const walk = (n, fn) => { for (const c of n.children) { fn(c); walk(c, fn); } };
@@ -595,4 +597,42 @@ test("POS-1531: the caption is the Conversations page's safe text: control and d
   assert.equal(captionOf({ speaker: 42 }), "", "only text is a caption");
   assert.equal(humanNameOf("wren", "Rowan"), null, "a resident is never named by a caption");
   assert.equal(humanNameOf("human-of-fox-hearth", "   "), "the human of fox-hearth", "an empty caption is none");
+});
+
+// The review's FIX (Facet on df2b1083): the Conversations page rewords its ages every minute AND at once when a hidden tab comes back (its visibilitychange,
+// town/pages/conversations/index.astro § agoTick). An event page's rooms do the same, in place: the same row, its datetime and title kept, nothing read.
+test("POS-1621: the room's times are reworded every minute while visible, never while hidden, and at once when a hidden tab comes back; in place, reading nothing", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  card.isConnected = true;
+  const ticks = [], wakes = {};
+  doc.defaultView = { setInterval: (fn, ms) => { ticks.push({ fn, ms }); return ticks.length; } };
+  doc.addEventListener = (type, fn) => { (wakes[type] ??= []).push(fn); };
+  doc.hidden = false;
+  const o = office([answer(NAMED, page(NAMED))]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => "flat" });
+  assert.deepEqual(ticks.map((t) => t.ms), [60_000], "one minute tick for the page");
+  assert.equal((wakes.visibilitychange ?? []).length, 1, "and one wake for a tab that comes back");
+  const t = timeOf(card, "301"), row = rowsOf(card).find((r) => r.getAttribute("data-say") === "301");
+  const kept = [t.getAttribute("datetime"), t.title];
+  const stale = () => { t.textContent = "stale words"; };
+  const wake = () => wakes.visibilitychange.forEach((fn) => fn());
+  // hidden: neither the minute nor the wake rewords it
+  stale(); doc.hidden = true; ticks[0].fn(); wake();
+  assert.equal(t.textContent, "stale words", "a hidden tab rewords nothing");
+  // the tab comes back: at once, without waiting for the next minute
+  doc.hidden = false; wake();
+  assert.equal(t.textContent, agoOf(NAMED.find((v) => v.id === "301").at, Date.now()), "reworded the moment the tab is back");
+  // and the minute tick, while visible
+  stale(); ticks[0].fn();
+  assert.equal(t.textContent, "4 minutes ago", "reworded on the minute");
+  assert.deepEqual([t.getAttribute("datetime"), t.title], kept, "the exact time kept");
+  assert.equal(rowsOf(card).find((r) => r.getAttribute("data-say") === "301"), row, "in place: the same row, not a redraw");
+  assert.equal(timeOf(card, "301"), t, "the same <time>");
+  assert.equal(o.asked.length, 1, "asking the office nothing more");
+  // a second room on the page joins the same tick and wake (one each per page)
+  const second = cardOf(doc); second.card.isConnected = true;
+  await drawRoomVoices({ doc, card: second.card, reader: second.reader, roomId: ROOM, base: BASE, fetchImpl: office([answer(NAMED, page(NAMED))]).fetchImpl, view: () => "flat" });
+  assert.deepEqual([ticks.length, wakes.visibilitychange.length], [1, 1], "still one tick and one wake");
+  const t2 = timeOf(second.card, "301"); t2.textContent = "stale words"; wake();
+  assert.equal(t2.textContent, "4 minutes ago", "the second room is reworded by the same wake");
 });

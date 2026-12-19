@@ -74,7 +74,10 @@ function tickAgo(doc, card) {
   let cards = ticking.get(doc);
   if (!cards) {
     ticking.set(doc, (cards = new Set()));
-    win.setInterval(() => { if (!doc.hidden) for (const c of cards) if (c.isConnected) refreshAgo(c, Date.now()); }, AGO_MINUTE);
+    const agoTick = () => { if (!doc.hidden) for (const c of cards) if (c.isConnected) refreshAgo(c, Date.now()); };
+    win.setInterval(agoTick, AGO_MINUTE);
+    // and at once when a hidden tab comes back, as the Conversations page does (its visibilitychange): the same quiet rewording, asking the office nothing
+    if (typeof doc.addEventListener === "function") doc.addEventListener("visibilitychange", () => { if (!doc.hidden) agoTick(); });
   }
   cards.add(card);
 }
