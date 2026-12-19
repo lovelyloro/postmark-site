@@ -301,7 +301,10 @@ for (const [label, width, height, mobile] of [["1440", 1440, 900, false], ["390"
       assert.deepEqual(redrawn, [["they/them", false], ["he/him", false]], `at ${label}: after a redraw the names are ${JSON.stringify(redrawn)}`);
       // FROM THE CARD, BY ITS OPEN, AND BACK: the card's Open on its opening line goes to that conversation; Back returns to the card
       await toCard();
-      await p.press(`[...${CARD}.querySelectorAll("a.c-act")].find((a) => a.textContent.trim() === "Open" && /circle-61001/.test(a.getAttribute("href")))`, "the card's Open");
+      // (POS-1726, Darko: "both Open Room and Open should A) open in a new tab": until 2026-12-19 the card's Open moved this page to #circle-61001; it now
+      // opens that circle in its room's own tab, so the link is held here and its in-page address, the one-conversation view, is followed in place)
+      assert.equal(await p.evalJs(`(() => { const a = [...${CARD}.querySelectorAll("a.c-act")].find((x) => x.textContent.trim() === "Open" && /circle-61001/.test(x.getAttribute("href"))); return !!a && a.target === "_blank" && /[?&]full=1#circle-61001$/.test(a.getAttribute("href")); })()`), true, `at ${label}: the card's Open opens the circle in a new tab`);
+      await p.evalJs(`location.hash = "#circle-61001"; true`);
       await p.until(`location.hash === "#circle-61001" && !!document.querySelector("[data-selected] .cr-say")`, "the one conversation opened from the card", 20_000);
       // A FOLDED REPLY: the human's answer sits folded under the opening line; opened, its names wear their pronouns
       await p.until(`[...document.querySelectorAll("[data-selected] button")].some((b) => /^View \\d+ repl/.test(b.textContent.trim()))`, "the folded replies");
