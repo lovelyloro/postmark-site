@@ -36,6 +36,16 @@ export function conversationsFixturesFor({ dev, env = process.env, warn = (m) =>
   return asked;
 }
 
+/**
+ * Whether the Conversations page draws its PROTOTYPE SWITCHES (the usability pass's two forks, POS-1726). The same two conditions as the fixtures
+ * themselves, and nothing else: the caller says it is the dev server (the page passes `import.meta.env.DEV`, which is false in every `astro build`), and
+ * a scenario is asked for. Never warns, never throws: a bad name is simply off here, and conversationsFixturesFor says why at server start.
+ */
+export function prototypeSwitchesOn({ dev, env = process.env } = {}) {
+  const asked = env ? env[FIXTURES_ENV] : undefined;
+  return dev === true && typeof asked === "string" && SCENARIO_NAME.test(asked);
+}
+
 export function scenariosIn(root) {
   const dir = join(root, ...FIXTURES_DIR, "scenarios");
   return existsSync(dir) ? readdirSync(dir).filter((n) => SCENARIO_NAME.test(n)).concat(["down"]).sort() : ["down"];
@@ -111,6 +121,12 @@ export function createAnswerer({ root, scenario, now = () => Date.now() }) {
     const resident = asHuman ? String(body.with || "") : String(body.handle || body.as || me.handles[0] || "");
     if (!resident || !me.handles.includes(resident)) return fail(403, "fixture: that resident is not yours");
     const room = roomOf(resident);
+    // INVENTED, an imitation of the office's own rule (postmark-office src/circles.mjs § resolveReplyTo, in its words): a reply is heard only in the
+    // room it answers, so a reply to a line that is not in the room this voice speaks into is refused and nothing is said. It is here so the page's
+    // refused reply (a draft kept, the box's "<name> isn't in this room.") can be seen running; the office's real status code is not copied.
+    if (body.reply_to != null && !((room && room.voices) || []).some((v) => v && v.id != null && String(v.id) === String(body.reply_to))) {
+      return fail(422, `say ${String(body.reply_to).replace(/\D/g, "") || "0"} is not in the room you are speaking into`, { hint: "fixture: the reply's line is in another room than this voice's" });
+    }
     const t = now();
     const id = ++nextSayId;
     const at = room && room.at ? room.at : { x: -54, y: -79.5 };

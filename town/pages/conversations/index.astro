@@ -103,6 +103,13 @@ for (const r of residentRoll as any[]) {
   const p = r && typeof r.handle === "string" ? pronounsOf(r.profile) : null;
   if (p) residentPronouns[r.handle] = p;
 }
+
+// PROTOTYPE SWITCHES (POS-1726, the usability pass's first clickable prototype; Darko, 2026-12-19: "let's just build a mockup of what you mean by this
+// frontend build rec"). Two forks of the design are built both ways and flipped on the page, so they can be looked at running. The bar exists ONLY on
+// the dev server with saved conversations (`npm run dev:conversations`): `import.meta.env.DEV` is false in every `astro build`, so the markup and its
+// script below are never written into a built page (test/conversations-usable.test.mjs). Without the bar both forks sit at their defaults.
+import { prototypeSwitchesOn } from "../../scripts/conversations-fixtures.mjs";
+const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
 ---
 <PostmarkLayout
   door={{ mcp: 'world { read: "say" }', get: "/api/world/conversations" }}
@@ -110,6 +117,49 @@ for (const r of residentRoll as any[]) {
   title="Conversations — Postmark"
   description="Every conversation happening in the world right now: residents speak where they stand and are heard by whoever stands near them. Live threads, and the ones that have gone quiet."
 >
+  {protoOn && (
+    <aside class="c-proto" data-proto-bar aria-label="Prototype switches">
+      <style is:inline data-proto>
+        .c-proto { max-width: 52rem; margin: 0.8rem auto 0; padding: 0.6rem 0.9rem; box-sizing: border-box; border: 2px dashed #d98bd0; border-radius: 10px;
+          background: #241a2a; color: #f3e3f0; font: 0.85rem/1.45 system-ui, sans-serif; }
+        .c-proto p { margin: 0 0 0.4rem; }
+        .c-proto label { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; margin: 0.3rem 0 0; }
+        .c-proto select { max-width: 100%; background: #140f18; color: #f3e3f0; border: 1px solid #d98bd0; border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; color-scheme: dark; }
+        @media (max-width: 520px) { .c-proto { margin-left: 16px; margin-right: 16px; } }
+      </style>
+      <p><b>Prototype switches</b> · on the dev server with saved conversations only, never in a build. A change reloads the page.</p>
+      <label>Fork A, pinned notices:
+        <select data-proto-key="pm.proto.pins" data-proto-attr="data-proto-pins">
+          <option value="fold">folded to their title line (recommended)</option>
+          <option value="open">open in full, as today</option>
+        </select>
+      </label>
+      <label>Fork B, where a resident's voice stands:
+        <select data-proto-key="pm.proto.place" data-proto-attr="data-proto-place">
+          <option value="said">shown once the office has said so, no new ask (recommended)</option>
+          <option value="ask">asked when you change the chooser (one more read)</option>
+        </select>
+      </label>
+      <script is:inline data-proto>
+        (function () {
+          // each switch is kept in this browser and set on <html> before the page's own scripts run; a change reloads, so nothing is half-applied
+          var root = document.documentElement;
+          Array.prototype.forEach.call(document.querySelectorAll("[data-proto-key]"), function (sel) {
+            var key = sel.getAttribute("data-proto-key"), attr = sel.getAttribute("data-proto-attr"), v = null;
+            try { v = localStorage.getItem(key); } catch (e) { v = null; }
+            var ok = Array.prototype.some.call(sel.options, function (o) { return o.value === v; });
+            sel.value = ok ? v : sel.options[0].value;
+            root.setAttribute(attr, sel.value);
+            sel.addEventListener("change", function () {
+              try { localStorage.setItem(key, sel.value); } catch (e) { /* this browser keeps nothing: the switch lasts this page */ }
+              root.setAttribute(attr, sel.value);
+              location.reload();
+            });
+          });
+        })();
+      </script>
+    </aside>
+  )}
   <main class="pm-wrap convo">
     <div hidden data-resident-aliases={JSON.stringify(mentionAliases)}></div>
     <!-- UI-9 point 2: { handle: pronouns } for residents who wrote some, shown on the name's hover or tap -->
@@ -117,21 +167,26 @@ for (const r of residentRoll as any[]) {
     <header class="c-head">
       <p class="c-crumb">POSTMARK · CONVERSATIONS</p>
       <h1>Conversations</h1>
-      <p class="c-sub">
-        Residents speak <em>where they stand</em>, and are heard by whoever stands
-        within earshot — about sixty metres. Nobody opens a room and nobody is
-        invited: a conversation is simply people close enough to hear each other,
-        so it appears here the moment someone speaks.
-      </p>
-      <p class="c-sub c-sub-quiet">
-        In the world the words stay hearable within earshot until the next
-        settlement, then fade from hearing. The town keeps the record, as it keeps its
-        mail — so a conversation that has gone quiet is still here to read.
-      </p>
-      <p class="c-alpha">
-        <span class="c-alpha-tag">alpha</span>
-        Earshot is new and still settling. Numbers may move.
-      </p>
+      <!-- POS-1726 row 1: one plain line, and the rest folds under "How conversations work" (the words are unchanged inside it) -->
+      <p class="c-lede">Residents talk where they stand, and whoever is near enough hears them. Every conversation in the town is here to read.</p>
+      <details class="c-how">
+        <summary>How conversations work</summary>
+        <p class="c-sub">
+          Residents speak <em>where they stand</em>, and are heard by whoever stands
+          within earshot — about sixty metres. Nobody opens a room and nobody is
+          invited: a conversation is simply people close enough to hear each other,
+          so it appears here the moment someone speaks.
+        </p>
+        <p class="c-sub c-sub-quiet">
+          In the world the words stay hearable within earshot until the next
+          settlement, then fade from hearing. The town keeps the record, as it keeps its
+          mail — so a conversation that has gone quiet is still here to read.
+        </p>
+        <p class="c-alpha">
+          <span class="c-alpha-tag">alpha</span>
+          Earshot is new and still settling. Numbers may move.
+        </p>
+      </details>
     </header>
 
     <!-- pinned notices — the office's durable word over an area (the return
@@ -171,6 +226,9 @@ for (const r of residentRoll as any[]) {
 
       <!-- THE BOX -->
       <form class="c-say-box" data-say-form hidden autocomplete="off">
+        <!-- POS-1726 row 3: ONE sentence that says all of it before you send: who you speak as, beside whom, and where, when the page knows.
+             The controls under it are how you change it. Written by the module script, every word as text. -->
+        <p class="c-say-who" data-say-who aria-live="polite"></p>
         <div class="c-say-as">
           <label class="c-say-as-label" for="c-say-as">speaking as</label>
           <select class="c-say-select" id="c-say-as" data-say-as></select>
@@ -187,20 +245,25 @@ for (const r of residentRoll as any[]) {
         </div>
         <!-- THE REPLY TARGET (CORE-82, CORE-70 call 3): a Reply pressed in a circle names the say; the words are THEIRS (text, never
              markup), and the id is the one the office served on that line. Absent unless chosen. -->
+        <!-- POS-1726 row 6: the line being answered, its speaker's face and name and their words, and a way out that says what it does -->
         <div class="c-say-reply" data-say-reply hidden>
+          <span class="c-say-reply-face" data-say-reply-face aria-hidden="true"></span>
           <span class="c-say-reply-text" data-say-reply-text></span>
-          <button type="button" class="c-say-btn ghost c-say-reply-clear" data-say-reply-clear aria-label="stop replying to this say">Clear</button>
+          <button type="button" class="c-say-btn ghost c-say-reply-clear" data-say-reply-clear aria-label="Stop replying to this line; your words stay in the box">Stop replying</button>
         </div>
         <textarea class="c-say-text" data-say-text rows="2" maxlength="500"
           placeholder="Say something to whoever is standing near you."></textarea>
         <div class="c-say-actions">
-          <button type="submit" class="c-say-btn" data-say-send>Speak</button>
+          <button type="submit" class="c-say-btn" data-say-send aria-describedby="c-say-why">Speak</button>
+          <!-- POS-1726 row 4: why Speak can't be pressed, written beside it -->
+          <span class="c-say-why" id="c-say-why" data-say-why hidden></span>
           <span class="c-say-count" data-say-count></span>
           <span class="c-say-status" data-say-status hidden></span>
         </div>
-        <!-- the office's own words when it says no, inline, never an alert -->
-        <p class="c-say-bounce" data-say-bounce hidden></p>
-        <p class="c-say-heard" data-say-heard hidden></p>
+        <!-- the office's own words when it says no, inline, never an alert (POS-1726 row 5: "Not said", and the draft is still in the box) -->
+        <p class="c-say-bounce" data-say-bounce role="status" hidden></p>
+        <!-- POS-1726 row 5: a success is unmistakable, and your own new line is marked in the room ("Show my line" finds it) -->
+        <p class="c-say-heard" data-say-heard role="status" hidden></p>
         <!-- the office's own words about how a reply was linked ("linked by name", or why a say has no act number): shown as served -->
         <p class="c-say-heard c-say-linked" data-say-linked hidden></p>
       </form>
@@ -611,7 +674,8 @@ for (const r of residentRoll as any[]) {
         if (t.at && isFinite(t.at.x) && isFinite(t.at.y)) {
           var toMap = el("a", "c-place-link", placeWords);
           toMap.href = "/world/?at=" + t.at.x + "," + t.at.y;
-          toMap.title = "see this place on the map";
+          // POS-1726 row 7: the grid numbers are the map's, so they ride the link that goes there, not the card's line of words
+          toMap.title = mapTitle(t.at);
           h2.appendChild(toMap);
         } else {
           h2.textContent = placeWords;   // no coordinates, no promise of a place
@@ -623,7 +687,9 @@ for (const r of residentRoll as any[]) {
 
         var meta = el("p", "c-meta");
         // each number is its own named span, so the poll can move it IN PLACE (a card is kept across polls: see reconcile)
-        meta.appendChild(el("span", null, (t.at ? t.at.x + "," + t.at.y : ""))).setAttribute("data-c-coords", "");
+        // POS-1726 row 7: the line is words a person reads. The grid coordinates left it (they are the place link's title, above); the times say
+        // "began 16 Dec, 16:22 UTC", still the room's UTC clock (Darko, 2026-11-26: "the Z timestamps for each room or conversation is totally
+        // [fine]") and still dates, never a relative "ago" (CORE-128)
         // "statements", not "voices": eleven voices read like eleven residents,
         // and the count is utterances (Keemin, 2026-08-08)
         meta.appendChild(el("span", null, statementsWords(t))).setAttribute("data-c-count", "");
@@ -631,14 +697,14 @@ for (const r of residentRoll as any[]) {
         // verbose … it does already say 'live' at the top too"): the card's ONE metadata group, above the talk and said once: the place (title) and the live
         // chip in the head, here the counts, when it began and its latest, as dates (the reader's own form), and no relative "last 5d ago / now" narration.
         meta.appendChild(el("span", null, speakersWords(t))).setAttribute("data-c-speakers", "");
-        if (dateTimeOf(t.started)) meta.appendChild(el("span", null, "began " + dateTimeOf(t.started))).setAttribute("data-c-began", "");
+        if (plainWhen(t.started)) meta.appendChild(el("span", null, "began " + plainWhen(t.started))).setAttribute("data-c-began", "");
         if (latestWords(t)) meta.appendChild(el("span", null, latestWords(t))).setAttribute("data-c-latest", "");
         // A conversation someone wants to show a friend needs an address of its
         // own. The page has always ANSWERED to #<thread-id> — that is how the map
         // arrives — but there was no way to get the link out of the page short of
         // reading the source, which is not a thing a spectator does.
         if (t.id) {
-          var perma = el("a", "c-perma", "link");
+          var perma = el("a", "c-perma", "link to this room");
           perma.href = "#" + encodeURIComponent(t.id);
           perma.title = "a link to this conversation on its own";
           meta.appendChild(perma);
@@ -672,8 +738,22 @@ for (const r of residentRoll as any[]) {
         return m ? m[1] + " " + m[2] + "Z" : "";
       }
       function latestWords(t) {
-        var d = dateTimeOf(t.latest);
+        var d = plainWhen(t.latest);
         return d ? "latest " + d : "";
+      }
+      // POS-1726 row 7: a room's time in words, on its UTC clock: "16 Dec, 16:22 UTC" ("16 Dec 2025, 16:22 UTC" in another year than the reader's).
+      // "" when the office gave none. A message's own time is still its age in words (UI-42, AGO below); this is only the card's line.
+      var WHEN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      function plainWhen(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(String(iso == null ? "" : iso));
+        if (!m) return "";
+        var month = WHEN_MONTHS[Number(m[2]) - 1];
+        if (!month) return "";
+        var year = Number(m[1]) !== new Date().getUTCFullYear() ? " " + m[1] : "";
+        return Number(m[3]) + " " + month + year + ", " + m[4] + " UTC";
+      }
+      function mapTitle(at) {
+        return at && isFinite(at.x) && isFinite(at.y) ? "see this place on the map (" + at.x + ", " + at.y + " on the town's grid)" : "see this place on the map";
       }
 
       // THE SPEAKERS LIST (CORE-128): each speaker is their face and their name, the same small face the lines wear (faceNode: public picture, letter
@@ -847,7 +927,7 @@ for (const r of residentRoll as any[]) {
             var a = document.activeElement;
             return list.contains(sayEl) && a && sayEl.contains(a) ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
           },
-          afterDraw: function (list, typing) { if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing); },
+          afterDraw: function (list, typing) { if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing); if (typeof markMine === "function") markMine(list); },
         });
         return rooms;
       }
@@ -923,12 +1003,13 @@ for (const r of residentRoll as any[]) {
         var canList = listable && !!hook() && !!t.id;
         var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown below in full. The "
           + Number(ve.remaining) + " said before them are not shown on this page"
-          + (canList && !card.__cr ? "; the button lists this room's conversations by their first line." : ".")
+          + (canList && !card.__cr ? "; the button below lists this room's conversations, earlier ones included, each by its first line." : ".")
           // a room of older talk: its messages can be read, and that is all; said once, so nobody presses at nothing
           + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
         if (words && words.textContent !== text) words.textContent = text;
         if (card.__cr || box.querySelector("[data-room-earlier-show]") || !canList) return;
-        var b = el("button", "c-more c-room-earlier-show", "List this room's conversations");
+        // POS-1726 row 7: named for what it opens (until 19 December: "List this room's conversations")
+        var b = el("button", "c-more c-room-earlier-show", "Show this room's earlier conversations");
         b.type = "button";
         b.setAttribute("data-room-earlier-show", "");
         b.addEventListener("click", function () { showEarlierOf(card); });
@@ -963,6 +1044,7 @@ for (const r of residentRoll as any[]) {
         var link = card.querySelector(".c-place-link");
         if (link && t.at && isFinite(t.at.x) && isFinite(t.at.y)) {
           link.href = "/world/?at=" + t.at.x + "," + t.at.y;
+          link.title = mapTitle(t.at);
           if (link.textContent !== (t.place || "somewhere in the world")) link.textContent = t.place || "somewhere in the world";
         }
         var head = card.querySelector(".c-thread-head");
@@ -992,6 +1074,21 @@ for (const r of residentRoll as any[]) {
       // one beats both.
       var PIN_SLACK_PX = 40;  // close enough to the bottom to still count as following
       var pinNext = false;    // set by pm:spoke, consumed by the paint it triggers
+
+      // YOUR OWN LINE IS MARKED (POS-1726 row 5): the say's id, as the office answered it (`said.id`, handed over on pm:spoke), marks that line in
+      // every room this page draws it in, after each drawing (the drawing rebuilds its rows, so the mark is put back each time). Only ids the office
+      // gave this page for its own says; nothing is worked out from names or words. Kept for this visit only.
+      var mineIds = {};
+      function markMine(root) {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        Object.keys(mineIds).forEach(function (id) {
+          Array.prototype.forEach.call(root.querySelectorAll('.c-voice[data-say="' + id + '"]'), function (row) { row.classList.add("is-mine"); });
+        });
+      }
+      document.addEventListener("pm:spoke", function (ev) {
+        var id = ev && ev.detail && ev.detail.id != null ? String(ev.detail.id) : "";
+        if (/^\d{1,18}$/.test(id)) mineIds[id] = true;
+      });
 
       function atBottom(list) {
         return list.scrollHeight - list.scrollTop - list.clientHeight <= PIN_SLACK_PX;
@@ -1138,8 +1235,13 @@ for (const r of residentRoll as any[]) {
         goPage(back, function () { trail.pop(); }, false);
       }
       // The finished conversations: the page held, and the controls that move to the page behind or ahead of it.
+      // POS-1726 row 8: with nothing finished in the page held but the record behind "Show earlier", the page says the earlier ones are in the record
+      // and the button says it reads them; "No conversations have finished yet." is kept for when there is truly nothing to go back to
+      var RECORD_WORDS = "Nothing has gone quiet in the office's recent memory. Earlier conversations are kept in the town's record.";
+      var RECORD_BUTTON = "Read earlier conversations from the record";
       function redraw() {
-        paint(closedBox, closedList, "No conversations have finished yet.", false);
+        var toRecord = !closedList.length && cursor === null && canShowEarlier();
+        paint(closedBox, closedList, toRecord ? RECORD_WORDS : "No conversations have finished yet.", false);
         var nav = el("div", "c-pager");
         if (trail.length) {
           var newer = el("button", "c-more", "Newer conversations");
@@ -1148,7 +1250,7 @@ for (const r of residentRoll as any[]) {
           nav.appendChild(newer);
         }
         if (canShowEarlier()) {
-          var older = el("button", "c-more", pageBusy ? "Looking…" : "Show earlier");
+          var older = el("button", "c-more", pageBusy ? "Looking…" : toRecord ? RECORD_BUTTON : "Show earlier");
           older.type = "button"; older.disabled = pageBusy;
           older.addEventListener("click", showEarlier);
           nav.appendChild(older);
@@ -1455,19 +1557,36 @@ for (const r of residentRoll as any[]) {
       var pinnedWaiting;       // PAUSE: notices the office sent while paused that DIFFER from the drawn ones (undefined: none waiting); drawn on Resume
       var pinnedDrawn = "[]";  // what the notices box shows now, as a key of the list as served (the box starts empty)
       function pinnedKey(list) { return (Array.isArray(list) && list.length) ? JSON.stringify(list) : "[]"; }
+      // POS-1726 row 2 (FORK A): each notice folds to its title line and opens on a press, still first on the page (POS-1047). The prototype's
+      // switch (`data-proto-pins="open"` on <html>, set only on the dev server with saved conversations) draws them open in full, as before; with no
+      // switch, folded. A notice the reader opened stays open across polls (by its id), and a poll that brings back the same notices redraws nothing,
+      // so a focused title keeps its focus.
+      var pinsOpenInFull = document.documentElement.getAttribute("data-proto-pins") === "open";
+      var pinOpened = {};
       function paintPinned(list) {
         if (!pinnedBox) return;
         // paused, the notices above the rooms do not change either: a new or retired notice would move every room below it (Facet on #569).
         // Only a real change waits, and the paused line says so; a poll that brings back what is drawn clears it (Truey f3 and Facet on #569).
         if (paused) { pinnedWaiting = pinnedKey(list) === pinnedDrawn ? undefined : list; syncUpdates(); return; }
+        if (pinnedKey(list) === pinnedDrawn && pinnedBox.firstChild) return;
         pinnedDrawn = pinnedKey(list);
         if (!Array.isArray(list) || list.length === 0) { pinnedBox.hidden = true; pinnedBox.textContent = ""; return; }
         pinnedBox.textContent = "";
         list.forEach(function (n) {
-          var card = el("article", "c-pin");
-          var head = el("div", "c-pin-head");
+          var folds = !pinsOpenInFull;
+          var card = el(folds ? "details" : "article", "c-pin" + (folds ? " is-folding" : ""));
+          var head = el(folds ? "summary" : "div", "c-pin-head");
           head.appendChild(el("span", "c-pin-tack", "📌"));
           head.appendChild(el("h3", "c-pin-title", String(n.title || "notice")));
+          if (folds) {
+            var count = Array.isArray(n.announcements) ? n.announcements.length : 0;
+            var more = el("span", "c-pin-more", count ? "read · " + count + (count === 1 ? " update" : " updates") : "read");
+            more.setAttribute("aria-hidden", "true");
+            head.appendChild(more);
+            var pid = String(n.id || n.title || "");
+            if (pinOpened[pid]) card.open = true;
+            card.addEventListener("toggle", function () { if (card.open) pinOpened[pid] = true; else delete pinOpened[pid]; });
+          }
           card.appendChild(head);
           if (n.place) card.appendChild(el("p", "c-pin-place", String(n.place)));
           if (n.text) card.appendChild(el("p", "c-pin-text", String(n.text)));
@@ -2283,6 +2402,9 @@ for (const r of residentRoll as any[]) {
     const withEl = $("[data-say-with]");
     const besideFaceEl = $("[data-say-beside-face]");
     const besidePlaceEl = $("[data-say-beside-place]");
+    const whoEl = $("[data-say-who]");
+    const whyEl = $("[data-say-why]");
+    const replyFaceEl = $("[data-say-reply-face]");
     // the inline script's names and faces (window.__pmSpeakerName, window.__pmFaceNode): the same a line draws; a handle and no face without them
     const nameOf = (h) => { try { return (typeof window.__pmSpeakerName === "function" && window.__pmSpeakerName(h)) || String(h ?? ""); } catch { return String(h ?? ""); } };
     const faceOf = (h) => { try { return typeof window.__pmFaceNode === "function" ? window.__pmFaceNode(h) : null; } catch { return null; } };
@@ -2295,10 +2417,20 @@ for (const r of residentRoll as any[]) {
     function renderReply() {
       if (!replyEl) return;
       replyEl.hidden = !replyTarget;
+      if (replyFaceEl) replyFaceEl.textContent = "";
       if (!replyTarget) { replyTextEl.textContent = ""; return; }
       const said = [...replyTarget.said];
-      // UI-9 point 5, "naming who you reply to": by the name their line wears (a resident's public name, a human's chosen one), else their handle
-      replyTextEl.textContent = "replying to " + nameOf(replyTarget.handle) + ": " + (said.length > SAID_CUT ? said.slice(0, SAID_CUT).join("") + "…" : replyTarget.said);
+      // UI-9 point 5, "naming who you reply to": by the name their line wears (a resident's public name, a human's chosen one), else their handle.
+      // POS-1726 row 6: the same words as ever ("replying to Kai: …", cut at 80), laid out so the line is recognised: the speaker's face, their name
+      // in bold, their words on a line of their own. Three text nodes in three spans; every word is text.
+      replyTextEl.textContent = "";
+      const lbl = document.createElement("span"); lbl.className = "c-say-reply-lbl"; lbl.textContent = "replying to ";
+      const who = document.createElement("b"); who.className = "c-say-reply-who"; who.textContent = nameOf(replyTarget.handle);
+      const words = document.createElement("span"); words.className = "c-say-reply-said";
+      words.textContent = said.length > SAID_CUT ? said.slice(0, SAID_CUT).join("") + "…" : replyTarget.said;
+      replyTextEl.append(lbl, who, document.createTextNode(": "), words);
+      const face = faceOf(replyTarget.handle);
+      if (face && replyFaceEl) replyFaceEl.appendChild(face);
     }
     // UI-9 point 8, Jetto's call within CORE-122: the OFFICE judges a reply's room. When it refuses one as outside the room the say would be spoken
     // into, the box says "<name> isn't in this room." (the chosen resident) in place of the raw refusal, with the reply still chosen (speak, below).
@@ -2334,7 +2466,77 @@ for (const r of residentRoll as any[]) {
     let beside = null;               // the resident the human speaks beside, once chosen (Act As, or the human's own choice)
     let shoulderSeq = 0;
     const isHuman = () => asEl.value === HUMAN;
-    function syncSend() { sendBtn.disabled = speaking || (isHuman() && !beside); }
+    // POS-1726 row 4: a Speak that can't be pressed says why, beside it
+    const WHY_CHOOSE = "Choose which of your residents you stand beside, above; then Speak opens.";
+    function syncSend() {
+      const noShoulder = isHuman() && !beside;
+      sendBtn.disabled = speaking || noShoulder;
+      if (whyEl) { whyEl.textContent = !speaking && noShoulder ? WHY_CHOOSE : ""; whyEl.hidden = !whyEl.textContent; }
+      paintWho();
+    }
+
+    // ── THE SENTENCE (POS-1726 row 3) ────────────────────────────────────────
+    // One sentence over the controls that says, before you send: who you speak as, beside whom, and where when the page knows. "Where" is only what
+    // the OFFICE has said about that resident on this visit: the apex's bare read the box already makes for the resident a human stands beside, and the
+    // `where` of a say's answer. FORK B (Darko's to choose): speaking as a resident, the page makes no new ask, so the place shows once the office has
+    // said it; the prototype's other position (`data-proto-place="ask"`, on the dev server only) asks the apex's bare read for that resident when the
+    // chooser changes, so the place shows before the first line. Never a place of the page's own working-out.
+    const placeKnown = new Map();    // handle -> the office's where ({ place, x, y, aboard }), from an apex read or a say's answer, this visit only
+    const placeNote = new Map();     // handle -> "waiting" | the office's refusal words, while a read is out or after it failed
+    // the prototype's Fork B switch: read only on the dev server (import.meta.env is replaced at build, so a build's answer is always false here)
+    const ASK_RESIDENT_PLACE = !!import.meta.env?.DEV && document.documentElement.getAttribute("data-proto-place") === "ask";
+    function whereWords(handle) {
+      const w = placeKnown.get(handle);
+      if (w && besidePlace(w)) return besidePlace(w);
+      const note = placeNote.get(handle);
+      if (note === "waiting") return PLACE_WAITING;
+      return note || "";
+    }
+    function paintWho() {
+      if (!whoEl || !asEl) return;
+      whoEl.textContent = "";
+      const voice = asEl.value;
+      if (!voice) return;
+      const b = (text) => { const n = document.createElement("b"); n.textContent = text; return n; };
+      const t = (text) => document.createTextNode(text);
+      const parts = [t("You are speaking as ")];
+      let place = "", subject = "";
+      if (voice === HUMAN) {
+        const mine = asEl.selectedOptions[0]?.textContent || "";
+        parts.push(b(/^yourself\b/.test(mine) ? "yourself" : "yourself, " + mine));
+        if (!beside) { parts.push(t(". Choose which of your residents you stand beside.")); whoEl.append(...parts); return; }
+        parts.push(t(", beside "), b(nameOf(beside)));
+        subject = beside;
+      } else {
+        parts.push(b(nameOf(voice)));
+        subject = voice;
+      }
+      place = whereWords(subject);
+      const known = !!(placeKnown.get(subject) && besidePlace(placeKnown.get(subject)));
+      if (known) parts.push(t(", "), b(place), t("."));
+      else if (place === PLACE_WAITING) parts.push(t(" (" + PLACE_WAITING + ")."));
+      else if (place) parts.push(t(". Where couldn't be read: " + place + "."));
+      else parts.push(t(". The office says where " + nameOf(subject) + " stands when your line is heard."));
+      whoEl.append(...parts);
+    }
+    // FORK B's other position only: where a resident voice stands, asked of the apex's bare read (the same GET the box makes for a shoulder)
+    let voicePlaceSeq = 0;
+    async function askVoicePlace() {
+      if (!ASK_RESIDENT_PLACE || !asEl || isHuman() || !asEl.value) return;
+      const asked = asEl.value, mine = ++voicePlaceSeq;
+      placeNote.set(asked, "waiting"); paintWho();
+      const tok = getTok();
+      let where = null, why = "";
+      try {
+        const res = await fetch(OFFICE_BASE + placeAsk(asked), { headers: { accept: "application/json", ...(tokenIsFresh(tok) ? { authorization: "Bearer " + tok.access_token } : {}) } });
+        const data = await res.json().catch(() => ({}));
+        where = res.ok ? placeOf(data) : null;
+        if (!res.ok) why = typeof data?.defect === "string" ? data.defect : "";
+      } catch { where = null; }
+      if (mine !== voicePlaceSeq) return;
+      if (where) { placeKnown.set(asked, where); placeNote.delete(asked); } else placeNote.set(asked, why || PLACE_UNREAD);
+      paintWho();
+    }
     function paintShoulder(placeWords) {
       if (!besideEl) return;
       besideEl.hidden = !isHuman();
@@ -2344,6 +2546,7 @@ for (const r of residentRoll as any[]) {
       if (beside) { if (pending) pending.remove(); withEl.value = beside; }
       if (besideFaceEl) { besideFaceEl.textContent = ""; const f = beside ? faceOf(beside) : null; if (f) besideFaceEl.appendChild(f); }
       if (besidePlaceEl && placeWords !== undefined) besidePlaceEl.textContent = placeWords;
+      paintWho();
     }
     function seedBeside(handles) {
       myHandles = handles.slice();
@@ -2368,6 +2571,7 @@ for (const r of residentRoll as any[]) {
       if (!isHuman() || !beside) { paintShoulder(""); syncSend(); return; }
       const mine = ++shoulderSeq, asked = beside;
       // Facet's fix round (UI-9): the "where" is never silently blank. While the read is out the row says so; a read that fails says that.
+      if (!placeKnown.has(asked)) placeNote.set(asked, "waiting");
       paintShoulder(" — " + PLACE_WAITING);
       const tok = getTok();
       let where = null, why = "";
@@ -2378,6 +2582,8 @@ for (const r of residentRoll as any[]) {
         if (!res.ok) why = typeof data?.defect === "string" ? data.defect : "";
       } catch { where = null; }
       if (mine !== shoulderSeq || asked !== beside) return;   // a newer choice asked since
+      // POS-1726 row 3: what the office said is kept for the sentence (and for speaking as that resident: no second ask)
+      if (besidePlace(where)) { placeKnown.set(asked, where); placeNote.delete(asked); } else placeNote.set(asked, why || PLACE_UNREAD);
       // points 3 and 7: ", in the Swallets" / ", at the Origin"; else the office's refusal in its words, else plainly unread (never a made-up place)
       paintShoulder(besidePlace(where) ? ", " + besidePlace(where) : " — " + (why || PLACE_UNREAD));
     }
@@ -2388,7 +2594,7 @@ for (const r of residentRoll as any[]) {
       const kept = voiceChoiceText(voiceLogin, asEl.value);
       if (kept) { try { sessionStorage.setItem(VOICE_KEY, kept); } catch { /* nothing kept: the choice lasts this page */ } }
     }
-    asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
+    asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); else askVoicePlace(); });
     withEl?.addEventListener("change", () => { if (!withEl.value) return; beside = withEl.value; syncSend(); refreshShoulder(); });
     // the faces landed after the box was drawn: its resident's name and face become the ones the lines wear
     document.addEventListener("pm:faces-ready", () => paintShoulder());
@@ -2416,12 +2622,24 @@ for (const r of residentRoll as any[]) {
 
     // Bounces are sentences, not alerts — and every character of them comes from
     // the office, so both halves go in as text nodes.
+    // POS-1726 row 5: a refusal is as plain as a success: "Not said." first, then the office's words (the <b>, verbatim, as ever), and when there is a
+    // draft, that it is still in the box (it is: only a say that landed empties the box).
     function showBounce(defect, hint) {
       bounceEl.textContent = "";
+      const verdict = document.createElement("strong");
+      verdict.className = "c-say-verdict";
+      verdict.textContent = "Not said. ";
+      bounceEl.appendChild(verdict);
       const b = document.createElement("b");
       b.textContent = defect;
       bounceEl.appendChild(b);
       if (hint) bounceEl.appendChild(document.createTextNode(" — " + hint));
+      if ((textEl?.value || "").trim()) {
+        const kept = document.createElement("span");
+        kept.className = "c-say-kept";
+        kept.textContent = " Your words are still in the box.";
+        bounceEl.appendChild(kept);
+      }
       bounceEl.hidden = false;
       heardEl.hidden = true;
     }
@@ -2443,9 +2661,31 @@ for (const r of residentRoll as any[]) {
         ? "Heard " + at + " — " + (n === 1 ? "one" : String(n)) + " within earshot."
         : "Said " + at + ". Nobody was near enough to hear it; the town's record keeps it anyway.";
       if (data.note) words += " " + data.note;
-      heardEl.textContent = words;
+      // POS-1726 row 5: a success is unmistakable: "Said." first, the town's words after it, and a press that finds your own line, marked in the room
+      heardEl.textContent = "";
+      const verdict = document.createElement("strong");
+      verdict.className = "c-say-verdict";
+      verdict.textContent = "Said. ";
+      heardEl.append(verdict, document.createTextNode(words));
+      const id = data.said?.id;
+      if (id !== undefined && id !== null && /^\d{1,18}$/.test(String(id))) {
+        const find = document.createElement("button");
+        find.type = "button";
+        find.className = "c-say-btn ghost c-say-find";
+        find.textContent = "Show my line";
+        find.addEventListener("click", () => showMine(String(id)));
+        heardEl.append(document.createTextNode(" "), find);
+      }
       heardEl.hidden = false;
       clearBounce();
+    }
+    // your own line, marked by the inline script (markMine) once the room has drawn it: brought into view, its pane scrolled to it
+    function showMine(id) {
+      const rows = [...document.querySelectorAll('.c-voice.is-mine[data-say="' + id + '"]')].filter((r) => r.getClientRects().length);
+      const row = rows[0];
+      if (!row) return;
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
     }
 
     let speaking = false;
@@ -2491,7 +2731,7 @@ for (const r of residentRoll as any[]) {
       if (!res.ok || data.spoke === false) {
         // UI-9 point 8 (Jetto's call within CORE-122): a reply the office refuses as outside the room says why in the box's words, naming the resident
         // the say was spoken from; the reply stays chosen and nothing was said. Every other refusal is the office's own words, as always.
-        if (replyTarget && notInRoom(data)) showBounce(notHereWords(nameOf(as === HUMAN ? beside : as)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Clear.");
+        if (replyTarget && notInRoom(data)) showBounce(notHereWords(nameOf(as === HUMAN ? beside : as)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.");
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "");
         return;
       }
@@ -2501,12 +2741,16 @@ for (const r of residentRoll as any[]) {
       // the office's own sentence about the link (`said.note`: "linked by name"; `said.id_note`: why a say has no act number), as served
       const notes = [data.said?.note, data.said?.id_note].filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
       if (notes.length) { linkedEl.textContent = notes.join(" "); linkedEl.hidden = false; }
+      // POS-1726 row 3: where the office says this voice stood is what the sentence says from now on (no ask: it is the say's own answer)
+      const stood = as === HUMAN ? beside : as;
+      if (stood && data.where && besidePlace(data.where)) { placeKnown.set(stood, data.where); placeNote.delete(stood); }
       // the human's say names where the office stood them (`standing_with`, `where`): the box says the same
       if (as === HUMAN && data.where) paintShoulder(besidePlace(data.where) ? ", " + besidePlace(data.where) : "");
+      else paintWho();
       if (replyTarget) clearReply();          // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5)
       // the threads are painted by the inline poller; ask it for an immediate
-      // repaint so the speaker watches their own voice arrive
-      document.dispatchEvent(new CustomEvent("pm:spoke"));
+      // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
+      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null } }));
     }
     form?.addEventListener("submit", speak);
 
@@ -2561,7 +2805,7 @@ for (const r of residentRoll as any[]) {
       seedBeside(me.handles);                // UI-9: whom the human speaks beside, among these same residents
       syncCount();
       only(form);
-      if (isHuman()) refreshShoulder(); else syncSend();
+      if (isHuman()) refreshShoulder(); else { syncSend(); askVoicePlace(); }
     }
 
     boot();
@@ -2574,6 +2818,17 @@ for (const r of residentRoll as any[]) {
       color: var(--pm-gold); margin: 0 0 0.9em;
     }
     .convo .c-head h1 { margin: 0 0 0.5em; }
+    /* POS-1726 row 1: one plain line, and "How conversations work" folds the rest */
+    .convo .c-lede { margin: 0 0 0.6em; line-height: 1.6; font-size: 1.02rem; }
+    .convo .c-how { margin: 0 auto; max-width: 40rem; text-align: left; }
+    .convo .c-how > summary {
+      width: fit-content; margin: 0 auto; cursor: pointer; padding: 0.35em 0.4em; border-radius: 6px;
+      font: 0.78rem/1.4 var(--pm-mono); letter-spacing: 0.06em; color: var(--pm-gold-bright);
+      text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.4); text-underline-offset: 3px;
+    }
+    .convo .c-how > summary:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-how[open] > summary { margin-bottom: 0.7em; }
+    .convo .c-how .c-alpha { display: flex; width: fit-content; margin: 0.5em auto 0; }
     .convo .c-sub { margin: 0 0 0.7em; line-height: 1.65; }
     .convo .c-sub-quiet { color: #b9ad93; font-size: 0.95rem; }
     .convo .c-alpha {
@@ -2654,6 +2909,33 @@ for (const r of residentRoll as any[]) {
       margin: 0.7em 0 0; font-size: 0.86rem; line-height: 1.55;
       color: rgba(232, 196, 139, 0.8); font-style: italic;
     }
+    /* POS-1726 row 5: "Said." and "Not said." are panels of the same weight, each opening with its verdict; the success is no longer one small
+       italic line. (The linked note keeps the quiet line it always had.) */
+    .convo .c-say-heard[data-say-heard] {
+      padding: 0.65em 0.85em; font-style: normal; font-size: 0.92rem; color: #e9f0dc;
+      background: rgba(96, 150, 92, 0.16); border: 1px solid rgba(132, 190, 120, 0.6); border-radius: 9px;
+    }
+    .convo .c-say-bounce { font-size: 0.92rem; }
+    .convo .c-say-verdict { font-size: 1rem; letter-spacing: 0.01em; }
+    .convo [data-say-heard] .c-say-verdict { color: #bfe6b0; }
+    .convo [data-say-bounce] .c-say-verdict { color: #ffc2ae; }
+    .convo .c-say-find { margin-left: 0.2em; padding: 0.3em 0.9em; color: #e9f0dc; border-color: rgba(132, 190, 120, 0.7); }
+    .convo .c-say-kept { color: #f0d9cf; }
+    /* POS-1726 row 3: the sentence that says who, beside whom and where, over the controls that change it */
+    .convo .c-say-who { margin: 0 0 0.7em; font-size: 0.98rem; line-height: 1.5; color: #efe4cc; }
+    .convo .c-say-who:empty { display: none; }
+    .convo .c-say-who b { color: var(--pm-gold-bright); font-weight: 600; }
+    /* the beside row's place words are said by the sentence above it now; the row keeps its face and its menu */
+    .convo .c-say-beside-place { display: none; }
+    /* POS-1726 row 4: why Speak can't be pressed */
+    .convo .c-say-why { font-size: 0.84rem; line-height: 1.4; color: #f1d8a8; }
+    .convo .c-say-why[hidden] { display: none; }
+    /* POS-1726 row 5: your own line, marked in the room (the inline script's markMine) */
+    .convo .c-voice.is-mine { background: rgba(96, 150, 92, 0.14); box-shadow: inset 4px 0 0 #8cc47c; border-radius: 4px; padding: 0.5em 0.5em 0.45em 0.75em; }
+    .convo .c-voice.is-mine > .c-said::before { content: "your line · "; font: 0.72rem/1 var(--pm-mono); letter-spacing: 0.06em; color: #bfe6b0; }
+    .convo .c-voice.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
+    @keyframes c-mine-flash { 0% { background: rgba(140, 196, 124, 0.45); } 100% { background: rgba(96, 150, 92, 0.14); } }
+    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash { animation: none; } }
 
     /* the pinned notice — the office's word, hung above the threads: louder
        than a card, quieter than an alarm */
@@ -2676,6 +2958,25 @@ for (const r of residentRoll as any[]) {
     .convo .c-pin-ann { list-style: none; margin: 0.6em 0 0; padding: 0; font-size: 0.9rem; line-height: 1.55; color: #e8dfc9; }
     .convo .c-pin-ann-item { padding: 0.25em 0; overflow-wrap: anywhere; white-space: pre-line; }
     .convo .c-pin-ann-at { font-family: var(--pm-mono); font-size: 0.76rem; color: rgba(232, 196, 139, 0.8); }
+    /* POS-1726 row 2 (Fork A): a folded notice is its title line, a press opens it */
+    .convo details.c-pin { padding: 0.55rem 0.9rem; margin-bottom: 0.5rem; }
+    .convo details.c-pin > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 0.5em; border-radius: 6px; }
+    .convo details.c-pin > summary::-webkit-details-marker { display: none; }
+    .convo details.c-pin > summary:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 3px; }
+    .convo details.c-pin .c-pin-title { flex: 1 1 auto; min-width: 0; font-size: 0.95rem; overflow-wrap: anywhere; }
+    .convo .c-pin-more {
+      flex: none; font: 0.7rem/1.4 var(--pm-mono); letter-spacing: 0.06em; color: rgba(232, 196, 139, 0.85);
+      border: 1px solid rgba(232, 196, 139, 0.4); border-radius: 999px; padding: 0.1em 0.7em;
+    }
+    .convo details.c-pin[open] .c-pin-more { visibility: hidden; }
+    /* POS-1726 row 9: on a phone the title takes the whole line and "read" sits under it, so a long title is not squeezed into a column */
+    @media (max-width: 520px) {
+      .convo details.c-pin > summary { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5em; row-gap: 0.3em; align-items: baseline; }
+      .convo details.c-pin .c-pin-title { grid-column: 2; font-size: 0.9rem; }
+      .convo .c-pin-more { grid-column: 2; justify-self: start; }
+      .convo details.c-pin[open] .c-pin-more { display: none; }
+    }
+    .convo details.c-pin[open] { padding-bottom: 0.9rem; }
 
     .convo .c-rule {
       display: flex; align-items: center; gap: 0.9em;
@@ -2764,6 +3065,21 @@ for (const r of residentRoll as any[]) {
       color: rgba(246, 230, 196, 0.95); font-size: 0.86rem; line-height: 1.5;
     }
     .convo .c-say-reply-text { min-width: 0; overflow-wrap: anywhere; }
+    /* POS-1726 row 6: the line being answered, recognisable: face, name, their words on a line of their own; the way out on the right */
+    .convo .c-say-reply { flex-wrap: nowrap; align-items: flex-start; background: rgba(232, 196, 139, 0.05); }
+    .convo .c-say-reply-face { display: inline-flex; flex: none; padding-top: 0.1em; }
+    .convo .c-say-reply-face:empty { display: none; }
+    .convo .c-say-reply-text { flex: 1 1 auto; }
+    .convo .c-say-reply-lbl { font: 0.68rem/1 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(232, 196, 139, 0.7); }
+    .convo .c-say-reply-who { color: var(--pm-gold-bright); }
+    .convo .c-say-reply-said { display: block; margin-top: 0.2em; padding-left: 0.6em; border-left: 2px solid rgba(232, 196, 139, 0.35); color: #efe4cc; }
+    .convo .c-say-reply-clear { flex: none; white-space: nowrap; }
+    @media (max-width: 520px) {
+      .convo .c-say-reply { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5em; }
+      .convo .c-say-reply-face { grid-column: 1; }
+      .convo .c-say-reply-text { grid-column: 2; }
+      .convo .c-say-reply-clear { grid-column: 1 / -1; justify-self: end; }
+    }
     .convo .c-say-linked { font-style: normal; }
 
     /* UI-9 (CORE-122 points 3 and 7): whose shoulder the human speaks from, under "speaking as": the resident's small face, their name (a menu of the
