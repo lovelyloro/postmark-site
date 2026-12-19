@@ -610,7 +610,7 @@ test("B · THE POLL DOES NOT DISTURB A READER: a poll that moved nothing redraws
   } finally { await p.close(); }
 });
 
-test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how many statements the room holds, how many are here and that the earlier ones are not shown; no button, no reader in the card, nothing read on any poll; a room of older talk says there is nothing to open`, async () => {
+test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how many statements the room holds and how many are here, with the earlier messages' one button; no reader in the card, nothing read on any poll; a room of older talk says there is nothing to open`, async () => {
   // (POS-1726, Darko of the button that stood here until 2026-12-19: "I also still hate 'Show this room's earlier conversations'. I don't understand what
   // it's for or how to use it." Until then this test pressed it and held that it mounted the World's reader in the card with ONE ?room= read.)
   const { b, base } = await boot(true);
@@ -621,8 +621,10 @@ test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how 
     await p.until(ROOM_SHOWN, "the room");
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the lines the read carries are drawn as any room's are");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here. The 80 said before them are not shown on this page.");
-    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier] button, [data-circle-reader], [data-circles-host]").length`), 0, "no button and no reader in the card");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here; the 80 said before them are not shown yet.");
+    // (the earlier MESSAGES, loaded in place, are offered by one button: the "EARLIER MESSAGES" tests below; until that change no button stood here)
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-circle-reader], [data-circles-host]").length`), 0, "no reader in the card");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]")?.textContent`), "Show 80 earlier messages", "one button, for the earlier messages");
     // the room keeps talking, and several real polls answer: the list is read each time, the room never
     const listReads = () => p.calls.filter((c) => c.path.startsWith("/world/conversations?closed=")).length;
     for (let i = 1; i <= 2; i++) {
@@ -1489,8 +1491,8 @@ test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so, in 
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
     assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "the lines the read carries, without circles");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here. The 80 said before them are not shown on this page.");
-    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier] button").length`), 0, "no button (until 2026-12-19 it offered the World's list here)");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here; the 80 said before them are not shown yet.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]")?.textContent`), "Show 80 earlier messages", "the earlier messages' one button (until 2026-12-19 it offered the World's list here)");
     assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
   } finally { await p.close(); }
 });
