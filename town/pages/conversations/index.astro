@@ -978,15 +978,15 @@ for (const r of residentRoll as any[]) {
         [liveBox, closedBox].forEach(function (box) { Array.prototype.forEach.call(box.querySelectorAll(".c-thread"), redrawRoom); });
       }
 
-      // A ROOM LONGER THAN ITS READ (the named fallback). The list read carries a room's newest lines (the office's `voices` dial) and says so with
-      // `voices_earlier`. The card then says how many statements the room holds and how many are here, and offers the earlier part through the World's
-      // circle reader, the way this page showed every room until CORE-156: ONE read (`?room=`), asked only when the reader presses, never a second
-      // time while it is in flight or once it is mounted, and not at all while the page is waiting out a failed read.
+      // A ROOM LONGER THAN ITS READ. The list read carries a room's newest lines (the office's `voices` dial) and says so with `voices_earlier`. The card
+      // then says, in one plain sentence, how many statements the room holds, how many are shown, and that the earlier ones are not shown on this page.
+      // (Until 19 December a button here mounted the World's circle reader in the card, "Show this room's earlier conversations"; Darko: "I don't
+      // understand what it's for or how to use it", POS-1726.) It asks nothing.
       function drawEarlier(card, t) {
         if (!roomDrawing()) return;                  // drawn with the room's own lines, once the shared drawing is here (pm:rooms-ready redraws every room)
         var ve = t.voices_earlier && typeof t.voices_earlier === "object" && Number(t.voices_earlier.remaining) > 0 ? t.voices_earlier : null;
         var box = card.querySelector("[data-room-earlier]");
-        if (!ve) { if (box && !card.__cr) box.remove(); return; }
+        if (!ve) { if (box) box.remove(); return; }
         if (!box) {
           box = el("div", "c-room-earlier");
           box.setAttribute("data-room-earlier", "");
@@ -994,43 +994,12 @@ for (const r of residentRoll as any[]) {
           card.insertBefore(box, card.querySelector(".c-voices"));
         }
         var words = box.querySelector("[data-room-earlier-words]");
-        // The World's reader lists a room's CONVERSATIONS (a say with an id, and its replies). A room of older talk, whose lines carry no id, has none
-        // to list (the office answers such a room with its newest lines again), so the button is offered only where it can show something earlier.
+        // a room of older talk (lines with no id) can be read, and that is all; said once, so nobody presses at nothing
         var listable = (t.voices || []).some(function (v) { return sayKey(v && v.id) !== null; });
-        var canList = listable && !!hook() && !!t.id;
-        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown below in full. The "
-          + Number(ve.remaining) + " said before them are not shown on this page"
-          + (canList && !card.__cr ? "; the button below lists this room's conversations, earlier ones included, each by its first line." : ".")
-          // a room of older talk: its messages can be read, and that is all; said once, so nobody presses at nothing
+        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown here. The "
+          + Number(ve.remaining) + " said before them are not shown on this page."
           + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
         if (words && words.textContent !== text) words.textContent = text;
-        if (card.__cr || box.querySelector("[data-room-earlier-show]") || !canList) return;
-        // POS-1726 row 7: named for what it opens (until 19 December: "List this room's conversations")
-        var b = el("button", "c-more c-room-earlier-show", "Show this room's earlier conversations");
-        b.type = "button";
-        b.setAttribute("data-room-earlier-show", "");
-        b.addEventListener("click", function () { showEarlierOf(card); });
-        box.appendChild(b);
-      }
-      function showEarlierOf(card) {
-        if (card.__cr) return;                      // asked already (in flight or mounted): one read, never a second
-        var box = card.querySelector("[data-room-earlier]");
-        var b = box && box.querySelector("[data-room-earlier-show]");
-        if (!box || !b) return;
-        var said = box.querySelector("[data-room-earlier-note]");
-        if (!said) { said = el("p", "c-fine"); said.setAttribute("data-room-earlier-note", ""); said.setAttribute("role", "status"); box.appendChild(said); }
-        if (poller.state().fails) {
-          said.textContent = "The office isn't answering just now, so this page is not asking it for more. Try again once the conversations refresh.";
-          return;
-        }
-        var ready = ensureReader(card);
-        if (!ready) { said.textContent = "The earlier conversations can't be listed just now."; return; }
-        b.disabled = true; b.textContent = "Reading…";
-        said.textContent = "Every conversation in this room, by its first line. Open shows one whole:";
-        ready.then(function (reader) {
-          b.remove();
-          if (!reader) said.textContent = "The circle reader isn't available on this page, so this room's earlier conversations can't be listed here.";
-        });
       }
       // ROOM-DRAW:END
 
@@ -1492,65 +1461,23 @@ for (const r of residentRoll as any[]) {
         if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* the page stands */ } }
       }
 
-      // ── THE WORLD'S CIRCLE READER IN A CARD: only the long room's fallback (the module script below supplies window.__pmCircleReaders) ──
-      // Until CORE-156 every card mounted the reader (one `?room=` read each: live rooms at once, finished ones as they came near the screen)
-      // and the reader drew the room. A card now reads from its own thread's lines and asks nothing. The reader is mounted in a card ONLY by
-      // showEarlierOf above: a reader pressed for the earlier part of a room that holds more than its read carries. One mount per card, ever.
+      // THE WORLD'S CIRCLE READER is mounted only by the one-conversation view (SELECTED-VIEW). Until CORE-156 every card mounted it, and until POS-1726 a long
+      // room's card mounted it on a press; a card now reads only from its own thread's lines and asks nothing.
       function hook() { return window.__pmCircleReaders || null; }
 
-      function ensureReader(card) {
-        if (card.__cr) return card.__cr.ready;
-        if (selected) return null;                  // the lists are hidden behind a selected conversation: no reads for rooms nobody can see
-        var h = hook();
-        var t = card.__t;
-        var box = card.querySelector("[data-room-earlier]");
-        if (!h || !t || !t.id || !box) return null; // no reader on this page, or a room with no id to read
-        var host = el("div", "c-circles");
-        host.setAttribute("data-circles-host", "");
-        box.appendChild(host);
-        var rec = { host: host, reader: null, ready: null };
-        card.__cr = rec;
-        rec.ready = h.mount(host, String(t.id), {
-          // "Open" on a statement goes to that conversation on its own (the #circle- link), and the card goes back to its room view
-          onNavigate: function (n) {
-            if (!n || n.view !== "circle" || n.circleId === undefined || n.circleId === null) return;
-            var id = String(n.circleId);
-            setTimeout(function () { if (card.__cr && card.__cr.reader) card.__cr.reader.showRoom(); location.hash = "circle-" + encodeURIComponent(id); }, 0);
-          },
-          faceForSpeaker: faceForSpeaker,
-          speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these (WLD-248's human hook next)
-          identityForSpeaker: identityForSpeaker,
-          dressSpeaker: dressSpeaker,   // POS-1596: each identity's name wears its pronouns as the cards' names do
-          noteCaptions: noteCaptionsIn,
-          hostOwnsHeader: true,
-        }).then(function (m) {
-          if (!m || !m.ok) { rec.failed = true; return null; }
-          rec.reader = m.reader;
-          return m.reader;
-        }, function () {
-          rec.failed = true;
-          return null;
-        });
-        return rec.ready;
-      }
-
-      // NO ASK, EVER, FROM HERE (CORE-156). The poll, the pictures landing and a say all call this, and until now it re-read `?room=` for every mounted
-      // reader whose room had moved (and `?circle=` for each circle opened in it), on the timer. A reader mounted in a card (the long room's list) is read
-      // ONCE, on the press that mounted it, and never again by the page: it is a list of where the room's conversations start, and the room's own pane
-      // beside it is what stays current. `all` (the pictures landed, a say was spoken) redraws each room's own pane from the lines it already holds.
+      // NO ASK, EVER, FROM HERE (CORE-156). The poll, the pictures landing and a say all call this; `all` (the pictures landed, a say was spoken) redraws
+      // each room's own pane from the lines it already holds.
       function refreshReaders(box, all) {
         if (!all) return;
         Array.prototype.forEach.call(box.querySelectorAll(".c-thread"), redrawRoom);
       }
 
       function dropCard(card) {
-        var rec = card.__cr;
-        if (rec && rec.reader) { try { rec.reader.destroy(); } catch (e) { /* gone */ } }
         if (card.parentNode) card.parentNode.removeChild(card);
       }
 
       // the module script says the hook is there (it may land after the first paint): the rooms are redrawn from the lines they hold (a signed-in
-      // reader's Reply buttons, a long room's "earlier" button), with no ask of the office; and the selected conversation is mounted if one is waiting
+      // reader's Reply buttons), with no ask of the office; and the selected conversation is mounted if one is waiting
       document.addEventListener("pm:circles-ready", function () {
         redrawRooms();
         if (selected) mountSelected(selected);
@@ -2142,7 +2069,7 @@ for (const r of residentRoll as any[]) {
           queueMicrotask(function () { if (sayEl.isConnected && !sayEl.contains(document.activeElement) && dockFocus && dockFocus.el === left) dockFocus = null; });
         });
       }
-      // a Reply anywhere on the page (a room's pane, the one conversation's reader, a room's earlier conversations): the box moves in under it, when the
+      // a Reply anywhere on the page (a room's pane, the one conversation's reader): the box moves in under it, when the
       // reader may speak (the module script below then names the say and moves the caret into the box). Its clearing sends the box home.
       document.addEventListener("pm:reply-target", function (ev) {
         var t = ev.detail, form = sayEl && sayEl.querySelector("[data-say-form]");

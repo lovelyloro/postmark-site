@@ -91,7 +91,7 @@ test("the main list carries every case the fixtures claim", () => {
   const manifest = JSON.parse(readFileSync(join(BASE, "manifest.json"), "utf8"));
   assert.equal(live.length, manifest.picks.length, "the list is exactly the manifest's picks");
   const lines = live.flatMap((t) => t.voices || []);
-  assert.ok(live.some((t) => t.voices_earlier && t.voices_earlier.remaining > 0), "a room longer than its read (the \"Show this room's earlier conversations\" button)");
+  assert.ok(live.some((t) => t.voices_earlier && t.voices_earlier.remaining > 0), "a room longer than its read (the card's \"not shown on this page\" sentence)");
   assert.ok(lines.some((v) => v.reply_to != null), "replies");
   assert.ok(lines.some((v) => /^human-of-/.test(v.handle) && typeof v.beside === "string" && v.beside), "a human's line with its shoulder (`beside`)");
   assert.ok(lines.some((v) => /^human-of-/.test(v.handle) && typeof v.speaker === "string" && v.speaker), "a human's chosen name (`speaker`)");

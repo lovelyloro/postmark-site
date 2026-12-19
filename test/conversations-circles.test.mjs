@@ -608,7 +608,9 @@ test("B · THE POLL DOES NOT DISTURB A READER: a poll that moved nothing redraws
   } finally { await p.close(); }
 });
 
-test(`B · A ROOM LONGER THAN ITS READ (${readerNote}): the card says how many statements the room holds and how many are here; listing its conversations costs ONE read, on the press, and none on any poll after it, however the room moves (never twice, never while the office is not answering); a room of older talk says there is nothing to open`, async () => {
+test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how many statements the room holds, how many are here and that the earlier ones are not shown; no button, no reader in the card, nothing read on any poll; a room of older talk says there is nothing to open`, async () => {
+  // (POS-1726, Darko of the button that stood here until 2026-12-19: "I also still hate 'Show this room's earlier conversations'. I don't understand what
+  // it's for or how to use it." Until then this test pressed it and held that it mounted the World's reader in the card with ONE ?room= read.)
   const { b, base } = await boot(true);
   const long = () => thread({ voice_count: 94, voices_earlier: { remaining: 80, before_ms: 1794686460000, before: "2026-11-14T20:01:00.000Z", note: "pass voices_before=1794686460000 for the 80 before these" } });
   const state = { live: [long()], room: (id) => roomFind(id) };
@@ -617,81 +619,33 @@ test(`B · A ROOM LONGER THAN ITS READ (${readerNote}): the card says how many s
     await p.until(ROOM_SHOWN, "the room");
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the lines the read carries are drawn as any room's are");
-    await p.until(`!!${CARD}.querySelector("[data-room-earlier-show]")`, "the way to the earlier conversations");
-    // the card says plainly what it holds, what is here, and what the button does
-    // (POS-1726 row 7: until 2026-12-19 the button said "List this room's conversations", and the line "the button lists this room's conversations by
-    // their first line")
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button below lists this room's conversations, earlier ones included, each by its first line.");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "Show this room's earlier conversations");
-    if (!HAS_READER) return;                    // a pinned World that predates the reader: the last part below (the reader withheld on purpose) is what holds
-    await new Promise((ok) => setTimeout(ok, 600));
-    assert.deepEqual(findReads(p), [], "nothing was read for it on load");
-    // two presses at once: ONE read
-    await p.evalJs(`(() => { const b = ${CARD}.querySelector("[data-room-earlier-show]"); b.click(); b.click(); b.dispatchEvent(new MouseEvent("click", { bubbles: true })); return true; })()`);
-    await p.until(`${CARD}.querySelector("[data-circle-reader]")?.dataset.state === "room"`, "the World's reader lists the room's conversations");
-    assert.deepEqual(findReads(p), [`/world/conversations?room=${ROOM}`], "ONE ?room= read for three presses");
-    assert.deepEqual(await p.evalJs(`[...${CARD}.querySelectorAll("[data-circle-reader] [data-circle-stub]")].map((s) => Number(s.dataset.circle))`), OPENERS, "the room's conversations, in the office's start order (the reader's own list)");
-    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier-show]").length`), 0, "the button is spent");
-    assert.equal(await p.evalJs(`${CARD}.querySelectorAll(".cr-head").length`), 0, "the reader repeats no header (the card owns it)");
-    assert.deepEqual(await p.evalJs(SAYS), OPENERS, "and the room's own messages are still drawn whole beside it");
-    // ONE READ MEANS ONE: the room keeps talking, and several real polls answer after the mount (until CORE-156's review the page re-read ?room= on
-    // every poll that moved a room whose reader was mounted). The list is read each time; the room is never read again.
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here. The 80 said before them are not shown on this page.");
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier] button, [data-circle-reader], [data-circles-host]").length`), 0, "no button and no reader in the card");
+    // the room keeps talking, and several real polls answer: the list is read each time, the room never
     const listReads = () => p.calls.filter((c) => c.path.startsWith("/world/conversations?closed=")).length;
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 2; i++) {
       const before = listReads();
       const said = { handle: "noe", standing: "resident", said: `An invented new opening message, number ${i}.`, at: `2026-11-14T20:3${i}:00.000Z`, at_ms: 1794688200000 + i * 60000, id: 50130 + i, circle: 50130 + i };
       state.live = [{ ...long(), voice_count: 94 + i, latest: said.at, voices: [...voicesOf(), ...Array.from({ length: i }, (_, k) => ({ ...said, id: 50131 + k, circle: 50131 + k, said: `An invented new opening message, number ${k + 1}.` }))] }];
       await p.poll();
       for (const t0 = Date.now(); Date.now() - t0 < 9000 && listReads() === before;) await new Promise((ok) => setTimeout(ok, 60));
       await p.until(`${CARD}.querySelector("[data-c-count]").textContent === "${94 + i} statements"`, `poll ${i} moved the room`);
-      await new Promise((ok) => setTimeout(ok, 400));
     }
-    assert.equal(await p.evalJs(`${ROWS}.length`), 3 + 3, "control: the room moved three times, and its own pane took each new message");
-    assert.deepEqual(findReads(p), [`/world/conversations?room=${ROOM}`], "three polls that each moved the room: still ONE ?room= read, the press's, and no ?circle=");
+    assert.deepEqual(findReads(p), [], "no ?room= and no ?circle= read, however the room moves");
   } finally { await p.close(); }
-  // the office is not answering: the press asks it nothing more, and says so
-  const down = { live: [long()], room: (id) => roomFind(id) };
-  const q = await openPage(b, base, { office: makeOffice(down) });
-  try {
-    if (!HAS_READER) return;
-    await q.until(`!!${CARD}?.querySelector("[data-room-earlier-show]")`, "the button");
-    down.down = true;
-    await q.poll();
-    await q.until(`!!document.querySelector("[data-live] [data-office-down]")`, "the page is waiting out a failed read");
-    const asked = q.calls.length;
-    await press(q, `${CARD}.querySelector("[data-room-earlier-show]")`);
-    await new Promise((ok) => setTimeout(ok, 400));
-    assert.match(await q.evalJs(`${CARD}.querySelector("[data-room-earlier-note]").textContent`), /isn't answering just now/);
-    assert.equal(q.calls.length, asked, "no ask was made while the page is backing off");
-    assert.equal(await q.evalJs(`${CARD}.querySelector("[data-circle-reader]")`), null);
-  } finally { await q.close(); }
-  // A ROOM OF OLDER TALK (its lines carry no id): the World's reader lists CONVERSATIONS, and such a room has none to list, so there is NO button that
-  // could show nothing; the card still says what it holds. (Darko on dev, 2026-11-22 19:02 EST, of a 1,992-statement room of this kind: "a gigantic block
-  // … that I can't interact with": its one button led to "We couldn't read this".)
+  // A ROOM OF OLDER TALK (its lines carry no id): the card still says what it holds, and that nothing in it opens
   const oldTalk = () => thread({ voice_count: 1992, voices: voicesOf().map(({ id, reply_to, circle, ...v }) => v), voices_earlier: { remaining: 1978, before_ms: 1794686460000, before: "2026-11-14T20:01:00.000Z", note: "pass voices_before" } });
   const o = await openPage(b, base, { office: makeOffice({ live: [oldTalk()], room: (id) => roomFind(id) }), signedIn: true });
   try {
     await o.until(ROOM_SHOWN, "the room");
     await o.until(SAY, "the speak box (so the page's module, and with it the reader's hook, has loaded)");
-    await o.poll();
-    await new Promise((ok) => setTimeout(ok, 700));
-    assert.equal(await o.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 1992 statements. The newest 14 are shown below in full. The 1978 said before them are not shown on this page. The messages in this room can't be replied to, so there is nothing here to open, fold or answer.",
+    await o.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the sentence");
+    assert.equal(await o.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 1992 statements. The newest 14 are shown here. The 1978 said before them are not shown on this page. The messages in this room can't be replied to, so there is nothing here to open, fold or answer.",
       "the card says in one plain line that nothing in it opens, so nobody presses at nothing");
-    assert.equal(await o.evalJs(`${CARD}.querySelectorAll("[data-fold], [data-circle-open], [data-reply]").length`), 0, "and indeed nothing in it opens, folds or takes a reply, signed in or not");
-    assert.equal(await o.evalJs(`${CARD}.querySelectorAll("[data-room-earlier-show]").length`), 0, "no button that could only fail");
+    assert.equal(await o.evalJs(`${CARD}.querySelectorAll("[data-fold], [data-circle-open], [data-reply], [data-room-earlier] button").length`), 0, "and indeed nothing in it opens, folds or takes a reply, signed in or not");
     assert.equal(await o.evalJs(`${ROWS}.length`), 14, "its lines are all there, whole, in order (plain lines: nothing to fold)");
     assert.deepEqual(findReads(o), [], "and nothing was read for it");
   } finally { await o.close(); }
-  // THE READER WITHHELD (a pinned World that predates it): the press says so, and asks the office nothing
-  const bare = await boot(false);
-  const n = await openPage(bare.b, bare.base, { office: makeOffice({ live: [long()], room: (id) => roomFind(id) }) });
-  try {
-    await n.until(`!!${CARD}?.querySelector("[data-room-earlier-show]")`, "the button");
-    await press(n, `${CARD}.querySelector("[data-room-earlier-show]")`);
-    await n.until(`/isn't available on this page/.test(${CARD}.querySelector("[data-room-earlier-note]")?.textContent ?? "")`, "the page says the reader is not here");
-    assert.equal(await n.evalJs(`${CARD}.querySelectorAll("[data-room-earlier-show]").length`), 0);
-    assert.deepEqual(findReads(n), [], "no read was made for a reader that is not there");
-  } finally { await n.close(); }
 });
 
 // Darko on dev, 2026-11-22 19:02 EST: "I see a gigantic block for the evening lantern, the harbor reach, with 1,992 statements that I can't interact with."
@@ -1524,7 +1478,7 @@ test("POS-1666 · THE PINNED CARD changes with the same data; without circles ne
   } finally { await r.close(); }
 });
 
-test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so and offers its earlier conversations through the World's reader, which is never called flat", async () => {
+test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so, in the same plain sentence (POS-1726: no button, no reader in the card)", async () => {
   const { b, base } = await boot(false);
   const long = () => thread({ voice_count: 94, voices_earlier: { remaining: 80, before_ms: 1794686460000, before: "2026-11-14T20:01:00.000Z", note: "pass voices_before=1794686460000 for the 80 before these" } });
   const p = await openPage(b, base, { office: makeOffice({ live: [long()], room: (id) => roomFind(id) }), view: "flat" });
@@ -1533,8 +1487,8 @@ test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so and 
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
     assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "the lines the read carries, without circles");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown below in full. The 80 said before them are not shown on this page; the button below lists this room's conversations, earlier ones included, each by its first line.");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-show]").textContent`), "Show this room's earlier conversations", "the World's list, by its own words: not 'flat' (POS-1726 row 7's name)");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here. The 80 said before them are not shown on this page.");
+    assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier] button").length`), 0, "no button (until 2026-12-19 it offered the World's list here)");
     assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
   } finally { await p.close(); }
 });
