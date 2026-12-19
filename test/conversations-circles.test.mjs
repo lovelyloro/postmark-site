@@ -545,7 +545,8 @@ test("B · REPLY AND OPEN stay: a signed-in reader has Reply on every message (i
     assert.equal(await out.evalJs(`${ROWS}.length`), FLAT.length, "control: every message is on the page");
     assert.equal(await out.evalJs(`document.querySelectorAll("[data-reply]").length`), 0, "no Reply for a visitor who is not signed in");
     // Open: only the way to link to or share one circle; a plain link with the circle's own address
-    assert.deepEqual(await out.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.dataset.circleOpen, a.getAttribute("href"), a.textContent, a.closest(".c-voice").dataset.say])`),
+    // (POS-1726: Open is an icon now; it is matched by its name, the aria-label, "Open <speaker>'s conversation on its own")
+    assert.deepEqual(await out.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.dataset.circleOpen, a.getAttribute("href"), a.getAttribute("aria-label").split(" ")[0], a.closest(".c-voice").dataset.say])`),
       OPENERS.map((id) => [String(id), `/conversations/?room=${encodeURIComponent(ROOM)}&full=1#circle-${id}`, "Open", String(id)]), "Open sits on each opening message, as a link to that circle in its room's tab (since POS-1726)");
   } finally { await out.close(); }
   const inn = await openPage(b, base, { office: makeOffice(state), signedIn: true });

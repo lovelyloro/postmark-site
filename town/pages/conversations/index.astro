@@ -699,11 +699,49 @@ for (const r of residentRoll as any[]) {
       function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)) + "&full=1"; }
       function circlePageHref(id) { return "/conversations/?full=1#circle-" + encodeURIComponent(String(id)); }
       function newTab(a) { a.target = "_blank"; a.rel = "noopener"; return a; }
+      // THE CONTROLS' ICONS (POS-1726; Darko: "can we use icons for Open Room, Pin, and Open?"). Drawn here pixel by pixel, in the grammar of the site's own
+      // chip icons (src/lib/pixel-icons.mjs: a 16x16 grid, `#` the line and `+` the fill at 0.42, both `currentColor`, crisp edges at 16px), which has no pin
+      // and no new tab. A new tab is a page with an arrow leaving it (Open room, and a line's Open on this page); "open here" is four corners round a small
+      // page (a line's Open inside a room's tab, which opens the circle in that tab); the pin is drawn in outline, and filled once the room is pinned. An
+      // icon is decoration (aria-hidden): each control's words are its accessible name (aria-label) and lead its title.
+      var PIX = {
+        newtab: ["................", ".........######.", ".............##.", ".######.....###.", ".#.........##.#.", ".#........##..#.", ".#.......##...#.", ".#......##......",
+                 ".#.....##.......", ".#..........#...", ".#..........#...", ".#..........#...", ".#..........#...", ".#..........#...", ".############...", "................"],
+        open:   ["................", ".#####....#####.", ".#............#.", ".#............#.", ".#............#.", "................", ".....######.....", ".....#++++#.....",
+                 ".....#++++#.....", ".....######.....", "................", ".#............#.", ".#............#.", ".#............#.", ".#####....#####.", "................"],
+        pin:    ["................", "....########....", "....#......#....", ".....#....#.....", ".....#....#.....", ".....#....#.....", "....#......#....", "...#........#...",
+                 "..############..", ".......##.......", ".......##.......", ".......##.......", ".......##.......", ".......#........", "................", "................"],
+        pinned: ["................", "....########....", "....########....", ".....######.....", ".....######.....", ".....######.....", "....########....", "...##########...",
+                 "..############..", ".......##.......", ".......##.......", ".......##.......", ".......##.......", ".......#........", "................", "................"],
+      };
+      function pixIcon(name) {
+        var rows = PIX[name];
+        if (!rows) return null;
+        var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), d = { "#": "", "+": "" };
+        rows.forEach(function (row, y) {
+          for (var x = 0; x < row.length;) {
+            var c = row.charAt(x);
+            if (c === "#" || c === "+") { var w = 1; while (row.charAt(x + w) === c) w++; d[c] += "M" + x + " " + y + "h" + w + "v1h-" + w + "z"; x += w; } else x++;
+          }
+        });
+        [["class", "pm-pixicon c-icon"], ["viewBox", "0 0 16 16"], ["width", "16"], ["height", "16"], ["shape-rendering", "crispEdges"], ["aria-hidden", "true"],
+         ["focusable", "false"], ["data-icon", name]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+        [["+", "0.42"], ["#", null]].forEach(function (ink) {
+          if (!d[ink[0]]) return;
+          var p = document.createElementNS(NS, "path");
+          p.setAttribute("d", d[ink[0]]); p.setAttribute("fill", "currentColor");
+          if (ink[1]) p.setAttribute("opacity", ink[1]);
+          svg.appendChild(p);
+        });
+        return svg;
+      }
       function roomPageLink(t) {
-        var a = el("a", "c-room-page", ROOM_PAGE_WORDS);
+        var a = el("a", "c-room-page c-icon-btn");
         a.href = roomPageHref(t);
         a.setAttribute("data-room-page", "");
-        a.title = "this conversation on a page of its own, in a new tab";
+        a.setAttribute("aria-label", ROOM_PAGE_WORDS);
+        a.title = ROOM_PAGE_WORDS + ": this conversation on a page of its own, in a new tab";
+        a.appendChild(pixIcon("newtab"));
         return newTab(a);
       }
       function statementsWords(t) {
@@ -926,6 +964,9 @@ for (const r of residentRoll as any[]) {
           },
           // POS-1726: where a line's "Open" goes: its circle in this page's full-page mode
           circleHref: function (line, id) { return typeof circlePageHref === "function" ? circlePageHref(id) : "#circle-" + encodeURIComponent(id); },
+          // POS-1726: a line's "Open" wears an icon here (THE CONTROLS' ICONS): a new tab on the main page, where it opens one; "open here" inside a room's
+          // tab, where it opens the circle in that tab and must not look like a new tab. The drawing keeps its name and title words (the event pages give no icon)
+          openIcon: function () { return typeof pixIcon === "function" ? pixIcon(typeof FULL !== "undefined" && FULL ? "open" : "newtab") : null; },
         });
         return rooms;
       }
@@ -1519,21 +1560,26 @@ for (const r of residentRoll as any[]) {
         for (var i = 0; i < list.length; i++) if (threadKey(list[i]) === heldId) return list[i];
         return null;
       }
+      // POS-1726: Pin is an icon (THE CONTROLS' ICONS, above), a push-pin in outline, filled once pinned. Its name stays "Pin" and `aria-pressed` says
+      // whether it is pressed (a toggle keeps one name; the state is the pressed state); the title says what a press does now
+      var PIN_TITLE = { off: "Pin: keep this conversation at the top while the town talks", on: "Unpin: let this conversation go back to its place in the list" };
       function pinButton(card) {
-        var b = el("button", "c-hold", "Pin");
+        var b = el("button", "c-hold c-icon-btn");
         b.type = "button";
         b.setAttribute("data-pin", "");
         b.setAttribute("aria-pressed", "false");
-        b.title = "keep this conversation at the top while the town talks";
+        b.setAttribute("aria-label", "Pin");
+        b.title = PIN_TITLE.off;
+        b.appendChild(pixIcon("pin"));
         b.addEventListener("click", function () { pressPin(card); });
         return b;
       }
       function syncPinButtons() {
         document.querySelectorAll(".c-thread [data-pin]").forEach(function (b) {
-          var held = !!heldBox && heldBox.contains(b);
+          var held = !!heldBox && heldBox.contains(b), want = held ? "pinned" : "pin", icon = b.querySelector("svg[data-icon]");
           b.setAttribute("aria-pressed", held ? "true" : "false");
-          if (b.textContent !== (held ? "Unpin" : "Pin")) b.textContent = held ? "Unpin" : "Pin";
-          b.title = held ? "let this conversation go back to its place in the list" : "keep this conversation at the top while the town talks";
+          if (!icon || icon.getAttribute("data-icon") !== want) { if (icon) b.removeChild(icon); b.appendChild(pixIcon(want)); }
+          b.title = held ? PIN_TITLE.on : PIN_TITLE.off;
         });
       }
       function paintLive() {
@@ -3205,6 +3251,16 @@ for (const r of residentRoll as any[]) {
     .convo .c-room-page:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-room-page:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-room-page + .c-hold { margin-left: 0.45em; }
+    /* POS-1726: Open room, Pin and a line's Open wear icons (THE CONTROLS' ICONS in the script). The icon is drawn at 16px, the grid's own size (any other
+       size smears the pixels). Open room and Pin stay pills as tall as before and as wide as Pin was (60px; Open room's words made it 136px); a line's Open is
+       no smaller than the word it replaces (37x26). On a phone each one is at least 44px each way */
+    .convo .c-icon-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 3.75rem; min-height: 2rem; padding: 0 0.75rem; }
+    .convo .c-icon-btn > svg, .convo .c-acts .c-act-icon > svg { width: 16px; height: 16px; flex: none; display: block; }
+    .convo .c-acts .c-act-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2.375rem; min-height: 1.75rem; padding: 0; text-decoration: none; }
+    @media (max-width: 34rem) {
+      .convo .c-icon-btn { min-height: 2.75rem; }
+      .convo .c-acts .c-act-icon { min-width: 2.75rem; min-height: 2.75rem; }
+    }
 
     /* POS-1726: A ROOM'S FULL-PAGE TAB (html.c-full, set in <head> from `full=1`): this page, its lists filtered to one room (or one circle of it). The town's
        own chrome is the layout's and is not changed: this page hides it here, and the parts of the page that are about the whole town. The room's card is

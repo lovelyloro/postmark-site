@@ -754,8 +754,8 @@ test("POS-1726, Darko: 'Open Room and Open … open in a new tab': on the main p
   const p = await openPage(b, base, { office: makeOffice(state) });
   try {
     await p.until(`!!${CARD}?.querySelector("[data-room-page]") && !!${CARD}.querySelector("a[data-circle-open]")`, "the links on the card");
-    const L = await p.evalJs(`(() => { const a = ${CARD}.querySelector("[data-room-page]"); return { tag: a.tagName, href: a.getAttribute("href"), target: a.target, rel: a.rel, text: a.textContent, next: a.nextElementSibling && a.nextElementSibling.matches("[data-pin]") }; })()`);
-    assert.deepEqual(L, { tag: "A", href: `/conversations/?room=${encodeURIComponent(ROOM)}&full=1`, target: "_blank", rel: "noopener", text: "Open room", next: true }, "the room's tab, in a new tab, right before Pin");
+    const L = await p.evalJs(`(() => { const a = ${CARD}.querySelector("[data-room-page]"); return { tag: a.tagName, href: a.getAttribute("href"), target: a.target, rel: a.rel, name: a.getAttribute("aria-label"), icon: a.querySelector("svg[data-icon]")?.getAttribute("data-icon") ?? null, next: a.nextElementSibling && a.nextElementSibling.matches("[data-pin]") }; })()`);
+    assert.deepEqual(L, { tag: "A", href: `/conversations/?room=${encodeURIComponent(ROOM)}&full=1`, target: "_blank", rel: "noopener", name: "Open room", icon: "newtab", next: true }, "the room's tab, in a new tab, right before Pin");
     const opens = await p.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.getAttribute("href"), a.target])`);
     assert.ok(opens.length >= 2);
     assert.deepEqual(opens, opens.map(([h]) => [h, "_blank"]), "every Open opens a new tab");
@@ -777,6 +777,48 @@ async function openTab(b, base, state, where = "") {
 }
 const TAB_ROWS = `${CARD}?.querySelectorAll(".c-voices .c-voice").length`;
 const ROOM_READS = (p) => p.calls.map((c) => c.path).filter((x) => /[?&](room|circle)=/.test(x));
+
+test("POS-1726 · ICONS (Darko: \"can we use icons for Open Room, Pin, and Open?\"): each control an icon, its words its name and the head of its title; Pin outline, then filled and pressed; a new tab's shape only where one opens; a finger's size on a phone", async () => {
+  const { b, base } = await boot();
+  const ICONS = `(() => { const c = ${CARD}, q = (s) => c.querySelector(s), box = (n) => { const r = n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+    const one = (n) => n && { name: n.getAttribute("aria-label"), icon: n.querySelector("svg[data-icon]")?.getAttribute("data-icon") ?? null, words: n.textContent, title: n.title.split(":")[0], size: box(n), hidden: n.querySelector("svg")?.getAttribute("aria-hidden") ?? null };
+    return { room: one(q("[data-room-page]")), pin: { ...one(q("[data-pin]")), pressed: q("[data-pin]").getAttribute("aria-pressed") }, open: one(q("a[data-circle-open]")) }; })()`;
+  // the site's layout says the page is as wide as the device (its viewport meta); this harness serves the page without its layout, so a phone is told here
+  const DEVICE_WIDE = `document.addEventListener("DOMContentLoaded", () => { const m = document.createElement("meta"); m.name = "viewport"; m.content = "width=device-width, initial-scale=1"; document.head.appendChild(m); });`;
+  for (const [width, least] of [[1000, null], [390, 44]]) {
+    const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), width, init: DEVICE_WIDE });
+    try {
+      await p.until(`!!${CARD}?.querySelector("[data-room-page]") && !!${CARD}.querySelector("a[data-circle-open]")`, "the card's controls");
+      await p.styled();
+      assert.equal(await p.evalJs(`innerWidth`), width, "control: the page is as wide as the device");
+      const I = await p.evalJs(ICONS);
+      assert.deepEqual([I.room.name, I.room.icon, I.room.words, I.room.title, I.room.hidden], ["Open room", "newtab", "", "Open room", "true"], `at ${width}: Open room`);
+      assert.deepEqual([I.pin.name, I.pin.icon, I.pin.words, I.pin.title, I.pin.pressed], ["Pin", "pin", "", "Pin", "false"], `at ${width}: Pin, in outline`);
+      assert.deepEqual([/^Open .+'s conversation on its own$/.test(I.open.name), I.open.icon, I.open.words, I.open.title], [true, "newtab", "", "Open"], `at ${width}: a line's Open, a new tab's shape (it opens one)`);
+      // before the icons (measured in this harness at 1000px): Open room 136x32, Pin 60x32, a line's Open 37x26. Pin keeps its size and Open room takes it
+      // (its words were the width); a line's Open is no smaller; on a phone, at least 44px each way
+      for (const [what, [w, h], [dw, dh]] of [["Open room", I.room.size, [60, 32]], ["Pin", I.pin.size, [60, 32]], ["a line's Open", I.open.size, [37, 26]]]) {
+        assert.ok(w >= dw && h >= dh, `at ${width}: ${what} is ${w}x${h}, under ${dw}x${dh}`);
+        if (least) assert.ok(w >= least && h >= least, `at ${width}: ${what} is ${w}x${h}, under ${least}px`);
+      }
+      await p.evalJs(`${CARD}.querySelector("[data-pin]").click(); true`);
+      await p.until(`${CARD}?.querySelector("[data-pin]")?.getAttribute("aria-pressed") === "true"`, "pinned");
+      const P = await p.evalJs(ICONS);
+      assert.deepEqual([P.pin.name, P.pin.icon, P.pin.title], ["Pin", "pinned", "Unpin"], `at ${width}: pinned, the pin filled; the name stays and the title says what a press does now`);
+      // and pressed again, back to the outline (the pin is kept in this browser, so the next width starts unpinned)
+      await p.evalJs(`${CARD}.querySelector("[data-pin]").click(); true`);
+      await p.until(`${CARD}?.querySelector("[data-pin]")?.getAttribute("aria-pressed") === "false"`, "unpinned");
+      assert.equal(await p.evalJs(`${CARD}.querySelector("[data-pin] svg[data-icon]").getAttribute("data-icon")`), "pin", `at ${width}: unpinned, the outline again`);
+    } finally { await p.close(); }
+  }
+  // inside a room's tab a line's Open opens its circle in that tab, so it does not wear a new tab's shape
+  const t = await openTab(b, base, { live: [thread()] });
+  try {
+    await t.until(`!!${CARD}?.querySelector("a[data-circle-open]")`, "the tab's lines");
+    const o = await t.evalJs(`(() => { const a = ${CARD}.querySelector("a[data-circle-open]"); return [a.querySelector("svg[data-icon]")?.getAttribute("data-icon"), a.target, /^Open /.test(a.getAttribute("aria-label"))]; })()`);
+    assert.deepEqual(o, ["open", "", true], "in the tab: the open-here shape, no new tab, the same name");
+  } finally { await t.close(); }
+});
 
 test("POS-1726 · A ROOM'S TAB ON A ROOM THE LIST HOLDS: the page itself, scoped to that room: its card alone, the bar and the box, updated from the poll, and no ?room= read", async () => {
   const { b, base } = await boot();

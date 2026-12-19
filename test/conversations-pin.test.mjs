@@ -181,7 +181,8 @@ for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 
       const before = await p.evalJs(AT("t-mill")), eye = await p.evalJs(EYE(y));
       assert.equal(eye.room, "t-mill", "the reader is looking at the Mill Steps");
       assert.equal(await p.evalJs(`${PIN("t-mill")}.getAttribute("aria-pressed")`), "true");
-      assert.equal(await p.evalJs(`${PIN("t-mill")}.textContent`), "Unpin");
+      // POS-1726: Pin is an icon; its name stays "Pin" and its pressed state says it is pinned, the pin drawn filled, the title saying what a press does now
+      assert.deepEqual(await p.evalJs(`(() => { const b = ${PIN("t-mill")}; return [b.getAttribute("aria-label"), b.querySelector("svg[data-icon]").getAttribute("data-icon"), b.title.split(":")[0]]; })()`), ["Pin", "pinned", "Unpin"]);
       let n = 0;
       for (const [rid, what] of [["t-mill", "the reader's own room"], ["t-quay", "another room"], ["t-inn", "a third room"], ["t-mill", "their own room again"]]) {
         st.say(rid, `${rid}: a new invented line ${++n}.`);
