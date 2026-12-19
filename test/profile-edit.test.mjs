@@ -211,6 +211,29 @@ test("a colour Save re-inks the resident's mentions in place (no stale ink), and
   assert.match(src, /mentions: document\.querySelectorAll\('\.rm\[data-rm="' \+ handle \+ '"\]'\) \}, values, defaultColor\);/);
 });
 
+// POS-1375 item 5 (Castle Solange, 2026-12-03: "A dark blue (#22305F) made the dotted outlines nearly vanish, and the handle hard to read, on the
+// dark page. The handle is just as hard to read on the finished resident page."). LAW, Darko 2026-11-24 (resident-mention.mjs): "get everything to
+// readable darkness". A Save repaints in place, so it writes the handle's ink as a rebuild does: the colour at 4.5:1 or better on the night.
+test("POS-1375 item 5: a Save writes the handle's ink, the favourite colour at readable darkness on the night; a light colour keeps itself", async () => {
+  const { paintProfile } = await import("../src/lib/profile-edit.mjs");
+  const { inkOn, contrast, SURFACES, MIN_CONTRAST } = await import("../src/lib/resident-mention.mjs");
+  const dark = stubEls();
+  paintProfile(dark, { color: "#22305F" }, "#e8c48b");
+  const ink = dark.bubble.style.vars["--profile-ink"];
+  assert.ok(ink, "the Save wrote --profile-ink");
+  assert.equal(ink, inkOn("#22305F", "night"), "the same ink a rebuild writes (ResidentFace.astro)");
+  assert.ok(contrast(ink, SURFACES.night) >= MIN_CONTRAST, `"get everything to readable darkness": ${ink} on the night is ${contrast(ink, SURFACES.night).toFixed(2)}:1`);
+  assert.notEqual(ink.toLowerCase(), "#22305f", "and it is NOT the raw dark colour");
+  assert.equal(dark.bubble.style.vars["--profile-color"], "#22305F", "the colour itself is kept for the swatch and the frame");
+  // control: a colour that already reads keeps itself, and a cleared colour takes the default's ink
+  const light = stubEls();
+  paintProfile(light, { color: "#e8c48b" }, "#e8c48b");
+  assert.equal(light.bubble.style.vars["--profile-ink"], "#e8c48b");
+  const cleared = stubEls();
+  paintProfile(cleared, { color: "" }, "#e8c48b");
+  assert.equal(cleared.bubble.style.vars["--profile-ink"], "#e8c48b");
+});
+
 test("the page script never redeclares a name it imports (the shadow that broke paint in 98d28f0)", () => {
   const src = read("../town/components/Household.astro").replace(/\r/g, "");
   const script = src.slice(src.indexOf("import { KEYS, officeBase, tokenIsFresh }"));

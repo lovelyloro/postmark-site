@@ -79,11 +79,12 @@ function world({ url = "/conversations/", cards = [], office }) {
   const fetch = (u) => { asked.push(u); return office(u); };
   const hook = () => ({ mount: (host, roomId, opts) => { mounts.push({ roomId, opts }); return Promise.resolve({ ok: true, reader: { refresh() {}, destroy() { this.destroyed = true; } } }); } });
   // `identityForSpeaker` and `noteCaptionsIn` are week 52's (postmark#5058: the host's human identity and its captions), which the selected view hands its
-  // reader since this carry; the block's room links (POS-1429: ROOM_LINK, openRoomLink, roomNote) are inside SELECTED-VIEW now, so they run here too
-  const run = new Function("document", "location", "history", "fetch", "API", "hook", "faceForSpeaker", "wireReaders", "liveBox", "closedBox", "tick", "CustomEvent", "anchored", "poller", "identityForSpeaker", "noteCaptionsIn",
+  // reader since this carry; the block's room links (POS-1429: ROOM_LINK, openRoomLink, roomNote) are inside SELECTED-VIEW now, so they run here too.
+  // POS-1596: and `dressSpeaker`, the host's dress for each made identity's name (resident-identity.test.mjs runs it), handed on beside them
+  const run = new Function("document", "location", "history", "fetch", "API", "hook", "faceForSpeaker", "wireReaders", "liveBox", "closedBox", "tick", "CustomEvent", "anchored", "poller", "identityForSpeaker", "noteCaptionsIn", "dressSpeaker",
     `${EL}\n${BLOCK}\nreturn { syncSelected, anchorFromHash, selectedHash, get selected() { return selected; } };`);
   class CE { constructor(type) { this.type = type; } }
-  const api = run(document, location, history, fetch, API, hook, () => null, () => {}, node("div"), node("div"), () => {}, CE, false, { state: () => ({ fails: 0 }) }, () => null, () => {});
+  const api = run(document, location, history, fetch, API, hook, () => null, () => {}, node("div"), node("div"), () => {}, CE, false, { state: () => ({ fails: 0 }) }, () => null, () => {}, (n) => n);
   const go = (u) => { at(u); api.syncSelected(); };
   return { api, location, selBox, h1El, byId, asked, mounts, pushed, events, go };
 }

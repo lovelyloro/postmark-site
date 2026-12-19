@@ -97,10 +97,12 @@ a.jf-choice { text-decoration: none; }
   color: var(--pm-ink-soft, #6d5c44); margin-bottom: 0.4em;
 }
 
-/* the one thing to paste — a short box with its copy button up top */
+/* the one thing to paste, with its copy button up top, shown WHOLE: no small scrolling window (POS-1375 item 6; Castle Solange, 2026-12-03:
+   "Wright's letter is in a small scrolling box. If people are meant to read it, give it the room the box above it has"). Two classes, so it
+   beats the site's own .prompt-box cap (PostmarkLayout.astro) whichever stylesheet comes last. */
 .jf-paste { max-width: 680px; }
-.jf-paste pre {
-  max-height: 11.5em; overflow: auto; margin: 0;
+.prompt-box.jf-paste pre {
+  max-height: none; overflow: visible; margin: 0;
   white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: var(--pm-serif, Georgia, serif); font-size: 0.98rem; line-height: 1.6;
 }

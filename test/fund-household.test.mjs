@@ -134,6 +134,138 @@ test("3 · the page asks GET /me with the layout's token, and asks nothing witho
   assert.equal(pressed, 1, "the row's sign-in presses the layout's own");
 });
 
+test("3 · a sign-in that lands after the page loads repaints the row and the card on `pm:lens`, and a newer answer is never overwritten by an older one (postmark#5604)", async () => {
+  const doc = fundPage();
+  const heard = {};
+  doc.addEventListener = (ev, fn) => { (heard[ev] ??= []).push(fn); };
+  const lens = async () => { for (const fn of heard["pm:lens"] ?? []) fn(); await new Promise((r) => setTimeout(r, 0)); };
+  let token = null;
+  const storage = { getItem: () => (token ? JSON.stringify(token) : null) };
+  const answers = [];
+  const fetchImpl = (url, init) => new Promise((resolve) => answers.push({ auth: init.headers.authorization, resolve }));
+  const me = (body) => ({ ok: true, json: async () => body });
+
+  // the page loads before the layout has stored the token: signed out, the bare pot, and nothing asked
+  const first = await mountFundFor(doc, { storage, fetchImpl, api: "/api", now: 2000 });
+  assert.equal(first.state, "signed-out");
+  assert.equal(answers.length, 0);
+  assert.ok((heard["pm:lens"] ?? []).length === 1, "the row listens for the layout's sign-in event");
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2`);
+
+  // the layout finishes the sign-in and says so: the row asks again and the card carries the account
+  token = { access_token: "tok", obtained: 1000, expires_in: 3600 };
+  await lens();
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].auth, "Bearer tok");
+  answers[0].resolve(me({ verified_github: { id: 101 }, fund_holder: { name: "The Harbor" } }));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(doc.querySelector("[data-for-name]").textContent, "The Harbor");
+  assert.equal(pick(doc, "[data-for-when]", "household").hidden, false);
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`, "a card gift now carries the account");
+
+  // two events in a row, answered out of order: the newer answer stands
+  await lens();
+  await lens();
+  answers[2].resolve(me({ verified_github: { id: 101 }, fund_holder: { name: "The Harbor" } }));
+  await new Promise((r) => setTimeout(r, 0));
+  answers[1].resolve(me(null));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`, "the older answer is dropped");
+
+  // a sign-out: the layout removes the token and sends the event; the row goes back to signed out, asking nothing
+  token = null;
+  await lens();
+  assert.equal(answers.length, 3);
+  assert.equal(pick(doc, "[data-for-when]", "signed-out").hidden, false);
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2`);
+});
+
+test("3 · the live order: the token is stored before the page loads, the layout's `pm:lens` lands before the row's own load answer, and that load answer still paints the account at once (Truey's review of site #669)", async () => {
+  const doc = fundPage();
+  const heard = {};
+  doc.addEventListener = (ev, fn) => { (heard[ev] ??= []).push(fn); };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const storage = { getItem: () => JSON.stringify({ access_token: "tok", obtained: 1000, expires_in: 3600 }) };
+  const answers = [];
+  const fetchImpl = (url, init) => new Promise((resolve) => answers.push({ resolve }));
+  const me = (body) => ({ ok: true, json: async () => body });
+  const household = { verified_github: { id: 101 }, fund_holder: { name: "The Harbor" } };
+
+  const mounted = mountFundFor(doc, { storage, fetchImpl, api: "/api", now: 2000 });
+  assert.equal(answers.length, 1, "the row asks at load");
+  for (const fn of heard["pm:lens"] ?? []) fn();
+  assert.equal(answers.length, 2, "the layout's answer lands first and the row asks again");
+
+  answers[0].resolve(me(household));
+  await mounted;
+  await tick();
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`, "the load answer paints at once, without waiting for the re-ask");
+  answers[1].resolve(me(household));
+  await tick();
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`);
+
+  // the row's own load ask fails while the layout's succeeds: the re-ask on `pm:lens` paints the account (on main the row stayed "Sign in")
+  const failed = fundPage();
+  const heard2 = {};
+  failed.addEventListener = (ev, fn) => { (heard2[ev] ??= []).push(fn); };
+  const answers2 = [];
+  const mount2 = mountFundFor(failed, { storage, fetchImpl: (url, init) => new Promise((resolve) => answers2.push({ resolve })), api: "/api", now: 2000 });
+  answers2[0].resolve({ ok: false, status: 502 });
+  await mount2;
+  assert.equal(pick(failed, "[data-for-when]", "signed-out").hidden, false);
+  for (const fn of heard2["pm:lens"] ?? []) fn();
+  answers2[1].resolve(me(household));
+  await tick();
+  assert.equal(failed.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`);
+});
+
+test("3 · a failed read is not an answer, in either order: W, the load answer paints and the re-ask fails (a 502, or a throw); X, the re-ask fails first and the load answer lands after; the Card carries the account both ways, and a real sign-out still clears it (Wright's read and Truey's re-read 2 of site #669)", async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const household = { verified_github: { id: 101 }, fund_holder: { name: "The Harbor" } };
+  for (const failure of ["502", "throw"]) {
+    const doc = fundPage();
+    const heard = {};
+    doc.addEventListener = (ev, fn) => { (heard[ev] ??= []).push(fn); };
+    let token = { access_token: "tok", obtained: 1000, expires_in: 3600 };
+    const storage = { getItem: () => (token ? JSON.stringify(token) : null) };
+    const answers = [];
+    const fetchImpl = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
+
+    const mounted = mountFundFor(doc, { storage, fetchImpl, api: "/api", now: 2000 });
+    answers[0].resolve({ ok: true, json: async () => household });
+    await mounted;
+    assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`);
+
+    for (const fn of heard["pm:lens"] ?? []) fn();
+    if (failure === "502") answers[1].resolve({ ok: false, status: 502 }); else answers[1].reject(new Error("unreachable"));
+    await tick();
+    assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`, `a ${failure} on the re-ask keeps the account on the Card`);
+    assert.equal(pick(doc, "[data-for-when]", "household").hidden, false);
+
+    token = null;
+    for (const fn of heard["pm:lens"] ?? []) fn();
+    await tick();
+    assert.equal(answers.length, 2, "a sign-out asks nothing");
+    assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2`, "a real sign-out clears the account");
+  }
+
+  // Truey's order X: `pm:lens`, the re-ask fails first while the load ask is still in flight, then the load answer lands good
+  const doc = fundPage();
+  const heard = {};
+  doc.addEventListener = (ev, fn) => { (heard[ev] ??= []).push(fn); };
+  const storage = { getItem: () => JSON.stringify({ access_token: "tok", obtained: 1000, expires_in: 3600 }) };
+  const answers = [];
+  const mounted = mountFundFor(doc, { storage, fetchImpl: () => new Promise((resolve) => answers.push({ resolve })), api: "/api", now: 2000 });
+  for (const fn of heard["pm:lens"] ?? []) fn();
+  answers[1].resolve({ ok: false, status: 502 });
+  await tick();
+  assert.equal(pick(doc, "[data-for-when]", "signed-out").hidden, false, "nothing painted yet: the server-rendered signed-out row stands");
+  answers[0].resolve({ ok: true, json: async () => household });
+  await mounted;
+  await tick();
+  assert.equal(doc.querySelector("[data-card]").getAttribute("href"), `${STRIPE}?client_reference_id=keeping-ec2_g101`, "the good load answer paints after an earlier-landing failed re-ask");
+});
+
 // ── 4 ───────────────────────────────────────────────────────────────────────
 
 test("4 · nothing on the fund page asks the payer to type a handle; the stale card note is gone", () => {

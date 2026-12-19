@@ -69,11 +69,15 @@
 import "@/styles/resident-mention.css";
 // and the build's renames ({ recordedHandle: currentHandle }, resident-link.mjs's walk), so a speaker recorded under an old handle is named, pictured and
 // linked as the resident they are now (Darko c, "Current name and face"); the page reads nothing new
-import { mentionAliases } from "@/lib/resident-mentions.mjs";
+import { mentionAliases, mentionOf } from "@/lib/resident-mentions.mjs";
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 // the room card's and the circle reader's theme, shared with the event page's rooms (CORE-177)
 import "@/styles/conversation-host.css";
 import { declaredHouses } from "@/lib/household.mjs";
+// POS-1439: the "speaking as" menu names each voice as the site names the resident (speaking-as.mjs), from the build's one mention roll
+import residentsAll from "@/data/postmark/residents.json";
+import { voiceRoll } from "@/lib/speaking-as.mjs";
+const voiceNames = voiceRoll((residentsAll as any[]).map((r) => r?.handle), mentionOf);
 
 // THE HUMAN'S CHOSEN NAME (postmark#5058). A household's human speaks under a
 // handle the world mints ("human-of-hartfield"), and this page used to say only
@@ -101,7 +105,6 @@ for (const r of residentRoll as any[]) {
 }
 ---
 <PostmarkLayout
-  halloweenFrame={false}
   door={{ mcp: 'world { read: "say" }', get: "/api/world/conversations" }}
   active="conversations"
   title="Conversations — Postmark"
@@ -217,9 +220,15 @@ for (const r of residentRoll as any[]) {
     <!-- PAUSE (the Musical-Chairs Mantis; WCAG 2.2 SC 2.2.2 Pause, Stop, Hide, Level A): the lists below update on their own beside the speaking box,
          so a reader can stop them. Paused, nothing on the page moves or grows (no reorder, no new lines, no room arriving or leaving) and this line
          says how much talk is waiting; Resume brings it in at once. Speaking resumes, so the reader sees their own words land. -->
+    <!-- POS-1666 (Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles"): ONE choice for the whole
+         page, beside Pause: pressed, every room (Happening now, Gone quiet and the pinned one) is drawn with its circles; not pressed, without them, every
+         line in the order it was said. Without circles is the first view (Jetto's settlement). Kept in this browser, shared with the event pages. -->
     <p class="c-updates" data-updates hidden>
       <span data-updates-words role="status">Updating as the town talks.</span>
-      <button type="button" class="c-pause" data-pause aria-pressed="false">Pause updates</button>
+      <span class="c-updates-ctl">
+        <button type="button" class="c-pause c-view" data-view-toggle aria-pressed="false" title="Draw each conversation with its circles (replies folded under the message they answer), or without them, in the order it was said">Show circles</button>
+        <button type="button" class="c-pause" data-pause aria-pressed="false">Pause updates</button>
+      </span>
     </p>
 
     <section class="c-held" data-held-section hidden>
@@ -248,9 +257,11 @@ for (const r of residentRoll as any[]) {
     </footer>
   </main>
 
-  <script is:inline define:vars={{ humanNames }}>
+  <script is:inline define:vars={{ humanNames, voiceNames }}>
     // handed to the poller below; its own script, so the poller stays the page's one plain inline script
     window.__pmHumanNames = humanNames;
+    // POS-1439: and to the speaking box's menu (module script below): each resident's whole name, by handle
+    window.__pmVoiceNames = voiceNames;
   </script>
   <script is:inline>
     (function () {
@@ -490,7 +501,15 @@ for (const r of residentRoll as any[]) {
 
       // the dashed chip's letter, from the same name the line says: the baked chosen name, then the newest caption read, then the slug
       function humanMonogram(handle, caption) {
-        return monogramOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""), "?");
+        return humanInitialOf(chosenName(handle) || cleanName(caption, 120) || (Object.prototype.hasOwnProperty.call(CAPTIONS, handle) ? CAPTIONS[handle] : "") || handle.replace(/^human-of-/, ""));
+      }
+      // POS-1562 (Castle Solange: "[Emily], of Mirror Shard House" wore "[" on her face; Jetto: "The human initial skips opening punctuation and
+      // takes the first letter or number, and the written name stays exactly as chosen"). Only the human's dashed face: a resident's initial is
+      // monogramOf's, unchanged. A name with no letter or number at all keeps monogramOf's first grapheme; no name at all keeps its "?".
+      function humanInitialOf(name) {
+        var s = String(name == null ? "" : name).trim();
+        var m = /[\p{L}\p{N}]/u.exec(s);
+        return monogramOf(m ? s.slice(m.index) : s, "?");
       }
       function faceNode(handle) {
         // The human of a house is a person in the world but not a resident:
@@ -544,6 +563,24 @@ for (const r of residentRoll as any[]) {
           item.appendChild(el("span", "c-who is-human", label));
           return item;
         } catch (e) { return null; }
+      }
+      // THE READER'S NAMES WEAR THEIR PRONOUNS AS THE CARDS' DO (POS-1596, CrimsonLace's H3 on week 52: on the one conversation "desktop hovering does not
+      // display the expected pronouns", a human's tap "does nothing", a resident's tap "immediately opens his resident profile"). The reader draws each
+      // speaker with the identity it is handed (a human by the hook above, a resident by the site's one mention, resident-identity.mjs), and that identity
+      // replaces its own name, so the pronouns the cards' names carry (withPronouns: the title a hover shows, `data-pronouns` a focus or a tap shows) never
+      // reached it. This dresses the name in each identity the same way, from the same sources, and gives a resident's mention the cards' name hook
+      // (`c-who`), so the one tap rule below (a first touch tap shows, a second follows the link) and its stylesheet are the cards' own. An identity for
+      // World's own control (`{ link: false }`, inside a button) is left exactly as made: nothing in it may take a tap or a key there.
+      function dressSpeaker(node, handle, opts) {
+        try {
+          if (!node || (opts && opts.link === false)) return node;
+          var h = String(handle == null ? "" : handle).trim();
+          var name = /^human-of-./.test(h) ? node.querySelector(".c-who.is-human") : node.tagName === "A" && node.classList.contains("rm") ? node : null;
+          if (!name) return node;
+          name.classList.add("c-who");
+          withPronouns(name, h);
+          return node;
+        } catch (e) { return node; }
       }
 
       function threadNode(t) {
@@ -754,6 +791,25 @@ for (const r of residentRoll as any[]) {
       }
       // AGO:END
 
+      // VIEW:BEGIN
+      // POS-1666: WITH CIRCLES OR WITHOUT THEM. One choice for every room on this page, read before the first room is drawn: kept per browser under one
+      // key the event pages share, as the pin is kept (a browser that keeps nothing still has the choice for this visit). Without circles unless the
+      // reader chose circles (Jetto's settlement, on Wright's recommendation). Nothing is sent to the office.
+      var VIEW_KEY = "pm.conversations.view";
+      var viewChoice = (function () { var v = null; try { v = window.localStorage.getItem(VIEW_KEY); } catch (e) { v = null; } return v === "circles" ? "circles" : "flat"; })();
+      var viewBtn = document.querySelector("[data-view-toggle]");
+      function syncView() { if (viewBtn) viewBtn.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false"); }
+      function setView(v) {
+        viewChoice = v === "circles" ? "circles" : "flat";
+        try { window.localStorage.setItem(VIEW_KEY, viewChoice); } catch (e) { /* this browser keeps nothing: the choice lasts this visit */ }
+        syncView();
+        // the view is part of each room's drawing signature (room-drawing.mjs § roomSig), so every card that holds a room redraws: the lists' and the pinned one
+        if (typeof redrawRoom === "function") Array.prototype.forEach.call(document.querySelectorAll("[data-live] .c-thread, [data-closed] .c-thread, [data-held] .c-thread"), redrawRoom);
+      }
+      if (viewBtn) viewBtn.addEventListener("click", function () { setView(viewChoice === "circles" ? "flat" : "circles"); });
+      syncView();
+      // VIEW:END
+
       // ROOM-DRAW:BEGIN
       // THE DRAWING IS SHARED (CORE-177; Wright 2026-11-25 03:54 / 04:14): src/lib/room-drawing.mjs holds the room's drawing (who answers whom, the whole
       // messages, the one replies button, "N new", the circle on the line), the one implementation every host uses. This inline script cannot import, so
@@ -775,6 +831,8 @@ for (const r of residentRoll as any[]) {
           // week 52, carried into the shared drawing: a human's chosen name on each line (postmark#5058), and each message's age in words, kept true by the
           // page's minute tick (UI-42, AGO above)
           captionOf: captionOf, agoOf: agoOf,
+          // POS-1666: with circles or without them, as this page's one choice says now (VIEW above)
+          view: function () { return viewChoice; },
           facesKey: function () { return faces; },
           pinNext: function () { return pinNext; },
           onReply: function (detail) { document.dispatchEvent(new CustomEvent("pm:reply-target", { detail: detail })); },
@@ -1354,6 +1412,7 @@ for (const r of residentRoll as any[]) {
           faceForSpeaker: faceForSpeaker,
           speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these (WLD-248's human hook next)
           identityForSpeaker: identityForSpeaker,
+          dressSpeaker: dressSpeaker,   // POS-1596: each identity's name wears its pronouns as the cards' names do
           noteCaptions: noteCaptionsIn,
           hostOwnsHeader: true,
         }).then(function (m) {
@@ -1503,7 +1562,7 @@ for (const r of residentRoll as any[]) {
         var primed = sel.answer;
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
-          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, noteCaptions: noteCaptionsIn,
+          circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,
           speakerFaces: function () { return faces; },   // CORE-178: the same identity every card's reader wears
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
@@ -1859,12 +1918,44 @@ for (const r of residentRoll as any[]) {
       function closePronouns(except) {
         Array.prototype.forEach.call(document.querySelectorAll("[data-pronouns-open]"), function (n) { if (n !== except) n.removeAttribute("data-pronouns-open"); });
       }
+      // THE SHOWN PRONOUNS STAY WHOLE ON SCREEN (POS-1596: on a phone a resident's "he/him · tap again: profile" ran past the card's right edge and was cut).
+      // The note sits over its name; before it shows (a tap or a focus), it is fitted to the box that would cut it, the nearest scrolling or clipping
+      // ancestor and the window: no wider than that box, moved left as far as it must, and under the name when there is no room above.
+      function fitPronouns(t) {
+        try {
+          var r = t.getBoundingClientRect(), left = 0, right = document.documentElement.clientWidth, top = 0, bottom = document.documentElement.clientHeight, gap = 6;
+          for (var a = t.parentElement; a && a !== document.body; a = a.parentElement) {
+            var cs = getComputedStyle(a);
+            if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { var b = a.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+          }
+          var room = Math.max(0, right - left - 2 * gap), width = Math.min(room, 320);
+          var start = Math.max(left + gap, Math.min(r.left, right - gap - width));
+          t.style.setProperty("--pm-tip-left", Math.round(start - r.left) + "px");
+          t.style.setProperty("--pm-tip-max", Math.floor(width) + "px");
+          // over the name, as ever, unless there is no room there and more under it
+          if (r.top - top < 44 && bottom - r.bottom > r.top - top) t.setAttribute("data-pronouns-below", ""); else t.removeAttribute("data-pronouns-below");
+        } catch (e) { /* the note shows where it always did */ }
+      }
+      document.addEventListener("focusin", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest(".c-who[data-pronouns]") : null;
+        // where the browser's scroll to the focused name lands: this page scrolls smoothly, so the focus's scroll runs on for some frames after this
+        // event. The note is fitted each frame until the name has stopped moving (a second and a half at most); nothing on the page watches the scroll.
+        if (!t || !t.closest(".convo")) return;
+        var last = null, frames = 0;
+        (function step() {
+          if (document.activeElement !== t) return;
+          var top = t.getBoundingClientRect().top;
+          fitPronouns(t);
+          if (++frames < 90 && (frames < 3 || last === null || Math.abs(top - last) > 0.5)) { last = top; requestAnimationFrame(step); }
+        })();
+      });
       document.addEventListener("click", function (ev) {
         var t = ev.target && ev.target.closest ? ev.target.closest(".c-who[data-pronouns]") : null;
         if (!t || !t.closest(".convo")) { closePronouns(null); return; }
         if (!(ev.pointerType === "touch" || ev.pointerType === "pen")) return;
         if (t.hasAttribute("data-pronouns-open")) return;            // the second tap: the link is followed
         closePronouns(t);
+        fitPronouns(t);
         t.setAttribute("data-pronouns-open", "");
         if (t.tagName === "A") ev.preventDefault();
       }, true);
@@ -2081,6 +2172,9 @@ for (const r of residentRoll as any[]) {
     import { siteWriteHeaders } from "@/lib/office-write.mjs";
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
+    // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
+    // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
+    import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
 
     const OFFICE_BASE = officeBase();
 
@@ -2104,7 +2198,7 @@ for (const r of residentRoll as any[]) {
       // CORE-156: the page draws each room's messages itself, and gives a message its Reply button only for a reader this says is signed in
       // (read at each drawing, never frozen; the office still judges the say)
       canReply: () => tokenIsFresh(__getTok()),
-      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null } = {}) {
+      async mount(host, roomId, { onState = null, onNavigate = null, circle = null, faceForSpeaker = null, identityForSpeaker = null, dressSpeaker = null, noteCaptions = null, hostOwnsHeader = false, primed = null, primedRoom = null, onCircleRead = null, speakerFaces = null } = {}) {
         // CORE-156: the reader's reads go through here so that (1) a circle the page has ALREADY asked the office for is not asked for twice: `primed` is
         // that answer, handed to the reader for its first read of that circle and spent once; and (2) the page is told every circle answer the reader is
         // given (`onCircleRead(id, first, body)`), so it never asks again to learn what the reader just learned. Nothing here asks by itself.
@@ -2147,10 +2241,17 @@ for (const r of residentRoll as any[]) {
           // unchanged): postmark#5058 / WLD-248, the host's human identity (chip and chosen name) for a house's human; else CORE-178 / WLD-248, the
           // site's one resident mention from the faces the poller already read (`speakerFaces`, a getter: residents-meta's residents, or null until
           // they land). The two are complementary (each is null for the other's speakers); a per-call `{ link: false }` (WLD-256) reaches both.
-          ...((human, resident) => (human || resident
-            ? { identityForSpeaker: (handle, opts) => (human && human(handle, opts)) || (resident && resident(handle, opts)) || null }
+          // POS-1596: the host's `dressSpeaker(node, handle, opts)` then gives the made identity's name its pronouns, as the cards' names wear them; a
+          // dress that fails leaves the identity as it was made.
+          ...((human, resident, dress) => (human || resident
+            ? { identityForSpeaker: (handle, opts) => {
+                const made = (human && human(handle, opts)) || (resident && resident(handle, opts)) || null;
+                if (!made || !dress) return made;
+                try { return dress(made, handle, opts) || made; } catch { return made; }
+              } }
             : {}))(typeof identityForSpeaker === "function" ? identityForSpeaker : null,
-            typeof speakerFaces === "function" ? identityProvider(document, speakerFaces, { aliases: residentAliasesOf(document) }) : null),
+            typeof speakerFaces === "function" ? identityProvider(document, speakerFaces, { aliases: residentAliasesOf(document) }) : null,
+            typeof dressSpeaker === "function" ? dressSpeaker : null),
         });
         return m.ok ? { ok: true, reader: m.reader } : m;
       },
@@ -2280,7 +2381,14 @@ for (const r of residentRoll as any[]) {
       // points 3 and 7: ", in the Swallets" / ", at the Origin"; else the office's refusal in its words, else plainly unread (never a made-up place)
       paintShoulder(besidePlace(where) ? ", " + besidePlace(where) : " — " + (why || PLACE_UNREAD));
     }
-    asEl?.addEventListener("change", () => { paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
+    // POS-1595: an explicit choice is kept in this tab under the login boot read (speaking-as.mjs § the chosen voice); a browser that keeps
+    // nothing keeps it for this page only
+    let voiceLogin = null;
+    function rememberVoice() {
+      const kept = voiceChoiceText(voiceLogin, asEl.value);
+      if (kept) { try { sessionStorage.setItem(VOICE_KEY, kept); } catch { /* nothing kept: the choice lasts this page */ } }
+    }
+    asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
     withEl?.addEventListener("change", () => { if (!withEl.value) return; beside = withEl.value; syncSend(); refreshShoulder(); });
     // the faces landed after the box was drawn: its resident's name and face become the ones the lines wear
     document.addEventListener("pm:faces-ready", () => paintShoulder());
@@ -2408,16 +2516,21 @@ for (const r of residentRoll as any[]) {
     });
 
     // ── boot: who is signed in, and what voices do they own ──────────────────
+    // POS-1439: the baked names (the inline script above sets both); an absent map leaves each voice its handle and the human today's words
+    const VOICE_NAMES = (() => { const m = window.__pmVoiceNames; return m && typeof m === "object" ? m : {}; })();
+    const HUMAN_NAMES = (() => { const m = window.__pmHumanNames; return m && typeof m === "object" ? m : {}; })();
     function seedVoices(handles, household) {
       asEl.textContent = "";
       for (const h of handles) {
         const o = document.createElement("option");
-        o.value = h; o.textContent = h;                  // handles are town data — text, never markup
+        const w = voiceWords(h, VOICE_NAMES);           // the value stays the handle the office gave; the words are the resident's name
+        o.value = h; o.textContent = w.text;             // names and handles are town data — text, never markup
+        if (w.title) o.title = w.title;
         asEl.appendChild(o);
       }
       const mine = document.createElement("option");
       mine.value = HUMAN;
-      mine.textContent = "yourself (the human of the house)";
+      mine.textContent = humanWords(household, HUMAN_NAMES);
       asEl.appendChild(mine);
       houseEl.textContent = household ? "· " + household : "";
     }
@@ -2441,7 +2554,11 @@ for (const r of residentRoll as any[]) {
       // and the block is absent entirely without the registry view; both fall
       // back to the login rather than to nothing.
       seedVoices(me.handles, me.households?.[me.handles[0]]?.slug ?? me.household);
-      seedBeside(me.handles);                 // UI-9: whom the human speaks beside, among these same residents
+      // POS-1595: the voice this login chose before a reload, once /me's voices are in the menu; none, or one no longer theirs, leaves the first
+      voiceLogin = typeof me.household === "string" && me.household ? me.household : null;
+      const kept = (() => { try { return restoredVoice(sessionStorage.getItem(VOICE_KEY), { login: voiceLogin, handles: me.handles, human: HUMAN }); } catch { return null; } })();
+      if (kept !== null) asEl.value = kept;
+      seedBeside(me.handles);                // UI-9: whom the human speaks beside, among these same residents
       syncCount();
       only(form);
       if (isHuman()) refreshShoulder(); else syncSend();
@@ -2596,6 +2713,8 @@ for (const r of residentRoll as any[]) {
     }
     .convo .c-pause:hover, .convo .c-pause[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-pause:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    /* POS-1666: the view choice rides beside Pause; on a phone the two wrap under the status words together */
+    .convo .c-updates-ctl { display: inline-flex; flex-wrap: wrap; gap: 0.5em; }
     .convo .c-held { margin-bottom: 1.5rem; }
     .convo .c-held-note { margin: 0 0 0.8em; }
     /* a pinned room that settles keeps the reading height it had, so the words under the reader do not jump when it finishes */
@@ -2661,18 +2780,26 @@ for (const r of residentRoll as any[]) {
     .convo .c-voices:has([data-say-dock]) { max-height: none; }
     .convo .c-say-dock > .c-say { max-width: none; margin: 0; }
     .convo .c-say-dock .c-say-law { font-size: 0.76rem; margin-bottom: 0.45em; }
-    /* point 4: a human's line says whose shoulder it came from, "· beside Kogane" with Kogane's small face; it wraps under the name when narrow */
-    .convo .c-voice-who:has(> .c-beside) { flex-wrap: wrap; }
+    /* point 4: a human's line says whose shoulder it came from, "· beside Kogane" with Kogane's small face, on its own line under the name.
+       POS-1594: the names' column is narrow now (conversation-host.css), so these two lines are laid out, not left to wrap: the face beside the
+       caption, the caption wrapping in its own column; then "· beside", the resident's face and their name, the name wrapping in its own column.
+       "beside" never breaks; only a name breaks inside a word, and only when one is too long for its column. */
+    .convo .c-voice-who:has(> .c-beside) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.2em 0.45em; }
+    .convo .c-voice-who > .c-beside { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto minmax(0, 1fr); overflow-wrap: normal; }
+    .convo .c-beside > .c-who { overflow-wrap: anywhere; }
     .convo .c-beside { display: inline-flex; align-items: center; gap: 0.3em; min-width: 0; font-size: 0.82rem; color: rgba(232, 196, 139, 0.7); }
     .convo .c-beside > .c-face { width: 18px; height: 18px; font-size: 0.58rem; box-sizing: border-box; }
     /* point 2: pronouns on the name's hover (its title), a key (a focused name) or a tap (the first touch tap opens the name), never on the line itself */
     .convo .c-who[data-pronouns] { position: relative; }
     .convo .c-who[data-pronouns]:focus { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 3px; }
     .convo a.c-who[data-pronouns][data-pronouns-open]::after { content: attr(data-pronouns) " · tap again: profile"; }
+    /* POS-1596: placed and sized by fitPronouns (the script) so the whole note is on screen; it wraps rather than run out of its box */
     .convo .c-who[data-pronouns]:focus::after, .convo .c-who[data-pronouns][data-pronouns-open]::after {
-      content: attr(data-pronouns); position: absolute; left: 0; bottom: calc(100% + 0.35em); z-index: 3; white-space: nowrap;
+      content: attr(data-pronouns); position: absolute; left: var(--pm-tip-left, 0); bottom: calc(100% + 0.35em); z-index: 3;
+      width: max-content; max-width: var(--pm-tip-max, 20rem); white-space: normal; overflow-wrap: anywhere; text-align: left; text-decoration: none;
       padding: 0.25em 0.55em; border-radius: 6px; font: 0.72rem/1.3 var(--pm-mono); font-style: normal; letter-spacing: 0.02em;
       color: #f6e6c4; background: #0d1426; border: 1px solid rgba(232, 196, 139, 0.45);
     }
+    .convo .c-who[data-pronouns][data-pronouns-below]:focus::after, .convo .c-who[data-pronouns][data-pronouns-below][data-pronouns-open]::after { bottom: auto; top: calc(100% + 0.35em); }
   </style>
 </PostmarkLayout>

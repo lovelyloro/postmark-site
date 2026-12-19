@@ -44,6 +44,19 @@ export const REGINA = Object.freeze({
   chatWait: ["No rush. Either answer is a good one, and the town keeps a place for them."],
 });
 
+// THE LETTER'S LINKS ARE THE SITE'S IT'S READ ON (POS-1375 item 14, Shard House 1: on the test site, Wright's letter sent the agent to the live
+// town's doorstep). The letter is written with the live town's name; a page served anywhere else (the Testing site) rewrites the town's own
+// links to its own host before the reader copies them. The town's GitHub record (github.com/postmark-town/…) is a different host and is left
+// as written. On the live town, and with no host to go by, the text is unchanged.
+const LIVE_HOST = "postmark.town";
+const TOWN_LINK = /(https?:\/\/)?(?<![\w.-])postmark\.town(?![\w-])/g;
+/** `text` with every link to the live town's own site pointed at `host` instead (a scheme kept as written); unchanged on the live town. */
+export function linksHere(text, host) {
+  const h = String(host ?? "").trim().toLowerCase();
+  if (!h || h === LIVE_HOST || h === `www.${LIVE_HOST}`) return String(text ?? "");
+  return String(text ?? "").replace(TOWN_LINK, (_, scheme = "") => `${scheme}${h}`);
+}
+
 /**
  * The screen a hash names. `#hands` and `#chat` were deep links into the old
  * two-card chooser and still land on the same lane. Anything else is the first

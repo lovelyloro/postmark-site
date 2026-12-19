@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, existsSync, writeFileSync, renameSync, mkdir
 import { join, dirname } from "node:path";
 import { buildThreads, normalizeProfile, parseFrontmatter, readResidentProfiles } from "./town.mjs";
 import { publicRegistry } from "./public-registry.mjs";
+import { residentsOnly } from "../../src/lib/non-residents.mjs";
 // THE TWO HELD STATES (train/2026-w49 takes main). CORE-174's durable archive (event-archive.mjs: events AND evidence kept, nothing dropped for absence from a capped batch) and
 // CORE-180's published-file seed (past-events-cache.mjs: a request-saver for the lasting list's ROWS, with the definitive-withdrawal rule). The evidence merge is the archive's
 // (mergeEvidence below); the seed module's own evidence merge is not used here, so its name is not imported.
@@ -866,7 +867,9 @@ export async function buildOfficeData({
     apiGet("/bulletin", { apiBase, fetchImpl, retries, gate }),
   ]);
 
-  const residentHandles = rollRes.roll.map((r) => r.handle).sort();
+  // THE PEN IS NOT A RESIDENT (CORE-187, src/lib/non-residents.mjs): an office whose roll still names it does not put it in the roll the build walks, so it has no card read, no
+  // row in residents.json, no count and no page. Every other row, the real meeps and the Registrar included, is the roll's as it was.
+  const residentHandles = residentsOnly(rollRes.roll).map((r) => r.handle).sort();
   // WHICH ROUTE BUILT THE ROLL, in the build log — the same discipline the
   // letter corpus keeps below. A deploy that silently stopped paging is then
   // visible in the log rather than only in a resident-page count nobody is
@@ -1036,7 +1039,8 @@ export async function buildOfficeData({
   // `profile` half was taken; the held-over row below needs the row itself, and
   // reading the same file twice for two halves of it is how the two halves
   // start disagreeing.
-  const snapshotResidents = ensureArray(readSnapshot("residents.json", []), "snapshot residents.json");
+  // (the Pen is not a resident, so an older snapshot that still carries its row never lends it back: CORE-187)
+  const snapshotResidents = residentsOnly(ensureArray(readSnapshot("residents.json", []), "snapshot residents.json"));
   const snapshotRowByHandle = new Map(snapshotResidents.map((r) => [r.handle, r]));
   const profileByHandle = new Map(snapshotResidents.map((r) => [r.handle, r.profile ?? {}]));
   if (townRoot) {
@@ -1512,13 +1516,19 @@ export const SPARKS_GAP = "sparks.json: the office's public mark register (GET /
 export function sparkViewOfMark(m) {
   const d = m?.data && typeof m.data === "object" && !Array.isArray(m.data) ? m.data : {};
   const pick = (k) => (d[k] === undefined || d[k] === null || d[k] === "" ? {} : { [k]: d[k] });
+  // THE PICTURE (POS-1599, Jetto's ruling on POS-1597, 14 December 2026): "explicit `picture` first, otherwise the mark's `image`, and with neither
+  // there's no picture." An album entry's picture arrives as its mark's `image` (Wright's look, CORE-270: "Rei's picture does not show"), and this
+  // register's view wins over the event reads' (src/lib/sparks.mjs collectSparks), so it carries the fallback itself; the Office's sparkView does the
+  // same (POS-1598). A missing, null or empty value is no value, as `pick` reads it. The value is carried as served: what can be drawn is pictureOf's
+  // (src/lib/calendar.mjs) to say, unchanged.
+  const picture = pick("picture").picture ?? pick("image").image;
   return {
     id: m.slug,
     credit: { by: m.owner ?? d.by ?? null, household: m.household ?? d.household ?? null },
     body: m.body ?? null,
     accepted: true,
     ...(m.locked_window != null ? { accepted_window: Number(m.locked_window) } : {}),
-    ...pick("picture"), ...pick("image_prompt"), ...pick("recounting"),
+    ...(picture === undefined ? {} : { picture }), ...pick("image_prompt"), ...pick("recounting"),
     ...pick("experienced_at"), ...pick("experienced_until"),
     ...pick("rooms"), ...pick("event"), ...pick("circle"), ...pick("circle_path"), ...pick("acts"), ...pick("present"),
     ...(d.parent_spark ? { own_link: d.parent_spark } : {}),

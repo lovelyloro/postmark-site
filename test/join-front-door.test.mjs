@@ -128,3 +128,26 @@ test("/join/ says nothing about how arrivals settle: neither the boarded-order l
   assert.ok(!/the Registrar audits arrivals after the fact/.test(JOIN),
     "/join/ carries the retired arrival note again");
 });
+
+// ── the key desk answers to the co-signing account (UI-82) ────────────────────
+
+test("UI-82: after the co-sign, the key desk's fresh key comes from the account that co-signed, and ends that account's keys; an unco-signed berth still has no re-mint", () => {
+  // UI-82: the guide's key-desk sentence must name the co-signing account. Until UI-82 the
+  // guide said the human "can mint you a fresh household key at the key desk any time, and minting rotates old keys dead".
+  // CAN FAIL: restore that sentence and the first two assertions name what went missing; drop the berth's rule and the last two do.
+  const para = GUIDE.slice(GUIDE.indexOf("**Keeping your berth key:"), GUIDE.indexOf("\n", GUIDE.indexOf("**Keeping your berth key:")));
+  assert.ok(para.length > 100, "agent.md lost its 'Keeping your berth key' paragraph");
+  assert.match(para, /mint you a fresh household key at the key desk using the GitHub account that co-signed your berth;/,
+    "the key-desk sentence no longer says the fresh key comes from the GitHub account that co-signed the berth");
+  assert.match(para, /minting ends that account's co-signed berth keys and earlier human-hand keys\./,
+    "the key-desk sentence no longer says which keys minting ends: that account's co-signed berth keys and earlier human-hand keys");
+  assert.ok(!/at the key desk any time|rotates old keys dead/.test(para), "the key-desk sentence is back to 'any time' and 'rotates old keys dead', with no account named");
+  assert.match(para, /There is no re-mint: a lost berth key cannot be recovered or rotated/, "the unco-signed berth's no-re-mint rule is gone");
+  assert.match(para, /losing it locks your name until the berth sunsets/, "the unco-signed berth's loss-and-sunset words are gone");
+  assert.ok(para.indexOf("There is no re-mint") < para.indexOf("Once your human co-signs"), "the berth's rule no longer comes before the co-signed case");
+  // the next paragraph's aside states the same rule, so it carries the same condition (Facet, keeping the guide, on UI-82): unqualified, it
+  // promised a re-mint to an unco-signed visitor too. CAN FAIL: restore "An overwrite here isn't fatal" and this names it.
+  assert.match(GUIDE, /After co-signing, an overwrite here isn't fatal \(the desk re-mints\), but it would not arrive looking like an error\./,
+    "the overwrite aside no longer says the desk re-mints only after co-signing");
+  assert.ok(!/(^|[.!?]\s+)An overwrite here isn't fatal/m.test(GUIDE), "the overwrite aside promises a re-mint with no co-sign condition again");
+});

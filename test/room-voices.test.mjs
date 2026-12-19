@@ -13,7 +13,9 @@
 //       a reply whose parent was behind the cursor placed once that parent arrives; a failed continuation says so and can be asked again;
 //   (5) an office that answers without lines keeps the World's reader, handed the answer already held (no second read);
 //   (6) a failed read says so with a retry, never an empty room; an answer that does not say what its page is, says so;
-//   (7) the Conversations page is unchanged: without `circleHref` the drawing's Open is the page's own `#circle-<id>`, and that page hands none.
+//   (7) the Conversations page is unchanged: without `circleHref` the drawing's Open is the page's own `#circle-<id>`, and that page hands none;
+//   (8) POS-1666: a room drawn from its lines takes the page's view (without circles, or with them) and redraws from the same lines when it changes; a
+//       partial page keeps its words and its earlier lines, none of them new; a room the World's reader draws stays circled.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -436,4 +438,85 @@ test("PIN the event page draws a room through room-voices.mjs on its first open,
   const draw = EVENT.slice(EVENT.indexOf("const drawRoom = async"), EVENT.indexOf("const build = (ids)"));
   assert.match(draw, /if \(m\.failed\) \{ sayRoomFailed\(document, floor, \(\) => drawRoom\(box, id\)\); return; \}/);
   assert.match(EVENT, /box\.addEventListener\("toggle", mount\);/, "still drawn the first time the room is opened");
+});
+
+// ── POS-1666: with circles or without them (Darko, 2026-12-15: "a toggle or option you can set to just view conversations either with or without circles") ──
+
+test("POS-1666 · an event room drawn from its lines takes the page's view: without circles every line, whole, in order, a reply saying whom it answers; the toggle redraws it from the same lines", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  let view = "flat";
+  const o = office([answer(MODERN, page(MODERN))]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => view });
+  const list = card.querySelector("ol.c-voices");
+  assert.equal(list.getAttribute("data-view"), "flat");
+  assert.deepEqual(rowsOf(card).map((r) => r.getAttribute("data-say")), ["201", "202", "203", "204"], "every line, in the order said");
+  assert.equal(rowsOf(card)[0].querySelector(".c-said").textContent, "Lanterns are up by the dock.\nCome see.", "whole, the line break kept");
+  assert.equal(card.querySelectorAll("[data-fold]").length, 0);
+  assert.equal(rowsOf(card)[1].querySelector(".c-reply-to").textContent, "↩ to wren: Lanterns are up by the dock. Come see.", "the preview on one line; the row keeps its own");
+  assert.equal(rowsOf(card)[2].querySelector(".c-reply-to").getAttribute("data-parent"), "s202");
+  // Open stays the producer's circle, on the opening lines only
+  assert.deepEqual(card.querySelectorAll("[data-circle-open]").map((a) => a.href), ["/conversations/#circle-201", "/conversations/#circle-204"]);
+  // the page's toggle: the same lines, drawn again with circles, the pane where the reader left it, and no read
+  assert.equal(typeof card.__roomRedraw, "function", "the page has one way to redraw this room");
+  list.scrollTop = 40; view = "circles"; card.__roomRedraw();
+  assert.equal(list.getAttribute("data-view"), "circles");
+  assert.deepEqual(rowsOf(card).map((r) => r.getAttribute("data-say")), ["201", "204"]);
+  assert.equal(card.querySelector("[data-fold]").textContent, "2 replies");
+  assert.equal(list.scrollTop, 40, "the pane stays where it was");
+  assert.equal(o.asked.length, 1, "nothing read again");
+  card.__roomRedraw(); assert.equal(o.asked.length, 1);
+  view = "flat"; card.__roomRedraw(); assert.equal(rowsOf(card).length, 4);
+  assert.equal(card.querySelectorAll(".is-new").length, 0, "a flipped view is not new talk");
+  // and a page that hands no view (any other host) draws the circles, as before
+  const other = makeDoc(), b = cardOf(other);
+  await drawRoomVoices({ doc: other, card: b.card, reader: b.reader, roomId: ROOM, base: BASE, fetchImpl: office([answer(MODERN, page(MODERN))]).fetchImpl });
+  assert.equal(b.card.querySelector("ol.c-voices").getAttribute("data-view"), "circles");
+});
+
+test("POS-1666 · PARTIAL without circles: a reply whose parent is behind the cursor keeps its note; the earlier page goes in front, none of it new, and the reply then says whom it answers", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  const first = [MODERN[2], MODERN[3]], second = [MODERN[0], MODERN[1]];
+  const o = office([
+    answer(first, page(first, { total: 4, served: 2, complete: false, earlier: { remaining: 2, before_ms: MODERN[2].at_ms, before: MODERN[2].at } })),
+    answer(second, page(second, { total: 4, served: 2 })),
+  ]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => "flat" });
+  assert.equal(card.querySelector("[data-room-voices-words]").textContent, "This room holds 4 statements. The newest 2 are shown below in full; the 2 said before them are not shown yet.", "the page still says what it is");
+  const [loose] = rowsOf(card);
+  assert.equal(loose.querySelector(".c-loose").textContent, "A reply to an earlier message that isn't shown here.");
+  assert.equal(loose.querySelector(".c-reply-to"), null, "no parent in this read: no marker");
+  await press(card.querySelector("[data-room-voices-more]"));
+  assert.deepEqual(rowsOf(card).map((r) => r.getAttribute("data-say")), ["201", "202", "203", "204"]);
+  assert.equal(card.querySelectorAll(".is-new").length, 0, "lines that were only off the screen are not new");
+  assert.equal(rowsOf(card)[2].querySelector(".c-reply-to").getAttribute("data-parent"), "s202", "its parent is here now");
+  assert.equal(rowsOf(card)[2].querySelector(".c-loose"), null);
+});
+
+test("POS-1666 · a room the World's reader draws (an office that answers without lines) stays circled whatever is chosen; a failed read keeps its floor", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  const fakeReader = { createCircleReader: () => ({ showRoom: async () => {}, showCircle: async () => {} }) };
+  const m = await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: office([answer(null, null)]).fetchImpl, view: () => "flat", readerOptions: { importImpl: async () => fakeReader } });
+  assert.deepEqual(m, { ok: true, drawn: "reader" });
+  assert.equal(card.querySelector("ol.c-voices"), null, "no pane of lines: the reader's own circles");
+  assert.equal(card.__roomRedraw, undefined, "nothing for the toggle to redraw: it is never called flat");
+  const f = makeDoc(), x = cardOf(f);
+  const failed = await drawRoomVoices({ doc: f, card: x.card, reader: x.reader, roomId: ROOM, base: BASE, fetchImpl: office([new Error("offline")]).fetchImpl, view: () => "flat" });
+  assert.equal(failed.ok, false); assert.equal(x.card.__roomRedraw, undefined); assert.equal(x.card.querySelector("ol.c-voices"), null);
+});
+
+test("PIN · POS-1666: the event page's one choice sits in the conversation's head (shown whenever the section holds a room, a room added after the build too), shares the Conversations page's key, is read in try/catch, and redraws each drawn room", () => {
+  const head = EVENT.slice(EVENT.indexOf('<div class="ev-sec-head">'), EVENT.indexOf("</div>", EVENT.indexOf('<div class="ev-sec-head">')));
+  assert.match(head, /<h2 class="ev-h">\{EVENT_WORDS\.circles\.title\}<\/h2>/);
+  // (FIX round: a room the office's read adds after the build must bring the choice: the one button is always there, hidden while the section holds no room)
+  assert.match(head, /<button type="button" class="ev-view" data-view-toggle aria-pressed="false" hidden=\{sections\.circles\.state !== "rooms"\}[^>]*>Show circles<\/button>/, "one real button, hidden only while there is no room");
+  assert.equal((EVENT.match(/data-view-toggle/g) ?? []).length, 2, "one button, and the one script that binds it");
+  assert.match(EVENT, /viewBtn\.hidden = !circ\.querySelector\("\[data-ev-room\]"\);/, "shown whenever the section holds a room");
+  assert.match(EVENT, /syncView\(\);\s+\/\/ POS-1666: a room the read added brings the choice with it\s+for \(const box of circ\.querySelectorAll\("\[data-ev-room\]"\)\) arm\(box\);/, "after the office's read adds its rooms");
+  const key = (src) => (/VIEW_KEY = "([^"]+)"/.exec(src) || [])[1];
+  assert.equal(key(EVENT), "pm.conversations.view"); assert.equal(key(EVENT), key(CONVO), "one choice, shared across the pages");
+  assert.match(EVENT, /try \{ v = window\.localStorage\.getItem\(VIEW_KEY\); \} catch \{ v = null; \} return v === "circles" \? "circles" : "flat";/, "without circles unless circles were kept");
+  assert.match(EVENT, /try \{ window\.localStorage\.setItem\(VIEW_KEY, viewChoice\); \} catch \{/, "a browser that keeps nothing still toggles");
+  assert.match(EVENT, /for \(const box of circ\.querySelectorAll\("\.ev-room"\)\) if \(typeof box\.__roomRedraw === "function"\) box\.__roomRedraw\(\);/);
+  const draw = EVENT.slice(EVENT.indexOf("const drawRoom = async"), EVENT.indexOf("const build = (ids)"));
+  assert.match(draw, /view: \(\) => viewChoice,/, "each room drawn from its lines asks the choice at each drawing");
 });

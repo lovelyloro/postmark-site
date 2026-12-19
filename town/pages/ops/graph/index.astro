@@ -48,11 +48,11 @@ const EDGE_TYPES = [
 ];
 
 // THE STANDING COLOURS (Stage 0's lattice, re-grounded 2026-08-14): constitution
-// → blue, sovereignty → green, market → yellow, gray for a standing the office
+// → blue, sovereignty → green, market → gold, gray for a standing the office
 // did not send. The colour is DERIVED — the office runs the world's own
 // mark-standing walk at hydration and ships the verdict per mark — because
 // tier-B made the `tier:` field unlawful and the loader's default said "market"
-// for every silent record, which painted every sovereign mark yellow. The
+// for every silent record, which painted every sovereign mark gold. The
 // legend's member counts are filled in by the island from the store in hand,
 // never written here.
 const TIERS = [
@@ -119,7 +119,6 @@ const REGISTRY = [
 ];
 ---
 <PostmarkLayout
-  halloweenFrame={false}
   door={{ get: "/api/world/store" }}
   title="The world graph — Postmark ops"
   description="The window on world.db: every node and edge in the world store, with the standing invariants' findings painted onto the graph."
@@ -325,13 +324,13 @@ const REGISTRY = [
       const TIER = {
         constitution: "#5b86ff",   // blue — the town's own law
         sovereignty: "#3fbf87",    // green — a household's own ground
-        market: "#e0b04a",         // yellow — what is traded
+        market: "#e0b04a",         // gold — what is traded
         draft: "#7b8494",          // gray — the sketchbooks
       };
       const KIND = {
         class: "#aa8fd8",          // --pm-stamp: law wears the stamp's violet
         code: "#4ec3d9",
-        doctrine: "#f2e6cd",       // near --pm-paper: doctrine is the paper the law is written on. Deliberately NOT the town gold, which sat a few degrees off the market tier's yellow and made 8 doctrine sections indistinguishable from 400 market marks.
+        doctrine: "#f2e6cd",       // near --pm-paper: doctrine is the paper the law is written on. Deliberately NOT the town gold, which sat a few degrees off the market tier's own gold (#e0b04a) and made 8 doctrine sections indistinguishable from 400 market marks.
         unknown: "#5b6377",
       };
       const RED = "#ff5c52";       // a finding. The one colour that overrides every other.

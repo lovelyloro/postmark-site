@@ -15,9 +15,8 @@
 import { marksOf, mailOf, postsOf, townEventsOf, placesOf, chartOf, countdownOf, leftWords } from "./fold.mjs";
 import { feedOf, whenOf, dayWordOf, needsOf, NOT_READING } from "../household-dashboard/fold.mjs";
 import { inkOn, mentionModel, mentionNode } from "../resident-mention.mjs";
-import { resolveHandle } from "../resident-identity.mjs";
 import { needsDetail } from "../household-dashboard/paint.mjs";
-import { needsWords, unreadWords } from "./doorstep.mjs";
+import { needsWords, unreadWords, nearPerson } from "./doorstep.mjs";
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -33,11 +32,13 @@ const nameOf = (faces, h) => faces[h]?.name ?? h;
 function resident(faces, handle, seatHref) {
   return mentionNode(document, mentionModel({ handle, face: faces[handle] ?? null, href: seatHref(handle) }), { cls: "hx-who" });
 }
-/** Someone outside the house: the neutral mention to their page (no face for them here); a house's human is text. */
-function outsider(handle, aliases = null) {
-  const cur = resolveHandle(handle, aliases);   // an old handle is its resident's current one (the page's build renames)
-  const m = mentionModel({ handle: cur, face: null, href: `/residents/${encodeURIComponent(cur)}/` });
-  return m.kind === "resident" ? mentionNode(document, m) : document.createTextNode(handle);
+/**
+ * Someone outside the house (POS-1439, the Mirror Shard House's "hosted by rh-uatalbum-a"): the site's one mention from the build's public roll
+ * (Hearth.astro `people`, the doorstep's own lookup, doorstep.mjs § nearPerson): their face, their name and their page, an old handle followed to
+ * its resident's current one. A handle the build has no page for, or a house's human, is plain words.
+ */
+function outsider(handle, ctx) {
+  return mentionNode(document, mentionModel(nearPerson({ handle }, ctx)), { cls: "hx-who" });
 }
 
 /** One list slot: its `<ul>`, emptied, with a line for "could not read" or "nothing". */
@@ -165,9 +166,9 @@ export function paintTown(root, reads, ctx) {
     li.appendChild(a);
     const when = e.starts != null ? dayWordOf(e.starts, ctx.now) + ", " + new Date(e.starts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : null;
     const meta = el("span", "hx-when", " · " + [when, e.place, e.host && "hosted by "].filter(Boolean).join(" · "));
-    // CORE-178: the host named as the site names a resident: the house's face for a host of this house, else the honest neutral one (no face on
-    // this page for another house's resident; no new read)
-    if (e.host) meta.appendChild(ctx.faces[e.host] ? resident(ctx.faces, e.host, ctx.seatHref) : outsider(e.host, ctx.aliases));
+    // CORE-178: the host named as the site names a resident: the house's face for a host of this house, else the build's public roll's (the
+    // people the page already carries; no new read)
+    if (e.host) meta.appendChild(ctx.faces[e.host] ? resident(ctx.faces, e.host, ctx.seatHref) : outsider(e.host, ctx));
     li.appendChild(meta);
     ul.appendChild(li);
   }

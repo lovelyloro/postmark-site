@@ -29,6 +29,9 @@ export const KEYS = {
   // sessionStorage, one sign-in attempt (POS-1467): the office base, client id and callback THIS tab's flow began with, beside its
   // PKCE state, so the exchange never reads a shared cache or a later base (auth-flow.mjs)
   flow: "pm.oauth.flow",
+  // localStorage (POS-1590): the office refused a registration at its limit and said (or the site stated) how long to wait:
+  // { base, until, supplied }, so no tab of this browser registers there again before `until` (auth-flow.mjs § THE REGISTRATION LIMIT)
+  registerWait: "pm.oauth.register_wait",
 };
 
 export const AS = {

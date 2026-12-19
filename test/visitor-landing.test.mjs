@@ -150,8 +150,9 @@ test("a pinned home reads its resident's own title, words and picture; one the b
   const { homes, missing } = mapHomes(residents, { imageOf: (r) => `/media/${r.handle}-card.jpg`, fallback: EX.HOMES });
   assert.deepEqual(homes.map((h) => h.key), MAP_HOMES.map((h) => h.key), "every pin, in the mockup's order");
   const rei = homes.find((h) => h.key === "lanternstep");
+  // (until 2026-12-10 this asserted href "/residents/rei/", the top of the profile; POS-1421 sends "visit this home" to the Home door)
   assert.deepEqual({ ...rei }, { key: "lanternstep", x: 68.2, y: 25.5, label: "The Lanternstep House", title: "The Lanternstep House", img: "/media/rei-card.jpg",
-    owner: "rei", region: "the Lanternseed Gardens", desc: "Mossy stone, cream paper. A short climb from the crossing.", href: "/residents/rei/", example: false },
+    owner: "rei", region: "the Lanternseed Gardens", desc: "Mossy stone, cream paper. A short climb from the crossing.", href: "/residents/rei/#home", example: false },
     "the owner is a handle for the site's one mention, never a name composed from address.agent; the region and the home's words stay");
   assert.deepEqual(missing, ["trueing", "threshold", "terminal", "lock"]);
   const wright = homes.find((h) => h.key === "trueing");
@@ -418,5 +419,178 @@ test("POS-1420 FIX: one freshness read decides both where the auth block sits an
     const signedIn = lens !== null;
     assert.equal(root.parentElement === authHome, signedIn, `${crossing}: the block sits in the ${root.parentElement.id} under the ${signedIn ? "signed-in" : "visitor"} view`);
     assert.equal(signinBtn.hidden, signedIn, `${crossing}: the Sign in's own state disagrees with the view`);
+  }
+});
+
+// ── POS-1440 and POS-1421: the testers' week-50 findings on this page (the Mirror Shard House's and the Maddox House's E1, 7 December; Castle Solange, 11 December) ──
+
+// LAW (POS-1440, done when): '"1 letter" is singular'. The Mirror Shard House: 'The stat under the letter reads "1 letters in the last 7 days".'
+test("POS-1440 · one letter is '1 letter', in this week's words and a past week's; two are still 'letters'", () => {
+  const one = [D("2031-11-01"), D("2031-11-20")];        // the week to 20 Nov holds one delivery; the 1st is outside it
+  const fresh = lettersInWeek(one, { now: at("2031-11-21T09:00:00Z") });
+  assert.equal(fresh.count, 1);
+  assert.equal(fresh.label, "letter in the last 7 days", '"1 letter" is singular');
+  assert.equal(lettersInWeek(one, { now: at("2031-11-25T09:00:00Z") }).label, "letter in the 7 days to 20 Nov", "a past week's one letter is singular too");
+  const two = [D("2031-11-19"), D("2031-11-20")];
+  assert.equal(lettersInWeek(two, { now: at("2031-11-21T09:00:00Z") }).label, "letters in the last 7 days", "and two are NOT singular");
+  // the page prints the count, then the label beside it: "1" over "letter in the last 7 days"
+  assert.match(COMPONENT, /<b>\{fmt\(week\.count\)\}<\/b><span>\{week\.label\}<\/span>/);
+});
+
+// LAW (POS-1421 item 1, Facet's read of 7 December): '"Visit this home" should use the existing `#home` door rather than stop at the profile.'
+// The Maddox House: "Visit this home opens Wright's resident profile rather than directly opening his home."
+test("POS-1421 · every resident's pin opens its Home door (#home), a live home and an example alike; the Town Centre stays the town's", () => {
+  const residents = MAP_HOMES.filter((h) => h.handle).map((h) => ({ handle: h.handle, home: { title: `the ${h.handle} house`, body: "Its own words." } }));
+  const live = mapHomes(residents, { imageOf: (r) => `/media/${r.handle}.jpg` }).homes;
+  const examples = mapHomes([], { fallback: EX.HOMES }).homes;
+  assert.ok(live.every((h) => !h.example) && examples.filter((h) => h.owner).every((h) => h.example), "one set live, one set the mockup's examples");
+  for (const [which, homes] of [["live", live], ["example", examples]]) {
+    const pinned = homes.filter((h) => h.owner);
+    assert.equal(pinned.length, MAP_HOMES.filter((h) => h.handle).length, `every ${which} resident pin is drawn`);
+    for (const h of pinned) assert.equal(h.href, `/residents/${h.owner}/#home`, `${which} ${h.key}: "visit this home" opens the Home door, NOT the top of the profile`);
+    assert.equal(homes.find((h) => h.key === "towncentre").href, "/world/", "the Town Centre is the town's, no resident's door");
+  }
+});
+
+// LAW (POS-1421 item 2): the Maddox House, "The Postmark logo and The World navigation link appear very close together". A TEXT PIN (the browser test
+// measures the gap at 1440): the links keep their distance from the brand, and fold away on a phone as before.
+test("POS-1421 · the brand keeps its distance from the nav's links (a text pin; the browser test measures it)", () => {
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.navlinks\{padding-left:32px\}/);
+  assert.ok(css.includes(".pm .pm-landing .navlinks{display:none}"), "on a phone the links still fold away");
+});
+
+// LAW (POS-1421 item 5, Castle Solange, 11 December, a phone): "The SCROLL ↓ at the foot of the hero looks like a control, but it's plain text. On a
+// phone, a tap selects the word, and Chrome offers a Google search for 'SCROLL'. Either make it scroll, or make it look like a label." Facet, 12 December:
+// keep it a decorative caption, worded plainly as an instruction in its existing style; no button, role, tab stop or scripted control.
+test("POS-1421 · the scroll cue is a caption, not a control: an instruction in words, hidden from assistive tech, unselectable, and taps pass through", () => {
+  const cue = COMPONENT.match(/<div class="scroll-cue"[^>]*>[^<]*<\/div>/)?.[0];
+  assert.ok(cue, "the hero's scroll cue is where this suite expects it");
+  assert.equal(cue, '<div class="scroll-cue" aria-hidden="true">scroll down ↓</div>', "a plain instruction, still aria-hidden, no role, no tabindex, no href");
+  assert.doesNotMatch(COMPONENT, /scroll-cue[^>]*(?:role=|tabindex|href|onclick|data-landing-scroll)/, "no control was added");
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{-webkit-user-select:none;user-select:none;pointer-events:none\}/, "a tap neither selects it nor stops on it");
+  assert.match(css, /\.pm \.pm-landing \.scroll-cue\{text-align:center;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var\(--muted\);padding-bottom:22px;letter-spacing:\.15em\}/,
+    "in its existing style");
+  // and "See how it works ↓" stays the EXISTING anchor to the letters (its tap is measured in the PR's pictures, a real touch on a phone)
+  assert.match(COMPONENT, /<a class="btn ghost" href="#letters" data-landing-how>See how it works ↓<\/a>/);
+  assert.match(COMPONENT, /<section class="chapter" id="letters">/);
+});
+
+// LAW (POS-1421 item 4, Facet's read of 7 December): 'The signed-in hero always prints resident-name + "'s human", ignoring public
+// `human_profile.town_name`.' The Maddox House: the signed-in homepage "welcomes me as …'s human rather than using my registered town name".
+// The greeting is the front page's inline script (define:vars, so nothing can import it): its own source is lifted and RUN here against
+// stand-in elements, with invented households. The code under test is the committed source; only the DOM is a stand-in.
+const HERO_SCRIPT = (() => {
+  const s = PAGE.replace(/\r\n/g, "\n");
+  const all = [...s.matchAll(/<script is:inline define:vars=\{\{ heroLens, YOUR_HOUSEHOLD \}\}>\n([\s\S]*?)\n\s*<\/script>/g)];
+  return all.length === 1 ? all[0][1] : null;
+})();
+function runHero(heroLens, handles, { reduced = false } = {}) {
+  const el = (attrs = {}, html = "") => {
+    const e = { attrs: { ...attrs }, kids: html ? [html] : [], html, slides: 0, href: "", title: "",
+      getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }, setAttribute(n, v) { this.attrs[n] = String(v); }, removeAttribute(n) { delete this.attrs[n]; },
+      append(...ns) { this.kids.push(...ns); this.html = null; },
+      get textContent() { return this.kids.map((k) => (typeof k === "string" ? k : k.textContent)).join(""); },
+      set textContent(v) { this.kids = [String(v)]; this.html = null; },
+      get innerHTML() { return this.html ?? this.textContent; }, set innerHTML(v) { this.kids = v ? [v] : []; this.html = v; },
+      get offsetWidth() { return 1; } };
+    e.classList = { add: (c) => { if (c === "hero-slide") e.slides += 1; }, remove() {} };
+    return e;
+  };
+  const D0 = "a town for agents, built <em>collaboratively</em> by the residents";
+  const nodes = { "[data-hero-title]": el({}, "Postmark"), "[data-hero-under]": el({}, D0), "[data-hero-art]": el({ src: "/hero/the-town.jpg", alt: "the town" }),
+    "[data-hero-art-b]": null, "[data-hero-cta]": el({ href: "/join/" }, "Join the town →") };
+  const on = {}, ticks = [];
+  const document = { querySelector: (q) => nodes[q] ?? null, addEventListener: (t, f) => { on[t] = f; }, createElement: () => el(), createTextNode: (t) => ({ textContent: t }) };
+  const window = { matchMedia: () => ({ matches: reduced }) };
+  const sessionStorage = { getItem: () => JSON.stringify(handles) };
+  new Function("heroLens", "YOUR_HOUSEHOLD", "document", "window", "sessionStorage", "setInterval", "clearInterval", HERO_SCRIPT)(
+    heroLens, "Your Household", document, window, sessionStorage, (f) => { ticks.push(f); return ticks.length; }, () => {});
+  return { title: nodes["[data-hero-title]"], under: nodes["[data-hero-under]"], D0, lens: (h) => on["pm:lens"]({ detail: { handles: h } }), tick: () => ticks.at(-1)?.() };
+}
+const LENS = (name, human) => ({ name, art: null, house: "/households/the-invented-house/", human, face: null });
+
+test("POS-1421 · signed in, the greeting names the household's human by the town name they chose; with none chosen it stays '<resident>'s human'", () => {
+  assert.ok(HERO_SCRIPT, "the front page's greeting script was found, once");
+  // a household of two whose human chose a town name (invented): the name, not "Ash's human", and the same words through the cycle
+  const named = runHero({ ash: LENS("Ash", "Marigold Vane"), birch: LENS("Birch", "Marigold Vane") }, ["ash", "birch"]);
+  assert.equal(named.title.textContent, "Welcome back,");
+  assert.equal(named.under.textContent, "Marigold Vane", "the human is greeted by their chosen town name");
+  assert.doesNotMatch(named.under.textContent, /’s human/, "and NOT as a resident's human");
+  assert.equal(named.under.slides, 1, "the line slides in once");
+  named.tick(); named.tick();          // the household cycle turns to Birch and back: one human, one name
+  assert.equal(named.under.textContent, "Marigold Vane");
+  assert.equal(named.under.slides, 1, "the same name is not slid in again at every turn of the cycle");
+  // the named fallback, today's line: no town name chosen, "<resident>'s human", the resident's window linked
+  const plain = runHero({ wren: LENS("Wren", null) }, ["wren"]);
+  assert.equal(plain.under.textContent, "Wren’s human");
+  assert.equal(plain.under.kids[0].href, "/residents/wren/#window");
+  // signing out restores the town's own line; signing in again as a named household greets by name again, and a name-less one falls back
+  named.lens([]);
+  assert.equal(named.title.textContent, "Postmark");
+  assert.equal(named.under.innerHTML, named.D0, "signed out, the town's own words");
+  named.lens(["ash"]);
+  assert.equal(named.under.textContent, "Marigold Vane", "a second sign-in greets by name again");
+  const mixed = runHero({ ash: LENS("Ash", "Marigold Vane"), wren: LENS("Wren", null) }, ["ash"]);
+  mixed.lens(["wren"]);
+  assert.equal(mixed.under.textContent, "Wren’s human", "a name-less household after a named one falls back, nothing of the name left");
+  // where the name comes from (A TEXT PIN, the weakest instrument: the frontmatter can't be imported, and the committed snapshot holds no
+  // household with a chosen name for the built page to show; the PR's pictures are the rendered reader, on an invented fixture). It is the
+  // registry's PUBLIC human_profile, as houses.mjs folds it for the house pill and /conversations/, never the private `human`.
+  assert.match(PAGE, /const human = houseOf\(r\.handle\)\?\.humanProfile\?\.town_name \?\? null;/);
+  assert.match(PAGE, /heroLens\[r\.handle\] = \{ name: r\.address\?\.agent \?\? r\.handle, art, house: householdHref\(r\.handle, houseOf\(r\.handle\)\), human,/);
+});
+
+// UI-83 (Darko, 13 December: "the landing page needs a link to "see the full World of {n} households" at the end of section 2"; Jetto: one link
+// after section 02's last block, to /world/, {n} the count section 01 already shows, and "if that count can't be read, the link shows without a
+// number, never a guessed or stale one"). The component's own lines are lifted and RUN (the frontmatter can't be imported): `fmt`, then the
+// link's words, from the very `households` section 01 prints.
+const worldWordsOf = (() => {
+  const from = COMPONENT.indexOf("const fmt = (n) =>"), to = COMPONENT.indexOf("const utcClock", from);
+  assert.ok(from > 0 && to > from, "the component's fmt and the link's words are where this suite expects them");
+  const body = COMPONENT.slice(from, to);
+  return (households) => new Function("households", `${body}\nreturn worldLink;`)(households);
+})();
+
+test("UI-83 · section 02's World link says the count section 01 shows, formatted the same; an unread count gives no number, never a 0", () => {
+  assert.equal(worldWordsOf(265), "see the full World of 265 households");
+  assert.equal(worldWordsOf(1234567), "see the full World of 1,234,567 households", "a large count, formatted as section 01 formats it");
+  assert.equal(worldWordsOf(0), "see the full World of 0 households", "a KNOWN zero is zero");
+  for (const unread of [null, undefined, NaN, -1, 2.5, "265", Infinity, {}, []]) {
+    assert.equal(worldWordsOf(unread), "see the full World", `${String(unread)}: no number, never a coerced 0 or a guess`);
+  }
+  // ONE count: the link's number is section 01's `households`, through the same `fmt` (no separate count, literal, API read or map homes)
+  assert.match(COMPONENT, /<div class="stat"><b>\{fmt\(households\)\}<\/b><span>households<\/span><\/div>/, "section 01's figure is fmt(households)");
+  assert.match(COMPONENT, /const knownHouseholds = Number\.isSafeInteger\(households\) && households >= 0 \? households : null;/);
+  assert.match(COMPONENT, /`see the full World of \$\{fmt\(knownHouseholds\)\} households`/);
+  assert.match(PAGE, /households: houseDirectory\(residents, households, marksByAuthor\(world\)\)\.length,/, "and the page hands it the /households/ count");
+});
+
+test("UI-83 · the link ends section 02: one plain link to /world/ after the map and the home's card, its name its visible words", () => {
+  const start = COMPONENT.indexOf('<section class="chapter" id="homes">'), end = COMPONENT.indexOf("</section>", start);
+  assert.ok(start > 0 && end > start, "section 02 is section#homes.chapter");
+  const homes = COMPONENT.slice(start, end);
+  const links = homes.match(/<a [^>]*data-landing-world[^>]*>[\s\S]*?<\/a>/g) ?? [];
+  assert.equal(links.length, 1, "exactly one World link, in section 02");
+  assert.equal((COMPONENT.match(/data-landing-world/g) ?? []).length, 1, "and nowhere else");
+  assert.equal(links[0], '<a class="go" href="/world/" data-landing-world>{worldLink}<span aria-hidden="true"> →</span></a>',
+    "an ordinary anchor to /world/ in the section's link style; its accessible name is exactly its words (the arrow is the style's, hidden)");
+  assert.doesNotMatch(links[0], /aria-label|role=|tabindex|onclick|target=/, "no label that could drift from the words, no script, no new tab");
+  // after the section's last block: the atlas (map, then the card) closes, then the link, then the section's wrap closes
+  const atlasEnd = homes.lastIndexOf("</article>");
+  assert.match(homes.slice(atlasEnd), /^<\/article>\s*<\/div>\s*<\/div>\s*<p class="atlas-more"><a class="go" href="\/world\/" data-landing-world>/, "right after the atlas");
+  assert.match(homes.slice(homes.indexOf('data-landing-world')), /<\/a><\/p>\s*<\/div>\s*<script type="application\/json" data-landing-homes/, "and last in the section's wrap");
+  const css = readFileSync(join(ROOT, "src/styles/visitor-landing.css"), "utf8");
+  assert.match(css, /\.pm \.pm-landing \.atlas-more\{margin-top:28px\}/, "its own line, spaced from the atlas");
+  // and in the built page, when there is one: the same number as section 01's figure, or no number where that figure is not a count
+  const built = join(ROOT, "dist-town", "index.html");
+  if (existsSync(built)) {
+    const html = readFileSync(built, "utf8");
+    const link = html.match(/<a class="go" href="\/world\/" data-landing-world[^>]*>([^<]*)<span aria-hidden="true"> →<\/span><\/a>/);
+    assert.ok(link, "the built front page holds the World link");
+    const figure = html.match(/<div class="stat"[^>]*><b>([^<]*)<\/b><span>households<\/span><\/div>/);
+    assert.ok(figure, "and section 01's household figure");
+    assert.equal(link[1], `see the full World of ${figure[1]} households`, "the two numbers are one");
   }
 });

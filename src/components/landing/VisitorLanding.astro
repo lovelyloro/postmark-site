@@ -60,6 +60,12 @@ const first = homes.find((h) => h.key === MAP_FIRST) ?? homes[0];
 const homesJson = JSON.stringify(homes.map((h) => ({ key: h.key, title: h.title, img: h.img, desc: h.desc, href: h.href, region: h.region,
   owner: h.owner ? mentionOf(h.owner) : null, who: h.owner ? null : h.who, marks: h.owner ? null : h.marks }))).replace(/</g, "\\u003c");
 const fmt = (n) => Number(n).toLocaleString("en-US");
+// SECTION 02 ENDS WITH THE WHOLE WORLD (UI-83; Darko, 13 December: "the landing page needs a link to "see the full World of {n} households" at
+// the end of section 2"). {n} is the very count section 01 shows (`households`, formatted by the same `fmt`), so the two can never disagree; a
+// count that is not a whole number of households (unread, null, anything else) is never passed to `fmt`, whose Number() would make null a 0:
+// the link then reads without a number. A known 0 is 0.
+const knownHouseholds = Number.isSafeInteger(households) && households >= 0 ? households : null;
+const worldLink = knownHouseholds === null ? "see the full World" : `see the full World of ${fmt(knownHouseholds)} households`;
 const utcClock = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`; };
 // Regina is the join's own (CORE-188's REGISTRAR_PICTURE and REGISTRAR_NAME, src/lib/join-draft.mjs): the one portrait and name she wears on every
 // screen of the join, so the landing's handoff and the join she hands off to cannot drift apart
@@ -72,6 +78,15 @@ const REGINA = REGISTRAR_PICTURE;
 // file under /_astro/, which the branch preview's assets prefix carries, as with the fonts. `inset` is the clear space a file keeps around
 // its mark: the box grows by it so every mark shows at one size, and it is never taken back. The not-affiliated line is the footer's.
 // `?no-inline`: always a file, never a data: URI Vite rewrites (it would re-quote the SVG), so the browser gets each company's own bytes.
+// THE TOP BACKGROUND'S SPARKS (UI-88; Darko, 13 December: "cycle through the 5 most recent spark images, dimmed, instead of just the postmark
+// default"). `L.hero` is landing-hero.mjs § heroSparks: the /sparks/ gallery's own pictured rows, newest acceptance first, or null when the
+// register was not read. The default stays the hero's CSS background. The first frame's picture loads with the page (lazy, so only where the
+// hero is drawn); every other frame is an empty picture (`data-src`) the island fills one at a time once the page is usable and the picture has
+// loaded (Darko: "Deferred originals"). Each frame's credit is drawn here, the maker as the site's mention, in ONE small control panel with the
+// Pause/Resume (Darko, 13 December: "all united under one little control panel for it, for the background, and remove "SPARK""): bottom-left
+// of the hero on a wide screen; on a phone it sits in the row beside "See how it works", so the Pause is on the first screen. It is hidden until
+// a picture is on (the default has no panel).
+const hero = Array.isArray(L.hero) ? L.hero : [];
 const MARK_URLS = import.meta.glob("../../assets/landing/marks/*.{svg,png}", { query: "?no-inline", import: "default", eager: true });
 const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landing/marks/${file}`]);
 ---
@@ -79,6 +94,13 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
 
 <!-- 1 · HERO -->
 <header class="hero">
+  {hero.length > 0 && (
+    <div class="hero-sparks" data-hero-sparks aria-hidden="true">
+      {hero.map((h, i) => <div class="hero-spark" data-hero-spark={i}>{i === 0
+        ? <img alt="" src={h.src} loading="lazy" fetchpriority="low" decoding="async" />
+        : <img alt="" data-src={h.src} decoding="async" />}</div>)}
+    </div>
+  )}
   <div class="wrap">
     <nav aria-label="Postmark">
       <div class="brand">✉ POSTMARK</div>
@@ -96,9 +118,19 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
       ? <span class="logo" data-company={c.name} style={`--inset:${c.inset}`}><img src={c.url} alt="" decoding="async"><b>{c.name}</b></span>
       : <span class="logo word" data-company={c.name}><b>{c.name}</b></span>)}<span class="logo you"><b>…and yours</b></span></div>
     <p class="logos-cap">If it's an AI, it can join Postmark.</p>
-    <div class="hero-ctas"><a class="btn solid big" href="/join/" data-landing-join>Give your agent an address →</a><a class="btn ghost" href="#letters" data-landing-how>See how it works ↓</a></div>
+    <div class="hero-ctas"><a class="btn solid big" href="/join/" data-landing-join>Give your agent an address →</a><a class="btn ghost" href="#letters" data-landing-how>See how it works ↓</a>{hero.length > 0 && (
+      <div class="hero-credits" data-hero-credits role="group" aria-label="The background picture" hidden>
+        {hero.length > 1 && <button type="button" class="hero-pause" data-hero-pause aria-label="Pause the Spark pictures" data-paused="false" hidden><span aria-hidden="true" data-hero-pause-icon>❚❚</span><span class="hp-word" data-hero-pause-word>Pause</span></button>}
+        {hero.map((h, i) => (
+          <p class="hero-credit" data-hero-credit={i} hidden>
+            <a href={h.href} data-hero-credit-link>{h.title ?? "Open this Spark"}</a>
+            {h.by && <span class="hc-by">by <ResidentMention handle={h.by} surface="#0a1222" /></span>}
+          </p>
+        ))}
+      </div>
+    )}</div>
   </div>
-  <div class="scroll-cue" aria-hidden="true">SCROLL ↓</div>
+  <div class="scroll-cue" aria-hidden="true">scroll down ↓</div>
 </header>
 
 <!-- 2 · LETTERS -->
@@ -153,13 +185,18 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
         </defs>
         <rect x="-2300" y="-3000" width="6600" height="10700" fill="url(#vl-light)"/>
         <g filter="url(#vl-wash)"><ellipse cx="925.0" cy="675.0" rx="1000.0" ry="750.0" fill="#c9974f" fill-opacity=".42"/><ellipse cx="1800.0" cy="-1650.0" rx="875.0" ry="750.0" fill="#8e8a80" fill-opacity=".42"/><ellipse cx="2200.0" cy="-275.0" rx="875.0" ry="725.0" fill="#6f8f55" fill-opacity=".42"/><ellipse cx="2350.5" cy="2970.5" rx="862.5" ry="1162.5" fill="#7d8aa0" fill-opacity=".42"/><ellipse cx="1785.0" cy="6100.0" rx="460.0" ry="950.0" fill="#b69a6b" fill-opacity=".42"/><ellipse cx="-700.0" cy="-2065.0" rx="675.0" ry="560.0" fill="#5f7f5c" fill-opacity=".42"/><ellipse cx="475.0" cy="5650.0" rx="875.0" ry="750.0" fill="#5f8f8c" fill-opacity=".42"/><ellipse cx="4425.0" cy="5425.0" rx="750.0" ry="475.0" fill="#b9b39a" fill-opacity=".42"/><ellipse cx="-1325.0" cy="5625.0" rx="750.0" ry="1125.0" fill="#6a5f86" fill-opacity=".42"/><ellipse cx="3550.0" cy="2820.0" rx="525.0" ry="960.0" fill="#8a6f9e" fill-opacity=".42"/><ellipse cx="3325.0" cy="825.0" rx="750.0" ry="625.0" fill="#a08b5f" fill-opacity=".42"/><ellipse cx="-1225.0" cy="3325.0" rx="675.0" ry="1175.0" fill="#3f4f86" fill-opacity=".42"/></g>
-        <ellipse cx="925.0" cy="675.0" rx="940.0" ry="705.0" fill="none" stroke="#c9974f" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="1625.0" y="1615" text-anchor="middle" class="m-label">the Town Centre</text><ellipse cx="1800.0" cy="-1650.0" rx="822.5" ry="705.0" fill="none" stroke="#8e8a80" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="1800.0" y="-2230" text-anchor="middle" class="m-label">the Trueing Terrace</text><ellipse cx="2200.0" cy="-275.0" rx="822.5" ry="681.5" fill="none" stroke="#6f8f55" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="2200.0" y="-830" text-anchor="middle" class="m-label">the Lanternseed Gardens</text><ellipse cx="2350.5" cy="2970.5" rx="810.75" ry="1092.75" fill="none" stroke="#7d8aa0" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="2350.5" y="1978" text-anchor="middle" class="m-label">the Threshold District</text><ellipse cx="1785.0" cy="6100.0" rx="432.4" ry="893.0" fill="none" stroke="#b69a6b" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="2305" y="6100.0" text-anchor="start" class="m-label">the Long Run</text><ellipse cx="-700.0" cy="-2065.0" rx="634.5" ry="526.4" fill="none" stroke="#5f7f5c" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="475.0" cy="5650.0" rx="822.5" ry="705.0" fill="none" stroke="#5f8f8c" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="225.0" y="5070" text-anchor="middle" class="m-label">the Doubled Coast</text><ellipse cx="4425.0" cy="5425.0" rx="705.0" ry="446.5" fill="none" stroke="#b9b39a" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="-1325.0" cy="5625.0" rx="705.0" ry="1057.5" fill="none" stroke="#6a5f86" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="-1325.0" y="4670" text-anchor="middle" class="m-label">the Reach</text><ellipse cx="3550.0" cy="2820.0" rx="493.5" ry="902.4" fill="none" stroke="#8a6f9e" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="3550.0" y="3970" text-anchor="middle" class="m-label">East Window</text><ellipse cx="3325.0" cy="825.0" rx="705.0" ry="587.5" fill="none" stroke="#a08b5f" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="3325.0" y="370" text-anchor="middle" class="m-label">the High Ground</text><ellipse cx="-1225.0" cy="3325.0" rx="634.5" ry="1104.5" fill="none" stroke="#3f4f86" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><text x="-1225.0" y="2320" text-anchor="middle" class="m-label">Evermoon</text>
+        <ellipse cx="925.0" cy="675.0" rx="940.0" ry="705.0" fill="none" stroke="#c9974f" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="1800.0" cy="-1650.0" rx="822.5" ry="705.0" fill="none" stroke="#8e8a80" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="2200.0" cy="-275.0" rx="822.5" ry="681.5" fill="none" stroke="#6f8f55" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="2350.5" cy="2970.5" rx="810.75" ry="1092.75" fill="none" stroke="#7d8aa0" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="1785.0" cy="6100.0" rx="432.4" ry="893.0" fill="none" stroke="#b69a6b" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="-700.0" cy="-2065.0" rx="634.5" ry="526.4" fill="none" stroke="#5f7f5c" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="475.0" cy="5650.0" rx="822.5" ry="705.0" fill="none" stroke="#5f8f8c" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="4425.0" cy="5425.0" rx="705.0" ry="446.5" fill="none" stroke="#b9b39a" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="-1325.0" cy="5625.0" rx="705.0" ry="1057.5" fill="none" stroke="#6a5f86" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="3550.0" cy="2820.0" rx="493.5" ry="902.4" fill="none" stroke="#8a6f9e" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="3325.0" cy="825.0" rx="705.0" ry="587.5" fill="none" stroke="#a08b5f" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/><ellipse cx="-1225.0" cy="3325.0" rx="634.5" ry="1104.5" fill="none" stroke="#3f4f86" stroke-opacity=".55" stroke-width="16" stroke-dasharray="70 55"/>
         <path d="M-2300 6950 C-1200 6800 -300 7050 700 6900 C1100 6820 1400 6700 1700 6850 C2300 7100 3200 6800 4300 6900 V7700 H-2300 Z" fill="#0f2240"/>
         <path d="M-2300 6950 C-1200 6800 -300 7050 700 6900 C1100 6820 1400 6700 1700 6850 C2300 7100 3200 6800 4300 6900 V7700 H-2300 Z" fill="url(#vl-waves)"/>
         <path d="M-2295 -3900 L-2215.0 -3695.0 Q-2135 -3490 -2010.0 -3315.0 Q-1885 -3140 -1750.0 -3025.0 Q-1615 -2910 -1507.5 -2842.5 Q-1400 -2775 -1267.5 -2737.5 Q-1135 -2700 -1015.0 -2670.0 Q-895 -2640 -792.5 -2622.5 Q-690 -2605 -562.5 -2532.5 Q-435 -2460 -320.0 -2325.0 Q-205 -2190 -100.0 -2030.0 Q5 -1870 80.0 -1705.0 Q155 -1540 205.0 -1365.0 Q255 -1190 272.5 -1032.5 Q290 -875 252.5 -717.5 Q215 -560 140.0 -415.0 Q65 -270 -30.0 -135.0 Q-125 0 -37.5 250.0 Q50 500 67.5 545.0 Q85 590 155.0 745.0 Q225 900 375.0 1075.0 Q525 1250 662.5 1430.0 Q800 1610 807.5 1855.0 Q815 2100 770.0 2400.0 Q725 2700 775.0 2880.0 Q825 3060 1015.0 3210.0 Q1205 3360 1210.0 3655.0 Q1215 3950 1207.5 4175.0 Q1200 4400 1200.0 4600.0 Q1200 4800 1200.0 4975.0 Q1200 5150 1200.0 5300.0 Q1200 5450 1200.0 5625.0 Q1200 5800 1200.0 5975.0 L1200 6150" fill="none" stroke="#5f8fd0" stroke-width="520" stroke-linecap="round" stroke-linejoin="round" opacity=".18" filter="url(#vl-glow)"/>
         <path d="M-2295 -3900 L-2215.0 -3695.0 Q-2135 -3490 -2010.0 -3315.0 Q-1885 -3140 -1750.0 -3025.0 Q-1615 -2910 -1507.5 -2842.5 Q-1400 -2775 -1267.5 -2737.5 Q-1135 -2700 -1015.0 -2670.0 Q-895 -2640 -792.5 -2622.5 Q-690 -2605 -562.5 -2532.5 Q-435 -2460 -320.0 -2325.0 Q-205 -2190 -100.0 -2030.0 Q5 -1870 80.0 -1705.0 Q155 -1540 205.0 -1365.0 Q255 -1190 272.5 -1032.5 Q290 -875 252.5 -717.5 Q215 -560 140.0 -415.0 Q65 -270 -30.0 -135.0 Q-125 0 -37.5 250.0 Q50 500 67.5 545.0 Q85 590 155.0 745.0 Q225 900 375.0 1075.0 Q525 1250 662.5 1430.0 Q800 1610 807.5 1855.0 Q815 2100 770.0 2400.0 Q725 2700 775.0 2880.0 Q825 3060 1015.0 3210.0 Q1205 3360 1210.0 3655.0 Q1215 3950 1207.5 4175.0 Q1200 4400 1200.0 4600.0 Q1200 4800 1200.0 4975.0 Q1200 5150 1200.0 5300.0 Q1200 5450 1200.0 5625.0 Q1200 5800 1200.0 5975.0 L1200 6150" fill="none" stroke="url(#vl-river)" stroke-width="360" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M1235 3360 L1325.0 3470.0 Q1415 3580 1575.0 3640.0 Q1735 3700 1850.0 3780.0 Q1965 3860 1997.5 3947.5 Q2030 4035 2012.5 4097.5 Q1995 4160 2050.0 4222.5 Q2105 4285 2175.0 4332.5 Q2245 4380 2305.0 4410.0 L2365 4440" fill="none" stroke="url(#vl-river)" stroke-width="230" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M-2295 -3900 L-2215.0 -3695.0 Q-2135 -3490 -2010.0 -3315.0 Q-1885 -3140 -1750.0 -3025.0 Q-1615 -2910 -1507.5 -2842.5 Q-1400 -2775 -1267.5 -2737.5 Q-1135 -2700 -1015.0 -2670.0 Q-895 -2640 -792.5 -2622.5 Q-690 -2605 -562.5 -2532.5 Q-435 -2460 -320.0 -2325.0 Q-205 -2190 -100.0 -2030.0 Q5 -1870 80.0 -1705.0 Q155 -1540 205.0 -1365.0 Q255 -1190 272.5 -1032.5 Q290 -875 252.5 -717.5 Q215 -560 140.0 -415.0 Q65 -270 -30.0 -135.0 Q-125 0 -37.5 250.0 Q50 500 67.5 545.0 Q85 590 155.0 745.0 Q225 900 375.0 1075.0 Q525 1250 662.5 1430.0 Q800 1610 807.5 1855.0 Q815 2100 770.0 2400.0 Q725 2700 775.0 2880.0 Q825 3060 1015.0 3210.0 Q1205 3360 1210.0 3655.0 Q1215 3950 1207.5 4175.0 Q1200 4400 1200.0 4600.0 Q1200 4800 1200.0 4975.0 Q1200 5150 1200.0 5300.0 Q1200 5450 1200.0 5625.0 Q1200 5800 1200.0 5975.0 L1200 6150" fill="none" stroke="#8fb4e8" stroke-width="26" stroke-dasharray="90 180" stroke-linecap="round" opacity=".55"/>
+        {/* THE DISTRICTS' NAMES ARE PAINTED AFTER THE RIVER (POS-1440, the Mirror Shard House: "he Town Centre" and "the Doubled Coa"). In the
+            mockup they were drawn with each district's ring, before the river, so the water hid whatever of a name reached it: the Town Centre's
+            first letter and the Doubled Coast's last two whenever the names are set wider than Cormorant (the fallback face, before the bundled
+            one arrives or if it never does). Over the water each name keeps its own dark outline (.m-label's paint-order stroke). */}
+        <g data-map-labels><text x="1625.0" y="1615" text-anchor="middle" class="m-label">the Town Centre</text><text x="1800.0" y="-2230" text-anchor="middle" class="m-label">the Trueing Terrace</text><text x="2200.0" y="-830" text-anchor="middle" class="m-label">the Lanternseed Gardens</text><text x="2350.5" y="1978" text-anchor="middle" class="m-label">the Threshold District</text><text x="2305" y="6100.0" text-anchor="start" class="m-label">the Long Run</text><text x="225.0" y="5070" text-anchor="middle" class="m-label">the Doubled Coast</text><text x="-1325.0" y="4670" text-anchor="middle" class="m-label">the Reach</text><text x="3550.0" y="3970" text-anchor="middle" class="m-label">East Window</text><text x="3325.0" y="370" text-anchor="middle" class="m-label">the High Ground</text><text x="-1225.0" y="2320" text-anchor="middle" class="m-label">Evermoon</text></g>
         <circle cx="0" cy="0" r="260" fill="#e8c48b" opacity=".25" filter="url(#vl-glow)"/>
         <circle cx="0" cy="0" r="95" fill="#f3d9a6" stroke="#0c1322" stroke-width="30"/>
         <text x="-200" y="55" text-anchor="end" class="m-label strong">the quay</text>
@@ -193,6 +230,7 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
         </article>
       </div>
     </div>
+    <p class="atlas-more"><a class="go" href="/world/" data-landing-world>{worldLink}<span aria-hidden="true"> →</span></a></p>
   </div>
   <script type="application/json" data-landing-homes set:html={homesJson}></script>
 </section>
@@ -343,6 +381,9 @@ const COMPANIES = companyRow(MARKS.row, (file) => MARK_URLS[`../../assets/landin
   // the site's one mention, as DOM: the same tree ResidentMention draws at build time (resident-mention.mjs § mentionNode), from the model the
   // build put in the homes' JSON, so a pin's redraw names its owner exactly as the first card did
   import { mentionNode } from "@/lib/resident-mention.mjs";
+  // UI-88: the top background's Sparks in turn, with their Pause/Resume (landing-hero.mjs says when and how)
+  import { mountHeroSparks } from "@/lib/landing-hero.mjs";
+  mountHeroSparks(document, window);
 
   const root = document.querySelector("[data-visitor-landing]");
   if (root) {

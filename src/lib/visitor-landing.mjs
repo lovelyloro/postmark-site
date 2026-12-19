@@ -79,7 +79,9 @@ export function lettersInWeek(ledger, { now = Date.now() } = {}) {
   const today = new Date(now).toISOString().slice(0, 10);
   const yesterday = new Date(now - DAY_MS).toISOString().slice(0, 10);
   const fresh = to === today || to === yesterday;
-  return { count, from, to, fresh, label: fresh ? "letters in the last 7 days" : `letters in the 7 days to ${dayMonth(to)}` };
+  // one letter is "1 letter" (POS-1440, the Mirror Shard House's E1: "1 letters in the last 7 days")
+  const noun = count === 1 ? "letter" : "letters";
+  return { count, from, to, fresh, label: fresh ? `${noun} in the last 7 days` : `${noun} in the 7 days to ${dayMonth(to)}` };
 }
 
 /** The ledger's newest `n` deliveries, newest first: `{ id, from, to, date }` with the date as "26 Nov". */
@@ -228,6 +230,9 @@ export const TOWN_CENTRE = Object.freeze({
 
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
+/** A pinned home's door: the resident page opened on its Home (Household.astro's `#home` deep link), e.g. "/residents/wright/#home". */
+export const homeHref = (handle) => `/residents/${handle}/#home`;
+
 /** A home's words from its resident's HOME.md: the style line (as a sentence), then the body's first paragraph. */
 export function homeWords(home) {
   const style = typeof home?.style === "string" ? plainLine(home.style).replace(/[.\s]+$/, "") : "";
@@ -257,10 +262,12 @@ export function mapHomes(residents, { imageOf = () => null, homes = MAP_HOMES, f
       continue;
     }
     // the owner is a HANDLE: the page names them with the site's one mention (CORE-178), "<mention>'s home, <region>" and a person chip,
-    // never a name composed here from address.agent; the region and the home's own words stay as written
+    // never a name composed here from address.agent; the region and the home's own words stay as written. The card's "visit this home"
+    // opens the resident page's own Home door (#home, Household.astro's "⌂ Visit home"), not the top of their profile (POS-1421, the
+    // Maddox House: "Visit this home opens Wright's resident profile rather than directly opening his home"); the owner chip links the person
     out.push({
       key: h.key, x: h.x, y: h.y, label: capital(title), title: capital(title), img,
-      owner: r.handle, region: h.region, desc: homeWords(r.home), href: `/residents/${r.handle}/`, example: false,
+      owner: r.handle, region: h.region, desc: homeWords(r.home), href: homeHref(r.handle), example: false,
     });
   }
   return { homes: out, missing };

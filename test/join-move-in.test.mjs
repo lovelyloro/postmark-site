@@ -31,7 +31,7 @@ import vm from "node:vm";
 import {
   ACT_FOR_TIER, actForTier, doorPayload, fieldsFor, actSentence,
   doorNext, standingLine, callEnvelope, submitAct, replyShape,
-  requiredNames, markRequired, missingRequired, controlOf, fieldsOfArrival,
+  requiredNames, markRequired, missingRequired, controlOf, fieldsOfArrival, keptContinuity,
 } from "../src/lib/join-move-in.mjs";
 import { planFor } from "../src/lib/join-draft.mjs";
 // the office's own join refusals, copied with their sha — see that module's
@@ -567,6 +567,22 @@ test("UI-7: refusal priority and flat replies are unchanged: a bounced wrapped a
   assert.deepEqual(flat.facts, [["requested", "fixture-agent"], ["pr_number", "9"]]);
 });
 
+test("POS-1370: the continuity date kept is read from the admission's own result (since, since_note), and nothing else stands in for it", () => {
+  // SOURCE-DERIVED, NOT RECORDED: the admission answer's shape per office #1339 at 5f1fdabe (CONTRACT.md § The declaration's continuity date;
+  // declare.mjs § declareHousehold, `since` and `since_note` in the household verb's inner `result`), with invented values
+  const note = "The continuity date supplied, \"May 5, 2025\", is not a date written as YYYY-MM-DD, so it was not kept: the office recorded 2026-12-06, the day of this join, in its place. To keep the real date, it must be written as YYYY-MM-DD, like 2025-05-05.";
+  assert.deepEqual(keptContinuity({ did: "declare", dispatched_to: "household_declare", result: { resident: "fixture-agent", since: "2024-02-29" } }), { since: "2024-02-29", note: null });
+  assert.deepEqual(keptContinuity({ did: "declare", dispatched_to: "household_declare", result: { since: "2026-12-06", since_note: note } }), { since: "2026-12-06", note });
+  // no kept date in the answer: an office before #1339, add-resident's answer at 5f1fdabe (requestResidency carries none), begin (it parks, keeps nothing)
+  for (const payload of [
+    { did: "add-resident", dispatched_to: "request_residency", result: { requested: "fixture-agent", note: "admitted" } },
+    { did: "begin", dispatched_to: "household_begin", result: { parked: true } },
+    { since: "2024-02-29" },                                                        // flat: not where the contract puts it, so not claimed
+    { did: "declare", result: { since: "May 5, 2025" } },                           // not a date: not claimed as kept
+    { did: "declare", result: { since: 20240229 } }, { did: "declare", result: null }, null, undefined, "2024-02-29", [],
+  ]) assert.equal(keptContinuity(payload), null, JSON.stringify(payload));
+});
+
 // ── 8. REQUIRED, as the door declares it (POS-188) ───────────────────────────
 //
 // Keemin, 2026-09-21/22: Resident Name and Household are REQUIRED on the form,
@@ -814,7 +830,7 @@ test("the page marks the door's required fields and shares ONE error slot", () =
   assert.match(PAGE, /const asked = fieldsForReader\(picked\.fields, act, house\);\s*plan = planFor\(asked, /,
     "the page does not plan from the door's own fields, so it has nothing to check requiredness against");
   // the send refuses on the first problem across every step, and takes the reader to it, before anything is called
-  assert.match(PAGE, /const probs = allProblems\(plan, v\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);[\s\S]*?submitAct\(/,
+  assert.match(PAGE, /const probs = allProblems\(plan, judged\(v\)\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);[\s\S]*?submitAct\(/,
     "the send no longer checks the card's required pieces and limits before it calls");
   assert.match(PAGE, /form: \{ read: \(\) => \(\{ args, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args");
 

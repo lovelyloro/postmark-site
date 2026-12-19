@@ -31,7 +31,6 @@ import { meetResidents } from "@/lib/meet-residents.mjs";
 import { cardImageOf } from "@/lib/home-face.mjs";
 import { homePictureOf } from "@/lib/home-picture.mjs";
 import { householdHref, YOUR_HOUSEHOLD } from "@/lib/home.mjs";
-import HalloweenHome from "@/components/HalloweenHome.astro";
 import SeasonLine from "@/components/SeasonLine.astro";
 import HeroFog from "@/components/HeroFog.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
@@ -40,10 +39,12 @@ import VisitorLanding from "@/components/landing/VisitorLanding.astro";
 import ledger from "@/data/postmark/ledger.json";
 import calendar from "@/data/postmark/calendar.json";
 import sparksData from "@/data/postmark/sparks.json";
+import eventsData from "@/data/postmark/events.json";
 import { officeHandles } from "@/lib/mail.mjs";
 import { houseDirectory } from "@/lib/households-directory.mjs";
 import { eventHref, pictureOf as sparkPictureOf } from "@/lib/calendar.mjs";
-import { sparkHref } from "@/lib/sparks.mjs";
+import { galleryEntries, sparkHref } from "@/lib/sparks.mjs";
+import { heroSparks } from "@/lib/landing-hero.mjs";
 import { lettersInWeek, ledgerLines, featuredLetter, upcomingEvents, landingSparks, mapHomes } from "@/lib/visitor-landing.mjs";
 import { HOMES as EXAMPLE_HOMES } from "@/lib/visitor-landing-examples.mjs";
 
@@ -91,7 +92,12 @@ for (const r of residents) {
   }
   // CORE-178: the face the hero's line names this resident with (the build's own roll: name, colour, picture, initial), drawn by the site's one mention
   const f = mentionFaceOf(r.handle);
-  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)),
+  // POS-1421 (the Maddox House, testing week 50: "welcomes me as … UAT Poet's human rather than using my registered town name"): the
+  // greeting names the household's human by the town name they chose, the registry's PUBLIC human_profile.town_name, already folded at build
+  // (houses.mjs → publicHumanProfile, the house pill's and /conversations/'s source). No chosen name: the line stays "<resident>'s human".
+  // (Site #587's repair on week 50, carried to week 53.)
+  const human = houseOf(r.handle)?.humanProfile?.town_name ?? null;
+  heroLens[r.handle] = { name: r.address?.agent ?? r.handle, art, house: householdHref(r.handle, houseOf(r.handle)), human,
     face: f ? { name: f.name, accent: f.accent, avatar: f.avatar, monogram: f.monogram } : null };
 }
 
@@ -155,6 +161,8 @@ const landing = {
   events: calendar?.as_of ? upcomingEvents(calendar, { href: eventHref }) : null,
   eventsAsOf: calendar?.as_of ?? null,
   sparks: landingSparks(sparksData, { pictureOf: sparkPictureOf }).map((s) => ({ ...s, href: sparkHref(s.id) ?? "/sparks/" })),
+  // UI-88: the top background's pictures, the /sparks/ gallery's own rows (galleryEntries), newest acceptance first; null (register unread) keeps the default
+  hero: heroSparks(galleryEntries(calendar, eventsData, sparksData), { pictureOf: sparkPictureOf, hrefOf: sparkHref }),
   homes: mapHomes(residents, { imageOf: (r) => cardImageOf(r, media, homePictureOf), fallback: EXAMPLE_HOMES }).homes,
 };
 
@@ -206,7 +214,7 @@ const landing = {
         <img class="hero-art" data-hero-art src="/hero/postmark-night-1800.jpg"
           alt="Postmark at night — a harbor town of lamplit mail-houses stacked above the water, letters adrift like fireflies, the ferry at its dock under a crescent moon" />
         <img class="hero-art hero-art-b" data-hero-art-b alt="" aria-hidden="true" />
-        <div class="hero-veil"></div><HeroFog part="fog" /><HalloweenHome />
+        <div class="hero-veil"></div><HeroFog part="fog" />
         <div class="pm-fireflies" aria-hidden="true">
           {flies.map((f) => (
             <span style={`left:${f.l}%; animation-delay:${f.d}s; animation-duration:${f.t}s; font-size:${f.s}px; --dx:${f.dx}px;`}>✉</span>
@@ -308,6 +316,20 @@ const landing = {
         // multi-agent households are rare, and per-name choreography fought
         // the centered layout)
         function setName(h, info) {
+          // the human's own chosen town name, when they chose one (POS-1421): "Welcome back, <town name>", one name for the whole household,
+          // so a household of several residents does not slide the same words in again at every turn of the cycle
+          if (info.human) {
+            if (under.getAttribute("data-hero-human") === info.human) return;
+            under.textContent = info.human;
+            under.setAttribute("data-hero-human", info.human);
+            if (!reduced) {
+              under.classList.remove("hero-slide");
+              void under.offsetWidth;
+              under.classList.add("hero-slide");
+            }
+            return;
+          }
+          under.removeAttribute("data-hero-human");
           under.innerHTML = "";
           var href = "/residents/" + encodeURIComponent(h) + "/#window";
           // CORE-178: the resident named as the site names a resident (PostmarkLayout's bridge; this inline script can't import), with the build's
@@ -343,6 +365,7 @@ const landing = {
         function reset() {
           if (timer) { clearInterval(timer); timer = null; }
           title.textContent = d0.title;
+          under.removeAttribute("data-hero-human");
           under.innerHTML = d0.under;
           swapArt(d0.art, d0.alt);
           if (cta && cta0) { cta.setAttribute("href", cta0.href); cta.textContent = cta0.text; }

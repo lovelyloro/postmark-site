@@ -9,7 +9,7 @@
 // data, no request, no source. The pictures built with it are FIXTURE PICTURES
 // of the Think Tank's post headings, not live UAT and not a conversion receipt.
 
-const POST_WORDS = ["posted", "shaping", "implementing", "testing", "integrating", "preparing launch", "launched", "declined", "duplicate",
+const POST_WORDS = ["posted", "shaping", "implementing", "integrating", "testing", "preparing launch", "launched", "declined", "duplicate",
   // the superseded words, so a BEFORE picture folds the same way
   "shaped", "built", "tested", "integrated", "in conversation", "ruled in", "building", "shipped"];
 

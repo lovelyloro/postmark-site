@@ -60,22 +60,48 @@ export function paintFundFor(doc, f, { stripeLink }) {
   for (const el of doc.querySelectorAll("[data-ledger-when]")) el.hidden = el.getAttribute("data-ledger-when") !== (f.account ? "household" : "outside");
 }
 
-/** Ask the office who is signed in, then paint. The signed-out row stands until it answers. */
-export async function mountFundFor(doc, { storage = globalThis.localStorage, fetchImpl = globalThis.fetch, api = officeBase(), now = Date.now() } = {}) {
+/**
+ * Ask the office who is signed in, then paint. The signed-out row stands until it answers.
+ *
+ * And ask again whenever the layout says the sign-in changed (postmark#5604). The layout reads
+ * /me itself and sends `pm:lens` when its answer lands, and again on a sign-out. A page that
+ * asked once at load stood "signed out" for good beside a live Card link carrying no account
+ * whenever the row's own /me failed while the layout's succeeded, so a signed-in payer's gift
+ * was filed as an outside gift; and a sign-out on the page left the account on the Card. The
+ * stake island already listens for `pm:lens`; the row now does too.
+ * An answer is dropped only once a newer answer has painted, so an older answer never
+ * overwrites a newer one, and the row's own load answer still paints when the layout's
+ * `pm:lens` has already sent it asking again (Truey's review of site #669).
+ * A failed read is not an answer: when a fresh token was sent and the read failed (not ok, or
+ * a throw), it never paints, at any point. So a good load answer survives a failed re-ask,
+ * whichever order the two land in, and a failed read before anything has painted leaves the
+ * row in its server-rendered signed-out state. The row paints signed out only with no fresh
+ * token, a real sign-out (Wright's read and Truey's second re-read of site #669).
+ */
+export async function mountFundFor(doc, { storage = globalThis.localStorage, fetchImpl = globalThis.fetch, api = officeBase(), now } = {}) {
   const row = doc.querySelector("[data-fund-for]");
   if (!row) return null;
   const stripeLink = row.getAttribute("data-stripe");
   const signin = row.querySelector("[data-for-signin]");
   signin?.addEventListener("click", () => doc.querySelector("[data-auth-signin]")?.click());
-  const t = freshToken(storage, now);
-  let me = null;
-  if (t) {
-    try {
-      const r = await fetchImpl(`${api}/me`, { headers: { accept: "application/json", authorization: `Bearer ${t.access_token}` } });
-      if (r.ok) me = await r.json();
-    } catch { /* unreachable: the row stays signed out, and the rails stay outside gifts */ }
-  }
-  const f = fundFor(me);
-  paintFundFor(doc, f, { stripeLink });
-  return f;
+  let asked = 0, painted = 0;
+  const check = async () => {
+    const mine = ++asked;
+    const t = freshToken(storage, now ?? Date.now());
+    let me = null, failed = false;
+    if (t) {
+      try {
+        const r = await fetchImpl(`${api}/me`, { headers: { accept: "application/json", authorization: `Bearer ${t.access_token}` } });
+        if (r.ok) me = await r.json(); else failed = true;
+      } catch { failed = true; }
+    }
+    if (failed) return null; // a failed read never paints, and never takes a painted answer away
+    if (mine < painted) return null;
+    painted = mine;
+    const f = fundFor(me);
+    paintFundFor(doc, f, { stripeLink });
+    return f;
+  };
+  doc.addEventListener?.("pm:lens", () => { check(); });
+  return check();
 }

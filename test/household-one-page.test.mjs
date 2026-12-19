@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { whichDesign } from "../src/lib/hearth/which-design.mjs";
 import { prepareEntry, prepareEntries } from "../src/lib/hearth/entries.mjs";
 import { DEFAULT_ENTRY } from "../src/lib/hearth/slots.mjs";
+import { withDefaultHearth } from "../src/lib/hearth/default-hearth.mjs";
 import { householdHome } from "../src/lib/house-home.mjs";
 import { notYours, meAnswered } from "../src/lib/hearth/not-yours.mjs";
 import { housePath } from "../src/lib/houses.mjs";
@@ -38,7 +39,9 @@ const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DIST = path.join(ROOT, "dist-town");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const built = fs.existsSync(path.join(DIST, "households"));
-const HEARTHS = JSON.parse(read("src/data/postmark/hearths.json"));   // the registered designs, as the town records them (title, author)
+// the registered designs, as the build registers them (title, author): the town's records, with Postmark's default drawn as Findagain and credited
+// to its author (UI-84, default-hearth.mjs § withDefaultHearth, the registry's one seam)
+const HEARTHS = withDefaultHearth(JSON.parse(read("src/data/postmark/hearths.json")));
 const dist = (...segs) => fs.readFileSync(path.join(DIST, ...segs), "utf8");
 const rows = JSON.parse(read("src/data/postmark/hearths.json"));
 const { entries } = prepareEntries(rows);

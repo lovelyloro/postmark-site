@@ -116,13 +116,21 @@
 /* READING A ROOM (CORE-156's B; CORE-177 moved it here, word for word, beside the drawing's one code, src/lib/room-drawing.mjs). A host gives the room
    its own pane (`ol.c-voices`: the Conversations page sizes it as a chat window); these are the drawing's: each message, the one replies button, an open
    circle and its ring, and the new marks. */
+/* THE NAMES' COLUMN NEVER TAKES THE MESSAGE'S WIDTH (POS-1594, CrimsonLace on week 52's H1: a message beside "Crimson Lace, of The Maddox House UAT
+   Retest · beside Elijah Rowan Hale-Maddox – UAT Poet" was drawn almost a character a line). It was `minmax(8.5rem, auto)`: an auto column grows to
+   the names' whole one-line width before the message's 1fr is given anything. Now it is as wide as the names and no wider than 14rem or 30% of the
+   row, whichever is less: the town's longest real name (24 characters) still fits whole at a desk, and no longer one leaves its message less room
+   than that one does. Longer names wrap inside it (an unbroken one breaks where it must), and a normal name keeps its 8.5rem (the cell's
+   min-width), so the rows' messages still start together. The phone's rows (below) already give the message the row's whole width. */
 .convo .c-voice {
-  display: grid; grid-template-columns: minmax(8.5rem, auto) 1fr auto;
+  display: grid; grid-template-columns: fit-content(min(30%, 14rem)) 1fr auto;
   gap: 0.4em 0.8em; align-items: baseline;
   padding-top: 0.5em; border-top: 1px solid rgba(232, 196, 139, 0.1);
 }
 /* face and name ride together as the row's first column */
-.convo .c-voice-who { display: flex; align-items: center; gap: 0.45em; min-width: 0; }
+.convo .c-voice-who { display: flex; align-items: center; gap: 0.45em; min-width: 8.5rem; overflow-wrap: anywhere; }
+/* every name in that cell may wrap, the beside resident's too (a resident's mention, .rm, wraps its own name: resident-mention.css) */
+.convo .c-voice-who .c-who:where(:not(.rm)) { min-width: 0; white-space: normal; }
 .convo .c-voices > .c-voice:first-child { border-top: 0; padding-top: 0; }
 /* the WHOLE message, as it was written (its own line breaks kept): never clamped, never cut (CORE-156) */
 .convo .c-said { line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }
@@ -143,6 +151,28 @@
 .convo .c-act:hover { color: var(--pm-gold-bright); text-decoration-color: var(--pm-gold-bright); }
 .convo .c-act:focus-visible, .convo .c-fold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 4px; }
 .convo .c-loose { grid-column: 2 / -1; font-style: italic; }
+/* POS-1666, A ROOM WITHOUT ITS CIRCLES: a reply keeps its place in time and says under its name whom it answers ("↩ to Kogane: first words…"), a small
+   control in the byline's own cell (it wraps under the name there); pressing it shows that line in this pane, marked as the one shown until another marker is pressed or the pane is drawn again */
+.convo .c-voice-who:has(> .c-reply-to) { flex-wrap: wrap; }
+/* (in the flex cell, the name keeps the gap's own space beside its face as a margin: a gap beside the marker would still count once in the cell's width.
+   A human's byline with "· beside" is a grid, where the marker spans both columns and the gap adds nothing) */
+.convo .c-voice-who:has(> .c-reply-to):not(:has(> .c-beside)) { column-gap: 0; }
+.convo .c-voice-who:has(> .c-reply-to):not(:has(> .c-beside)) > .c-face + * { margin-inline-start: 0.45em; }
+.convo .c-reply-to {
+  /* its own whole line in the byline cell, flex or grid: the Conversations page makes a human's byline a grid (face | name, "· beside" across both),
+     and an auto-placed marker would widen the face's column and push the name out of the row */
+  flex: 1 0 100%; grid-column: 1 / -1; text-align: left;
+  /* and it takes the width the names already have, never sizes it: the names' column grows to fit what it holds (up to 14rem), so a whole marker would
+     set a reply's words further in than the next line's (seen at 1440: the rows no longer lined up) */
+  contain: inline-size; margin: 0.1em 0 0; padding: 0.15em 0; background: none; border: 0; cursor: pointer;
+  font: 0.7rem/1.35 var(--pm-mono); letter-spacing: 0.02em; color: rgba(232, 196, 139, 0.72); overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.3); text-underline-offset: 2px;
+}
+.convo .c-reply-to-words { font-style: italic; }
+.convo .c-reply-to:hover { color: var(--pm-gold-bright); text-decoration-color: var(--pm-gold-bright); }
+.convo .c-reply-to:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 4px; }
+.convo .c-voice.is-target { box-shadow: inset 3px 0 0 rgba(232, 196, 139, 0.55); background: rgba(232, 196, 139, 0.05); border-radius: 4px; }
+@media (max-width: 34rem) { .convo .c-reply-to { padding: 0.45em 0; } }
 /* the ONE button under a message that has replies ("3 replies": the whole circle, every level): it opens the circle in place and folds it again */
 .convo .c-fold-wrap, .convo .c-kids-wrap { list-style: none; min-width: 0; }
 .convo .c-fold {
@@ -188,6 +218,7 @@
 .convo .c-voice.is-new > .c-ago::before { content: "new · "; color: var(--pm-gold-bright); }
 @media (max-width: 34rem) {
   .convo .c-voice { grid-template-columns: minmax(7rem, 1fr) auto; }
+  .convo .c-voice-who { min-width: 0; }
   /* UI-42: a long speaker name wraps inside its own column, and the age ("new · 59 minutes ago") may wrap in its own, so neither pushes the other off the
      row or squeezes it to a letter a line; both stay on the message's first lines */
   .convo .c-voice-who > .c-who:where(:not(.rm)) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }

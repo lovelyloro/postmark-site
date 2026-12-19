@@ -3,7 +3,11 @@
 //
 // The same card on /calendar/ and, with `full`, on the event's own page. The
 // reading law holds for `title` and `invitation`: they are a resident's words,
-// so they render as TEXT through Astro's escaping and never through set:html.
+// so `title` renders as TEXT through Astro's escaping. The `invitation` is the
+// one exception, and only for its addresses (UI-85, Darko 2026-12-13: "the link
+// to the atelier in the rei's event doesn't work"): text-links.mjs escapes the
+// whole text first and then makes each https address a link, so nothing else
+// the writer typed can become markup.
 //
 // Every instant is a <time> whose text is its UTC reading (the static floor,
 // true for every reader) and whose `datetime` and `title` carry the record. The
@@ -13,16 +17,19 @@
 // THE WORDS (POS-855). The phase badge is the office's phase in plain words
 // ("announced" reads "coming up", since the host's announcements are a
 // different list). The "starts in 4 d 17 h" line is the office's count from its
-// `as_of`, frozen into the page at build, so it is followed by that instant
-// ("as of ...") rather than left to read as live. The place prints its readable
+// `as_of`, frozen into the page at build, so that instant comes FIRST ("as of
+// the recorded update, <instant>: starts in ...", POS-1564; calendar.mjs §
+// RECORDED_UPDATE), and a glance never meets a bare count that reads as live
+// (until POS-1564 the instant followed the count). The place prints its readable
 // name and its coordinates as text; a place with neither prints no row. A
 // cancelled event's badge says "cancelled" and nothing else: it is not "coming
 // up" or "under way", and it does not "start in" anything. On the
 // event's own page the card carries the page's one sentence about time zones.
 import {
-  PHASE_WORDS, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
+  PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
 } from "@/lib/calendar.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { linkedText } from "@/lib/text-links.mjs";
 
 interface Props {
   event: any;
@@ -58,10 +65,9 @@ const times = [
       : <>
           <span class="cal-phase-word">{phase}</span>
           {when && (
-            <span class="cal-when"> · {when}{" "}
-              <span class="cal-when-asof" data-when-asof>(as of {asOf
-                ? <time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>
-                : "the last build"})</span>
+            <span class="cal-when"> · <span class="cal-when-asof" data-when-asof>{asOf
+                ? <>{RECORDED_UPDATE}{" "}<time datetime={asOf} title={`${asOf} (UTC)`} data-local>{utcText(asOf)}</time>:</>
+                : RECORDED_AT_BUILD}</span>{" "}<span class="cal-when-count" data-when-count>{when}</span>
             </span>
           )}
         </>}
@@ -69,7 +75,7 @@ const times = [
   {full
     ? <h1 class="cal-title">{e.title}</h1>
     : <h3 class="cal-title">{href ? <a href={href}>{e.title}</a> : e.title}</h3>}
-  {e.invitation && <p class="cal-invitation">{e.invitation}</p>}
+  {e.invitation && <p class="cal-invitation" set:html={linkedText(e.invitation)} />}
 
   <dl class="cal-facts">
     <dt>hosted by</dt>

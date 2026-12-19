@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { houseDirectory } from "../src/lib/households-directory.mjs";
 import { lastActiveOf, houseLastActive } from "../src/lib/last-active.mjs";
 import { excerpt } from "../src/lib/pm.mjs";
+import { directoryLine } from "../src/lib/directory-line.mjs";
 import { shownName } from "../src/lib/resident-name.mjs";
 import {
   WINDOW_DAYS, ICEBREAKERS, DISCLAIMER, publicHouses, eligiblePool, deal, stillValid, householdWeight, pickWeighted, isOwnHouse, cardLine, foundedMs, emptyWords, safeHandle,
@@ -20,8 +21,8 @@ const NOW = Date.parse("2026-11-21T12:00:00Z");
 const DAY = 86_400_000;
 const ago = (days) => new Date(NOW - days * DAY).toISOString();
 // an invented resident; `last` undefined = the office did not say (no field at all); null = said, no acts
-const R = (handle, { agent = handle, joined = "2026-06-01", sent = 0, last, body = `# ${agent}\n\nA line that speaks, from ${handle}.` } = {}) => ({
-  handle, address: { agent, joined, since: "2020-01-01", body }, counts: { sent, received: 0 },
+const R = (handle, { agent = handle, joined = "2026-06-01", sent = 0, last, note, body = `# ${agent}\n\nA line that speaks, from ${handle}.` } = {}) => ({
+  handle, address: { agent, joined, since: "2020-01-01", body, ...(note === undefined ? {} : { note }) }, counts: { sent, received: 0 },
   ...(last === undefined ? {} : { last_active: last, ...(last ? { last_active_crossing: 10 } : {}) }),
 });
 const REGISTRY = (rows) => ({ households: Object.fromEntries(Object.entries(rows).map(([slug, residents]) => [slug, { name: slug, residents }])) });
@@ -223,17 +224,20 @@ test("the page carries only public fields: no registry/resident object, no priva
   assert.doesNotMatch(JSON.stringify(data), /human|token|email|login|accounts/i);
 });
 
-test("the card line is ResidentCard's own addressNote rule: both are run over the same samples and cannot drift", () => {
+test("the card line is ResidentCard's own addressNote rule: one function (directory-line.mjs, UI-87), the written line first, so the two cannot drift", () => {
   const card = readFileSync(new URL("../src/components/ResidentCard.astro", import.meta.url), "utf8");
-  const a = card.indexOf("function addressNote(r) {"), b = card.indexOf("\n}\n", a);
-  assert.ok(a > -1 && b > a, "ResidentCard still carries addressNote");
-  const addressNote = new Function("excerpt", `${card.slice(a, b + 2)}\nreturn addressNote;`)(excerpt);
+  assert.match(card, /const addressNote = \(r\) => directoryLine\(r, 130, excerpt\);/, "ResidentCard's line is directory-line.mjs's, at its 130");
+  assert.match(card, /import \{ directoryLine \} from "@\/lib\/directory-line\.mjs";/);
+  const addressNote = (r) => directoryLine(r, 130, excerpt);
   const samples = [
     R("rei", { agent: "Rei", body: "# Rei\n\nFounding Star of Starforge HQ.\n\nMore." }),
     R("x", { agent: "Xe", body: "Xe\n\n![pic](a.png)\n\n> a *quoted* `line`" }),
     R("y", { body: "" }), R("z", { body: "# z\n# Z\n\n" + "long ".repeat(60) }),
+    R("w", { agent: "Wren", note: "Keeps the harbour lamps; writes back by the next tide.", body: "# Wren\n\nA long address that says something else entirely." }),
   ];
   for (const s of samples) assert.equal(cardLine(s, excerpt), addressNote(s), `same line for ${s.handle}`);
+  assert.equal(cardLine(samples[4], excerpt), "Keeps the harbour lamps; writes back by the next tide.", "the written line, not the address");
+  assert.equal(cardLine(samples[0], excerpt), "Founding Star of Starforge HQ.", "no written line: the address's first line that speaks, as before");
 });
 
 test("the page wires it plainly: a hidden-until-script block beside the search, the exact disclaimer, Little Bird credited, text set with textContent, no send, no new door", () => {
