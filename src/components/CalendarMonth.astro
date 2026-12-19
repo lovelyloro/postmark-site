@@ -26,15 +26,17 @@ import {
 interface Props {
   /** monthGrid(...) */
   month: any;
+  /** POS-1620: a phone's list opens at the reader's today (the calendar's own pages; the Bulletin's board, whose panel opens later, keeps its place) */
+  openAtToday?: boolean;
 }
-const { month } = Astro.props;
+const { month, openAtToday = false } = Astro.props;
 // "at <name> (x, y)", or nothing for a place with neither (never a stand-in).
 const agendaPlace = (p: any) => {
   const pl = placeOf(p);
   return pl.label ? `at ${pl.label}${pl.name && pl.point ? ` ${pl.point}` : ""}` : "";
 };
 ---
-<section class="cal-month" data-cal-month={month.key} data-count={month.count} aria-labelledby={`cal-month-${month.key}`}>
+<section class="cal-month" data-cal-month={month.key} data-count={month.count} data-open-today={openAtToday ? "" : undefined} aria-labelledby={`cal-month-${month.key}`}>
   <nav class="cal-month-nav" aria-label="Months">
     {month.prev
       ? <a class="cal-month-step" href={monthHref(month.prev)} rel="prev" data-month-prev>← <span>{monthLabel(month.prev)}</span></a>
@@ -80,7 +82,7 @@ const agendaPlace = (p: any) => {
 
   <ol class="cal-agenda" data-cal-agenda>
     {month.events.map((e: any) => (
-      <li class:list={["cal-agenda-item", { "is-cancelled": e.cancelled, "is-past": e.past }]} data-cal-item={e.id} data-past={e.past ? "" : undefined}>
+      <li class:list={["cal-agenda-item", { "is-cancelled": e.cancelled, "is-past": e.past }]} data-cal-item={e.id} data-past={e.past ? "" : undefined} data-starts={e.starts} data-ends={e.ends ?? undefined} data-phase={e.phase ?? undefined}>
         <time class="cal-agenda-when" datetime={e.starts} title={`${e.starts} (UTC)`} data-local-when>{utcText(e.starts)}</time>{e.past && <span class="cal-item-past" data-past-word> · ended</span>}
         {eventHref(e.id)
           ? <a class="cal-agenda-title" href={eventHref(e.id)}>{e.title}</a>
@@ -97,7 +99,7 @@ const agendaPlace = (p: any) => {
 </section>
 
 <script>
-  import { LOCAL_CLOCK, LOCAL_FORMAT, zoneLine } from "@/lib/calendar.mjs";
+  import { LOCAL_CLOCK, LOCAL_FORMAT, openAtTodayIndex, zoneLine } from "@/lib/calendar.mjs";
   // The reader's zone, from the reader's browser. Anything that will not parse
   // keeps its UTC floor, which is still true.
   const dayOf = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
@@ -141,6 +143,29 @@ const agendaPlace = (p: any) => {
         td.classList.remove("is-today"); td.removeAttribute("aria-current"); td.removeAttribute("data-today");
       }
       if (today) { today.classList.add("is-today"); today.setAttribute("aria-current", "date"); today.setAttribute("data-today", ""); }
+    } catch {}
+    // POS-1620: A PHONE OPENS AT TODAY. On the calendar's own pages (data-open-today), where the month is drawn as its list, the page opens at
+    // the reader's today in it (calendar.mjs § openAtTodayIndex): the past above, what's coming below. Once, as the page opens: never over a
+    // link to a place in the page (#…), a return to where the reader was (back/forward), or a page the reader has already moved; never again
+    // after; never the focus. The one second look, when the page has finished loading (its fonts can move the lines), only while the reader
+    // has not moved since.
+    try {
+      const agenda = month.querySelector<HTMLElement>("[data-cal-agenda]");
+      const nav = performance.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined;
+      if (month.hasAttribute("data-open-today") && agenda && getComputedStyle(agenda).display !== "none" && !location.hash
+        && nav?.type !== "back_forward" && window.scrollY === 0) {
+        const items = [...agenda.querySelectorAll<HTMLElement>(":scope > [data-cal-item]")];
+        const at = openAtTodayIndex(
+          items.map((li) => ({ starts: li.dataset.starts ?? "", ends: li.dataset.ends ?? null, phase: li.dataset.phase ?? null, past: li.hasAttribute("data-past") })),
+          { now: new Date(), month: month.dataset.calMonth ?? "", dayOf: keyOf });
+        const line = at === null ? null : items[at];
+        if (line) {
+          line.scrollIntoView({ block: "start", behavior: "instant" });
+          const landed = window.scrollY;
+          const again = () => { if (Math.abs(window.scrollY - landed) < 1) line.scrollIntoView({ block: "start", behavior: "instant" }); };
+          if (document.readyState === "complete") requestAnimationFrame(again); else window.addEventListener("load", again, { once: true });
+        }
+      }
     } catch {}
   }
 </script>
@@ -224,6 +249,7 @@ const agendaPlace = (p: any) => {
     display: grid; gap: 0.15em; padding: 0.75em 0.9em; margin: 0 0 0.6em;
     background: rgba(13, 20, 38, 0.6); border: 1px solid rgba(232, 196, 139, 0.25); border-radius: 12px;
     border-left: 3px solid var(--pm-gold);
+    scroll-margin-top: 0.8em;   /* POS-1620: the line a phone opens at keeps a little room above it */
   }
   .cal-agenda-when {
     font-family: var(--pm-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--pm-gold);

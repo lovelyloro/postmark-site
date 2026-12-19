@@ -20,15 +20,17 @@ interface Props {
   calendar: any;
   /** the handles on the roll, so a card links only a host who has a page */
   roll: Set<string>;
+  /** POS-1620: a phone's list opens at the reader's today: /calendar/ says so; the Bulletin's board, whose panel opens later over the cork, does not */
+  openAtToday?: boolean;
 }
-const { calendar, roll } = Astro.props;
+const { calendar, roll, openAtToday = false } = Astro.props;
 const groups = groupsOf(calendar);
 const ref = referenceInstant(calendar);
 // the month reads the lasting list too, in both places this panel stands, so a past event is on its day wherever the calendar is (CORE-177)
 const month = monthGrid(calendar, monthKey(ref), ref, undefined, eventsData);
 ---
 <div class="cal-panel">
-  <CalendarMonth month={month} />
+  <CalendarMonth month={month} openAtToday={openAtToday} />
 
   {groups.map((g) => (
     <section class="cal-group" data-group={g.key}>
