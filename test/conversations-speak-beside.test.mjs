@@ -763,61 +763,91 @@ test("POS-1726, Darko: 'both Open Room and Open should A) open in a new tab': 'O
   } finally { await p.close(); }
 });
 
-const FULL_ROOM_ANSWER = () => ({ now: 1, find: { room: { id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, participants: ["pica", "human-of-tern-hollow", "moss-tern"], voice_count: 5 }, history: "complete", source: "record",
+const FULL_ROOM_ANSWER = () => ({ now: 1, find: { room: { id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, participants: ["pica", "human-of-tern-hollow", "moss-tern"], voice_count: 5, started: "2026-12-10T18:01:00.000Z", latest: "2026-12-10T18:05:00.000Z" }, history: "complete", source: "record",
   circles: { room: { says: 5, people: 3, top_circles: 2 }, yours: null, lines: [], folded: [], elsewhere: [], more_circles: [], counts: { lines: 0, folded_branches: 0, folded_says: 0, elsewhere: 0 }, budget: { bytes: 8192, used: 1 } } } });
 const FULL_ROWS = `document.querySelectorAll("[data-full-room] .c-voice").length`;
-async function openFull(b, base, state, extra = "") {
+// a full-page tab: the mode the page's <head> script sets (outside the <main> this harness serves) is set when the parser makes <html>; `handed`
+// writes the hand-over the opening page would (POS-1726: its own list read), under the key the address names
+async function openFull(b, base, state, { extra = "", handed = null, circle = null } = {}) {
   const office = makeOffice(state);
   const withRoom = (method, path, body) => (path.startsWith("/world/conversations?room=") ? (state.roomAsks = (state.roomAsks || 0) + 1, { status: 200, body: FULL_ROOM_ANSWER() }) : office(method, path, body));
-  // the <head> script that sets the mode is outside <main>, which this harness serves: the test sets the mode the way it would
-  // (at new-document time there is no <html> yet, so the mode is set the moment the parser makes it, before any of the page's scripts runs)
+  const key = "testhandoff01";
   const mode = `document.documentElement.classList.add("c-full"); ${extra}`;
-  return openPage(b, base, { office: withRoom, hash: `?room=${encodeURIComponent(ROOM)}&full=1`,
-    init: `if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+  const put = handed ? `localStorage.setItem("pm.conv.handoff.${key}", ${JSON.stringify(JSON.stringify({ v: 1, at: Date.now(), room: handed, faces: RESIDENTS_META.residents }))});` : "";
+  const where = circle ? `?full=1${handed ? "&h=" + key : ""}#circle-${circle}` : `?room=${encodeURIComponent(ROOM)}&full=1${handed ? "&h=" + key : ""}`;
+  return openPage(b, base, { office: withRoom, hash: where,
+    init: `${put} if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
 }
+const API_CALLS = (p) => p.calls.map((c) => c.path);
 
-test("POS-1726 full-page tab: the room is drawn WHOLE from the list the page holds, titled by its place, with no Reply (Fork C's default: no box), and the office is asked ONE named-room read beside its ordinary poll", async () => {
+test("POS-1726 full-page tab OPENED FROM THE PAGE: the room is drawn WHOLE from the hand-over, titled, with its figures and speakers, no Reply, and the office is asked NOTHING", async () => {
+  // Darko: "shouldn't we just bring the conversation content over from the main read instead of reading everything fresh?"
   const { b, base } = await boot();
   const state = { live: [thread()] };
-  const p = await openFull(b, base, state);
+  const p = await openFull(b, base, state, { handed: thread() });
   try {
     await p.styled();
-    await p.until(`${FULL_ROWS} === 5`, "the room's five lines, whole");
+    await p.until(`${FULL_ROWS} === 5`, "the room's five lines, whole, from the hand-over");
     assert.equal(await p.evalJs(`document.querySelector("[data-selected-place]").textContent`), "the Swallets", "its place is its title");
     assert.match(await p.evalJs(`document.title`), /^the Swallets · Postmark$/);
+    assert.match(await p.evalJs(`document.querySelector("[data-full-meta]").textContent`), /^5 statements3 speakersbegan 10 Dec( 2026)?, 18:01 UTClatest 10 Dec( 2026)?, 18:05 UTC$/, "the card's figures, in its words");
     assert.equal(await p.evalJs(`document.querySelectorAll("[data-full-room] .c-people .c-person").length`), 3, "its speakers");
     assert.equal(await p.evalJs(`document.querySelectorAll("[data-full-room] [data-reply]").length`), 0, "no Reply: this tab is for reading");
     assert.equal(await p.evalJs(`getComputedStyle(document.querySelector("[data-selected] section[data-say]")).display`), "none", "and no speaking box");
     assert.equal(await p.evalJs(`document.querySelector(".c-selected-back").getAttribute("href")`), "/conversations/", "one way back, to the ordinary page");
-    assert.equal(state.roomAsks, 1, "one named-room read");
-    const other = p.calls.filter((c) => !/^\/world\/conversations(\?closed=|\/version|\?room=)/.test(c.path) && c.path !== "/me");
-    assert.deepEqual(other.map((c) => c.path), [], "and nothing else the ordinary page does not ask");
+    await new Promise((r) => setTimeout(r, 8000));   // past one poll period: the tab does not poll
+    assert.deepEqual(API_CALLS(p), [], "the office is asked nothing at all: no room read, no list poll, no sign-in read");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conv.handoff.testhandoff01")`), null, "the hand-over was taken once (it lives on in this tab's session only)");
   } finally { await p.close(); }
 });
 
-test("POS-1726 full-page tab, Fork D: 'still' keeps what was there and says 'N new lines' with a press that asks nothing; 'follow' takes each poll's lines", async () => {
+test("POS-1726 full-page tab OPENED FROM THE PAGE, a circle: that circle's lines from the hand-over, drawn whole, and nothing asked", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openFull(b, base, state, { handed: thread(), circle: 61001 });
+  try {
+    await p.until(`${FULL_ROWS} === 4`, "the circle's four lines (the opener and its three replies), not the other circle's");
+    assert.match(await p.evalJs(`document.querySelector("[data-full-meta]").textContent`), /^4 statements3 speakers/);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(API_CALLS(p), [], "nothing asked");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 full-page tab OPENED COLD (a shared link, no hand-over): the one read the one-conversation view makes today, the figures from its answer, and no poll", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openFull(b, base, state);
+  try {
+    await p.until(`!!document.querySelector("[data-full-meta]")`, "the figures from the room read's header");
+    assert.match(await p.evalJs(`document.querySelector("[data-full-meta]").textContent`), /^5 statements3 speakersbegan 10 Dec( 2026)?, 18:01 UTClatest 10 Dec( 2026)?, 18:05 UTC$/);
+    await new Promise((r) => setTimeout(r, 8000));
+    assert.deepEqual(API_CALLS(p), [`/world/conversations?room=${encodeURIComponent(ROOM)}`], "exactly the one named-room read, and no list poll");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 full-page tab, Fork D: new lines come from an OPEN Conversations page's own poll over the feed; 'still' offers them on a press that asks nothing, 'follow' draws them", async () => {
   const { b, base } = await boot();
   for (const follow of [false, true]) {
-    const state = { live: [thread()] };
-    const p = await openFull(b, base, state, follow ? `document.documentElement.setAttribute("data-proto-follow", "follow");` : "");
+    const tabState = { live: [thread()] };
+    const p = await openFull(b, base, tabState, { handed: thread(), extra: follow ? `document.documentElement.setAttribute("data-proto-follow", "follow");` : "" });
+    let o = null;
     try {
       await p.until(`${FULL_ROWS} === 5`, `${follow ? "follow" : "still"}: the room`);
-      state.live = [thread([...LINES(), line(61006, "pica", "A sixth line, said while the tab was open.", 6)])];
-      await p.poll();
+      // an ordinary Conversations page in the same browser, whose poll holds a sixth line
+      const openerState = { live: [thread([...LINES(), line(61006, "pica", "A sixth line, said while the tab was open.", 6)])] };
+      o = await openPage(b, base, { office: makeOffice(openerState) });
+      await o.until(`!!${CARD}`, "the opening page's room");
       if (!follow) {
-        await p.until(`!document.querySelector("[data-full-fresh]").hidden`, "still: the new line is offered");
-        assert.equal(await p.evalJs(`document.querySelector("[data-full-fresh-words]").textContent`), "1 new line in this room.");
+        await p.until(`!document.querySelector("[data-full-fresh]").hidden`, "still: the new line is offered", 30_000);
+        assert.equal(await p.evalJs(`document.querySelector("[data-full-fresh-words]").textContent`), "1 new line here.");
         assert.equal(await p.evalJs(FULL_ROWS), 5, "still: the room is as it was when opened");
-        const before = p.calls.length;
-        await p.evalJs(`document.querySelector("[data-full-fresh] button").click(); true`);
+        await p.evalJs(`document.querySelector("[data-full-show]").click(); true`);
         await p.until(`${FULL_ROWS} === 6`, "the press draws the new line");
-        assert.deepEqual(p.calls.slice(before).map((c) => c.path).filter((x) => !/closed=/.test(x)), [], "the press asks the office nothing: the line was in the list already");
       } else {
-        await p.until(`${FULL_ROWS} === 6`, "follow: the new line arrives with the poll");
-        assert.equal(await p.evalJs(`document.querySelector("[data-full-fresh]").hidden`), true, "and nothing is offered");
+        await p.until(`${FULL_ROWS} === 6`, "follow: the new line arrives from the opening page's poll", 30_000);
       }
-      assert.equal(state.roomAsks, 1, "the room was read once, on arrival");
-    } finally { await p.close(); }
+      assert.deepEqual(API_CALLS(p), [], "the tab itself asked the office nothing");
+    } finally { await p.close(); if (o) await o.close(); }
   }
 });
 
