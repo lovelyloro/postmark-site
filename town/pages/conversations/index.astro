@@ -999,13 +999,27 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       var VIEW_KEY = "pm.conversations.view";
       var viewChoice = (function () { var v = null; try { v = window.localStorage.getItem(VIEW_KEY); } catch (e) { v = null; } return v === "circles" ? "circles" : "flat"; })();
       var viewBtn = document.querySelector("[data-view-toggle]");
-      function syncView() { if (viewBtn) viewBtn.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false"); }
+      // (POS-1726: the full-page tab's own copy of the choice, [data-view-full], says the same; it is the one choice under the one key)
+      function syncView() {
+        var on = viewChoice === "circles" ? "true" : "false";
+        if (viewBtn) viewBtn.setAttribute("aria-pressed", on);
+        if (typeof document.querySelectorAll === "function") Array.prototype.forEach.call(document.querySelectorAll("[data-view-full]"), function (b) { b.setAttribute("aria-pressed", on); });
+      }
       function setView(v) {
         viewChoice = v === "circles" ? "circles" : "flat";
         try { window.localStorage.setItem(VIEW_KEY, viewChoice); } catch (e) { /* this browser keeps nothing: the choice lasts this visit */ }
         syncView();
         // the view is part of each room's drawing signature (room-drawing.mjs § roomSig), so every card that holds a room redraws: the lists' and the pinned one
         if (typeof redrawRoom === "function") Array.prototype.forEach.call(document.querySelectorAll("[data-live] .c-thread, [data-closed] .c-thread, [data-held] .c-thread"), redrawRoom);
+        // POS-1726: and the full-page tab's room (or circle), from the lines it already holds, the reader's place on the page kept
+        var fb = typeof document.querySelector === "function" ? document.querySelector("[data-full-room]") : null;
+        if (fb && fb.__t && typeof drawRoom === "function") {
+          // the control the reader pressed stays where it was on the screen (the lines below it change length; nothing above it moves)
+          var held = fb.querySelector("[data-view-full]"), top = held ? held.getBoundingClientRect().top : null;
+          drawRoom(fb, fb.__t, false);
+          if (typeof drawEarlier === "function") drawEarlier(fb, fb.__t);
+          if (held && top !== null) window.scrollBy(0, held.getBoundingClientRect().top - top);
+        }
       }
       if (viewBtn) viewBtn.addEventListener("click", function () { setView(viewChoice === "circles" ? "flat" : "circles"); });
       syncView();
@@ -1978,6 +1992,18 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
           box = el("div", "c-full-room");
           box.setAttribute("data-full-room", "");
           box.__full = true;
+          // the page's own "Show circles" (POS-1726, Darko: "we need a circles toggle for the room page … like the SHOW CIRCLES button"): the same words,
+          // title and pressed state, the same one choice (setView); it exists only where the page's drawing draws the lines (a room, or a circle
+          // drawn from what the tab holds), never over the World reader, whose drawing does not change with it
+          var tools = el("p", "c-full-tools");
+          var vb = el("button", "c-pause c-view", "Show circles");
+          vb.type = "button";
+          vb.setAttribute("data-view-full", "");
+          vb.title = viewBtn ? viewBtn.title : "Draw each conversation with its circles (replies folded under the message they answer), or without them, in the order it was said";
+          vb.setAttribute("aria-pressed", viewChoice === "circles" ? "true" : "false");
+          vb.addEventListener("click", function () { setView(viewChoice === "circles" ? "flat" : "circles"); });
+          tools.appendChild(vb);
+          box.appendChild(tools);
           box.appendChild(el("p", "c-people"));
           var list = el("ol", "c-voices");
           list.addEventListener("click", function (ev) { roomPress(box, ev); });
@@ -3339,10 +3365,10 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     html.c-full body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #1b2440 0%, #0d1322 55%, #090c16 100%) fixed #090c16; }
     html.c-full body > main, html.c-full .pm-shell { max-width: none; margin: 0; padding: 0; }
     html.c-full main.convo { max-width: none; margin: 0; padding: clamp(1.4rem, 5vw, 3.5rem) 16px 5rem; box-sizing: border-box; }
-    html.c-full .convo > *:not([data-selected]) { display: none !important; }
+    html.c-full main.convo > *:not([data-selected]) { display: none !important; }
     /* Darko: "consider increasing container width". The tab is 64rem (1024px) at most, filling a 1200px screen less its gutters; a message's words keep
        a reading measure of 46em inside it, so a wide screen gains room around the words, not longer lines */
-    html.c-full .convo > [data-selected] { max-width: 64rem; margin: 0 auto; }
+    html.c-full main.convo > [data-selected] { max-width: 64rem; margin: 0 auto; }
     html.c-full .convo .c-full-room .c-said { max-width: 46em; }
     /* the room's figures under its title, in the card's own words */
     html.c-full .convo [data-full-meta] { margin: 0.3rem 0 0; font-size: 0.8rem; }
@@ -3373,6 +3399,9 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     html.c-full .convo .c-full-room .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; }
     html.c-full .convo [data-selected] [data-circles-host] { font-size: 1.06rem; line-height: 1.7; }
     html.c-full .convo .c-full-fresh { margin: 1.2rem 0 0; }
+    /* POS-1726: the tab's "Show circles", quiet, at the end of the figures' line under the title */
+    html.c-full .convo .c-full-tools { display: flex; justify-content: flex-end; margin: -1.9rem 0 0.6rem; }
+    @media (max-width: 520px) { html.c-full .convo .c-full-tools { justify-content: flex-start; margin: 0.6rem 0 0.2rem; } }
     html.c-full .convo .c-full-fresh[hidden] { display: none; }
     /* FORK C: no speaking box in the tab, unless the prototype's switch says it is here too */
     html.c-full .convo [data-selected] .c-say { display: none; }

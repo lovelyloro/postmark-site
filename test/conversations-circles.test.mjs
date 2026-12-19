@@ -87,7 +87,7 @@ function serve({ withReader }) {
 // POS-1666: the page draws its rooms without circles unless this browser kept "circles" (pm.conversations.view). The tests above it are about the circles, so
 // a page opens with circles chosen unless a test says otherwise: `view` "flat" chooses without, "none" is a first visit (nothing kept), "keep" leaves what an
 // earlier page of this run kept; `storage: "blocked"` makes every read of localStorage throw (a sandboxed frame, blocked site data).
-async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null } = {}) {
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null, init = "" } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -98,6 +98,8 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
   if (view === "circles" || view === "flat") await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("pm.conversations.view", ${JSON.stringify(view)}); } catch (e) { /* about:blank has none */ }` });
   else if (view === "none") await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.conversations.view"); } catch (e) { /* about:blank has none */ }` });
+  // POS-1726: a test may set up the page before it loads (the full-page tab's mode and hand-over)
+  if (init) await S("Page.addScriptToEvaluateOnNewDocument", { source: init });
   if (storage === "blocked") await S("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   const calls = [];
@@ -1388,6 +1390,48 @@ test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles o
     assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "flat");
     assert.equal(findReads(p).length, reads, "the office was asked nothing for any of it");
   } finally { await p.close(); }
+});
+
+// POS-1726, Darko: "we need a circles toggle for the room page … like the SHOW CIRCLES button". The full-page tab (its <head> script's mode, set here when the
+// parser makes <html>; and the room handed over from the opening page, as its press writes it) carries the page's own choice: the same words, title and
+// pressed state, the same one key, and a press redraws the room from the lines the tab holds, the reader's place kept, nothing read.
+const FULL_INIT = (handed) => `localStorage.setItem("pm.conv.handoff.circlestest01", ${JSON.stringify(JSON.stringify({ v: 1, at: Date.now(), room: handed, faces: null }))});
+  const mode = () => document.documentElement.classList.add("c-full");
+  if (document.documentElement) mode(); else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); mode(); } }); mo.observe(document, { childList: true }); }`;
+const FULL_BTN = `document.querySelector("[data-view-full]")`;
+const FULL_PANE = `document.querySelector("[data-full-room] .c-voices")`;
+test("POS-1726 · THE FULL-PAGE TAB has the page's own 'Show circles': the one choice, a redraw of the room it holds in place, nothing read; a circle the World's reader shows has none", async () => {
+  const { b, base } = await boot(false);
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "flat", width: 1200, height: 600, hash: `?room=${encodeURIComponent(ROOM)}&full=1&h=circlestest01`, init: FULL_INIT(thread()) });
+  try {
+    await p.until(`!!${FULL_PANE} && ${FULL_PANE}.querySelectorAll(".c-voice").length === ${FLAT.length}`, "the room's lines in the full-page tab, without circles (the saved choice)");
+    await p.styled();
+    // (this harness's <body> wears the page's `convo` class, so the page's own one-conversation rule hides its <main>; on the real page <body> has no
+    // such class. The harness alone is told to keep <main>, so the page can scroll as it does)
+    await p.evalJs(`(() => { const s = document.createElement("style"); s.textContent = "html.c-selecting body.convo > main { display: block !important; }"; document.head.appendChild(s); return true; })()`);
+    assert.deepEqual(await p.evalJs(`[${FULL_BTN}.tagName, ${FULL_BTN}.textContent, ${FULL_BTN}.getAttribute("aria-pressed"), ${FULL_BTN}.title === ${VIEW_BTN}.title]`), ["BUTTON", "Show circles", "false", true], "the page's own words, state and title");
+    assert.equal(await p.evalJs(`${FULL_PANE}.dataset.view`), "flat");
+    // the reader has scrolled a little: the control is on screen, below the top
+    await p.evalJs(`window.scrollTo(0, 120); true`);
+    const y = await p.evalJs(`window.scrollY`), at = await p.evalJs(`Math.round(${FULL_BTN}.getBoundingClientRect().top)`);
+    assert.ok(y > 0, "control: the page scrolls");
+    await p.evalJs(`${FULL_BTN}.click(); true`);
+    await p.until(`${FULL_PANE}.dataset.view === "circles"`, "the room redrawn with its circles");
+    assert.deepEqual(await p.evalJs(`[...${FULL_PANE}.querySelectorAll(":scope > .c-voice")].map((r) => Number(r.dataset.say))`), OPENERS, "the opening messages, as B draws them");
+    assert.equal(await p.evalJs(`${FULL_BTN}.getAttribute("aria-pressed")`), "true");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "circles", "the one key the main page and the event pages share");
+    assert.equal(await p.evalJs(`Math.round(${FULL_BTN}.getBoundingClientRect().top)`), at, "the control stays under the reader's finger: their place on the page is kept");
+    await p.evalJs(`${FULL_BTN}.click(); true`);
+    await p.until(`${FULL_PANE}.dataset.view === "flat"`, "and off again");
+    assert.deepEqual(p.calls.map((c) => c.path), [], "nothing was asked of the office: the tab holds the lines");
+  } finally { await p.close(); }
+  // a circle the tab cannot draw from what it holds goes to the World's reader, whose drawing does not change with the choice: no control there
+  const q = await openPage(b, base, { office: makeOffice({ live: [thread()], room: (id) => roomFind(id) }), view: "flat", width: 1200, height: 900, hash: `?full=1#circle-50101`, init: FULL_INIT(thread()).replace(/^localStorage\.setItem[^\n]*\n/, "") });
+  try {
+    await q.until(`!!document.querySelector("[data-selected]") && !document.querySelector("[data-selected]").hidden`, "the one-circle tab, cold");
+    await new Promise((ok) => setTimeout(ok, 1500));
+    assert.equal(await q.evalJs(`!!${FULL_BTN}`), false, "no 'Show circles' over the World's reader");
+  } finally { await q.close(); }
 });
 
 test("POS-1666 · A MARKER NEVER WIDENS ITS NAMES' CELL: a longer name widens its own row's column, as ever; the marker under it takes the width it finds", async () => {
