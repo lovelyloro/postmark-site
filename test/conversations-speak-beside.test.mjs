@@ -837,6 +837,38 @@ test("POS-1726 · A ROOM'S TAB ON A ROOM THE LIST DOES NOT HOLD (cold): the ONE 
   } finally { await p.close(); }
 });
 
+test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES: the line and its one button above the room's lines; a press makes ONE read of the served cursor, its lines go in front and the page holds the reader's place", async () => {
+  const { b, base } = await boot();
+  const first = LINES()[0].at_ms;
+  const early = Array.from({ length: 4 }, (_, k) => ({ handle: "pica", standing: "resident", said: `An invented earlier line, ${k + 1} of 4.`, at: new Date(first - (4 - k) * MIN).toISOString(), at_ms: first - (4 - k) * MIN, id: 60001 + k, circle: 60001 + k }));
+  const long = () => ({ ...thread(), voice_count: 9, voices_earlier: { remaining: 4, before_ms: first, before: LINES()[0].at, note: "pass voices_before" } });
+  const state = { live: [long()] };
+  const office = makeOffice(state);
+  const voiceReads = [];
+  const withVoices = (method, path, body) => {
+    if (/[?&]room_voices=1/.test(path)) { voiceReads.push(path); return { status: 200, body: { now: 1, find: { room: { id: ROOM }, source: "record", voices: early, voices_page: { source: "record", total: 9, served: 4, complete: true, earlier: { remaining: 0, before_ms: null } } } } }; }
+    return office(method, path, body);
+  };
+  const mode = `document.documentElement.classList.add("c-full");`;
+  const p = await openPage(b, base, { office: withVoices, hash: `?room=${encodeURIComponent(ROOM)}&full=1`, height: 600,
+    init: `if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+  try {
+    await p.until(`${TAB_ROWS} === 5 && !!${CARD}.querySelector("[data-room-earlier-more]")`, "the room's lines and the button above them");
+    await p.styled();
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]").textContent`), "Show 4 earlier messages");
+    assert.equal(await p.evalJs(`!!(${CARD}.querySelector("[data-room-earlier]").compareDocumentPosition(${CARD}.querySelector(".c-voices")) & Node.DOCUMENT_POSITION_FOLLOWING)`), true, "above the lines");
+    assert.deepEqual(voiceReads, [], "nothing read on first paint");
+    const at = `(Math.round(${CARD}.querySelector('.c-voice[data-say="61001"]').getBoundingClientRect().top) || 0)`;
+    const before = await p.evalJs(at);
+    await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]").click(); true`);
+    await p.until(`${TAB_ROWS} === 9`, "the four earlier lines, in front");
+    assert.deepEqual(voiceReads, [`/world/conversations?room=${encodeURIComponent(ROOM)}&room_voices=1&voices_before=${first}`], "ONE read, of exactly the cursor served");
+    assert.equal(await p.evalJs(at), before, "the page holds the reader's place: the line they saw has not moved on the screen");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This is the start of this room.");
+    assert.equal(await p.evalJs(`!!${CARD}.querySelector("[data-room-earlier-more]")`), false);
+  } finally { await p.close(); }
+});
+
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
   const { b, base } = await boot();
   const pinned = [

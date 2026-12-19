@@ -127,8 +127,42 @@ export function createAnswerer({ root, scenario, now = () => Date.now() }) {
     return null;
   }
 
+  // INVENTED (POS-1726, earlier messages loaded in place): the office's opt-in room read, `?room=<id>&room_voices=1[&voices_before=<ms>]` (POS-1232), for a
+  // live room the list holds. The capture kept only each room's newest lines, so the lines BEFORE them are made here: one plainly marked invented line a
+  // minute, as many as the list's `voices_earlier.remaining` says, ending a minute before its cursor, each its own circle. Pages of at most PAGE_EARLIER,
+  // newest first taken and served oldest first, with the next cursor until the room's start. `source: "record"`. Every answer says it was made here.
+  const PAGE_EARLIER = 40;
+  function madeEarlier(t) {
+    const ve = t && t.voices_earlier;
+    const n = ve && Number(ve.remaining) > 0 ? Number(ve.remaining) : 0;
+    const top = ve && /^\d{1,18}$/.test(String(ve.before_ms)) ? Number(ve.before_ms) : null;
+    if (!n || top === null) return [];
+    const who = (t.participants || []).filter((h) => !/^human-of-/.test(h));
+    const base = 7_000_000 + (Math.abs([...String(t.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % 900) * 10_000;
+    return Array.from({ length: n }, (_, k) => {
+      const at_ms = top - (n - k) * 60_000, id = base + k + 1;
+      return { handle: who.length ? who[k % who.length] : "fixture", standing: "resident", said: `(fixture: an invented earlier line, ${k + 1} of ${n} said before the list's newest)`, at: new Date(at_ms).toISOString(), at_ms, id, circle: id };
+    });
+  }
+  function roomVoices(id, beforeRaw) {
+    const t = (list.live || []).find((x) => String(x.id) === String(id));
+    if (!t) return fail(404, "fixture: this room was not captured", { hint: "only a live room the list holds answers the room_voices read here" });
+    const earlier = madeEarlier(t);
+    const all = earlier.concat(t.voices || []);
+    const before = beforeRaw !== null && /^\d{1,18}$/.test(beforeRaw) ? Number(beforeRaw) : null;
+    const pool = before === null ? all : all.filter((v) => Number(v.at_ms) < before);
+    const take = before === null ? (t.voices || []).length : PAGE_EARLIER;
+    const page = pool.slice(Math.max(0, pool.length - take));
+    const left = pool.length - page.length;
+    const base = mainList();
+    return ok({ pinned: base.pinned, now: base.now, earshot_m: base.earshot_m, settlement_since: base.settlement_since, fixture_note: MADE_NOTE + " (the earlier lines are invented)",
+      find: { room: headerOf(t), history: "folded", source: "record", voices: page,
+        voices_page: { source: "record", total: t.voice_count, served: page.length, complete: left === 0, earlier: { remaining: left, before_ms: left ? page[0].at_ms : null } } } });
+  }
+
   function conversations(params) {
     if (down) return fail(503, "fixture scenario `down`: the office is not answering", { hint: "this is the scenario that shows the page when the office is unreachable" });
+    if (params.has("room") && params.get("room_voices") === "1") return roomVoices(params.get("room"), params.get("voices_before"));
     if (params.has("room")) {
       const r = fileFor("rooms", params.get("room")) || madeRoom(params.get("room"));
       return r ? ok(r) : fail(404, "fixture: this room was not captured", { hint: "the captured rooms are listed in dev-fixtures/conversations/manifest.json" });

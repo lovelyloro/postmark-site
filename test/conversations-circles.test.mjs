@@ -170,6 +170,8 @@ function makeOffice(state) {
   return (method, path, body) => {
     if (state.down) return "fail";
     if (path.startsWith("/world/conversations?closed=")) return { status: 200, body: conversations(state.live, state.closed ?? []) };
+    // POS-1726: the office's opt-in room read of earlier lines (POS-1232), when a test gives one: { status, body } or "fail"
+    if (path.startsWith("/world/conversations?room=") && /[?&]room_voices=1/.test(path)) { const b = /[?&]voices_before=(\d+)/.exec(path); state.voiceReads = (state.voiceReads ?? []).concat(b ? b[1] : null); return state.roomVoices ? state.roomVoices(b ? b[1] : null) : { status: 404, body: { error: "bounce", code: 404 } }; }
     if (path.startsWith("/world/conversations?room=")) return state.room ? { status: 200, body: state.room(decodeURIComponent(path.split("room=")[1])) } : { status: 404, body: { error: "bounce", code: 404 } };
     let m;
     if ((m = /^\/world\/conversations\?circle=(\d+)(?:&after=(\d+))?$/.exec(path))) {
@@ -1491,6 +1493,110 @@ test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so, in 
     assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-room-earlier] button").length`), 0, "no button (until 2026-12-19 it offered the World's list here)");
     assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
   } finally { await p.close(); }
+});
+
+// POS-1726, EARLIER MESSAGES LOADED IN PLACE (Darko, of "Show the 19 earlier messages": "can we do the first, but automatically done if you scroll close to
+// the top?"). An invented office holds 20 lines before the room's newest 14, served 10 a page, oldest first, with the cursor the office serves.
+const EARLY = Array.from({ length: 20 }, (_, k) => ({ handle: k % 2 ? "seth" : "pica", standing: "resident", said: `An invented earlier line, ${k + 1} of 20.`,
+  at: new Date(FLAT[0].at_ms - (20 - k) * 60000).toISOString(), at_ms: FLAT[0].at_ms - (20 - k) * 60000, id: 40001 + k, circle: 40001 + k }));
+const earlyPage = (before) => {
+  const pool = EARLY.filter((v) => v.at_ms < Number(before)), page = pool.slice(-10), left = pool.length - page.length;
+  return { status: 200, body: { now: 1, find: { room: roomHeader(ROOM), source: "record", voices: page, voices_page: { source: "record", total: 34, served: page.length, complete: left === 0, earlier: { remaining: left, before_ms: left ? page[0].at_ms : null } } } } };
+};
+const longRoom = (over = {}) => thread({ voice_count: 34, voices_earlier: { remaining: 20, before_ms: FLAT[0].at_ms, before: FLAT[0].at, note: "pass voices_before" }, ...over });
+const MORE = `${CARD}.querySelector("[data-room-earlier-more]")`;
+const EWORDS = `${CARD}.querySelector("[data-room-earlier-words]").textContent`;
+const KEYS = `${ROWS}.map((r) => r.dataset.key)`;
+const reads = (state) => state.voiceReads ?? [];
+
+test("POS-1726 · EARLIER MESSAGES: nothing read on first paint; one press, ONE read of the served cursor (one in flight); the lines go in front, not 'new', the reader's place held; then the next cursor, until the start", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`${ROWS}.length === ${FLAT.length} && !!${MORE}`, "the room's newest lines and the one button");
+    await p.styled();                      // the page's own styles: the room's pane is the scroll box it is on the page
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 20 earlier messages");
+    assert.equal(await p.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here; the 20 said before them are not shown yet.");
+    await new Promise((ok) => setTimeout(ok, 1200));
+    assert.deepEqual(reads(state), [], "nothing is read on first paint");
+    // the line the reader sees first, and where it sits in the pane
+    const AT = (id) => `(Math.round(${PANE}.querySelector('.c-voice[data-say="${id}"]').getBoundingClientRect().top - ${PANE}.getBoundingClientRect().top) || 0)`;   // (|| 0: a -0 is no number to the browser's wire)
+    const firstAt = await p.evalJs(AT(FLAT[0].id));
+    // three presses at once: one read, of exactly the cursor the list served
+    await p.evalJs(`(() => { const b = ${MORE}; b.click(); b.click(); b.click(); return true; })()`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines, in front");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms)], "ONE read, of the cursor the office served");
+    assert.deepEqual((await p.evalJs(`${ROWS}.slice(0, 10).map((r) => Number(r.dataset.say))`)), EARLY.slice(10).map((v) => v.id), "the earlier page goes in front, in its own order");
+    assert.equal(await p.evalJs(`${ROWS}.filter((r) => r.classList.contains("is-new")).length`), 0, "lines from before are not 'new'");
+    assert.equal(await p.evalJs(AT(FLAT[0].id)), firstAt, "the reader's place in the pane is held: the line they saw first has not moved");
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages", "the next cursor, as the answer served it");
+    // the next press: the rest, and the room's start
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "all twenty");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(EARLY[10].at_ms)]);
+    assert.equal(await p.evalJs(`!!${MORE}`), false, "no button once the office says the page is complete");
+    assert.equal(await p.evalJs(EWORDS), "This is the start of this room.");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 · EARLIER MESSAGES survive the poll: a poll that slides the list's window keeps every loaded line, each once, none dropped at the seam", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines");
+    // the room talks: the list now carries its newest 14 from the SECOND line on, with a new one at the end, and its cursor moves to that second line
+    const said = { handle: "noe", standing: "resident", said: "An invented new line, after the reader loaded earlier ones.", at: "2026-11-14T20:20:00.000Z", at_ms: FLAT[FLAT.length - 1].at_ms + 300000, id: 50140, circle: 50140 };
+    const windowed = [...voicesOf().slice(1), said];
+    state.live = [longRoom({ voice_count: 35, latest: said.at, voices: windowed, voices_earlier: { remaining: 21, before_ms: FLAT[1].at_ms, before: FLAT[1].at, note: "pass voices_before" } })];
+    await p.poll();
+    await p.until(`${ROWS}.length === ${FLAT.length + 10 + 1}`, "the new line, beside every line already shown");
+    const keys = await p.evalJs(KEYS);
+    assert.equal(new Set(keys).size, keys.length, "no line doubled");
+    assert.ok(keys.includes(`s${FLAT[0].id}`), "the line that slid out of the list's window is still there (kept at the seam)");
+    assert.ok(keys.includes("s50140") && keys.includes("s40011"), "and the new line and the loaded ones");
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages", "the cursor stays the one the earlier read served");
+  } finally { await p.close(); }
+});
+
+test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near the top loads (never a paint); a failed read says so, keeps the button and never retries by itself", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    // a programmatic scroll to the top (as a paint would) loads nothing
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.deepEqual(reads(state), [], "no read without the reader's own hand");
+    // the reader's own wheel, then the top comes near: one read
+    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); ${PANE}.dispatchEvent(new Event("scroll")); return true; })()`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "the scroll loaded the earlier page");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms)], "one read for the scroll");
+  } finally { await p.close(); }
+  const down = { live: [longRoom()], roomVoices: () => ({ status: 503, body: { error: "bounce", code: 503 } }) };
+  const q = await openPage(b, base, { office: makeOffice(down), view: "flat", height: 700 });
+  try {
+    await q.until(`!!${MORE}`, "the button");
+    await q.evalJs(`${MORE}.click(); true`);
+    await q.until(`/couldn't be read just now/.test(${EWORDS})`, "the failure, said");
+    assert.equal(await q.evalJs(`!!${MORE} && ${MORE}.textContent === "Show 20 earlier messages"`), true, "the button stays");
+    await q.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 600));
+    assert.deepEqual(reads(down), [String(FLAT[0].at_ms)], "a scroll after a failure does not retry by itself");
+    // an office that answers without lines: the plain sentence and no button
+  } finally { await q.close(); }
+  const bare = { live: [longRoom()], roomVoices: () => ({ status: 200, body: { now: 1, find: { room: roomHeader(ROOM), source: "record" } } }) };
+  const r = await openPage(b, base, { office: makeOffice(bare), view: "flat", height: 700 });
+  try {
+    await r.until(`!!${MORE}`, "the button");
+    await r.evalJs(`${MORE}.click(); true`);
+    await r.until(`!${MORE}`, "an answer without lines takes the button away");
+    assert.equal(await r.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here. The 20 said before them are not shown on this page.");
+  } finally { await r.close(); }
 });
 
 test("CORE-144: a Chrome that never reports a DevTools URL fails the launch with its real error and leaves no child or pipe behind", async () => {

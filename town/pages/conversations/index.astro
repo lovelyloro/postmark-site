@@ -686,6 +686,7 @@ for (const r of residentRoll as any[]) {
         var list = el("ol", "c-voices");
         list.addEventListener("click", function (ev) { roomPress(card, ev); });
         card.appendChild(list);
+        if (typeof armEarlier === "function") armEarlier(card, list);     // POS-1726: the reader's own scroll near the top loads what came before
         card.__t = t;
         drawRoom(card, t);
         return card;
@@ -959,7 +960,8 @@ for (const r of residentRoll as any[]) {
       window.addEventListener("load", roomsDone);
       document.addEventListener("pm:circles-ready", roomsDone);
       function roomOf(card) { var r = roomDrawing(); return r ? r.roomOf(card) : (card.__room || {}); }
-      function drawRoom(card, t, press) { var r = roomDrawing(); if (r) return r.drawRoom(card, t, press); roomFloor(card); return false; }
+      // (POS-1726: a room's earlier lines, loaded by the reader, go in front of what the list carries: EARLIER, below)
+      function drawRoom(card, t, press) { var r = roomDrawing(); if (r) return r.drawRoom(card, typeof withEarlier === "function" ? withEarlier(t) : t, press); roomFloor(card); return false; }
       function roomPress(card, ev) { var r = roomDrawing(); if (r) r.roomPress(card, ev); }
       function keyed(list, key) { var r = roomDrawing(); return r ? r.keyed(list, key) : null; }
       function showInPane(list, row) { var r = roomDrawing(); if (r) r.showInPane(list, row); }
@@ -999,9 +1001,142 @@ for (const r of residentRoll as any[]) {
         var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown here. The "
           + Number(ve.remaining) + " said before them are not shown on this page."
           + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
+        // POS-1726: a room whose lines can be read further back says what it holds now and offers the earlier messages (EARLIER, below the glue)
+        if (listable && typeof earlierSay === "function") text = earlierSay(card, t, box, ve) || text;
         if (words && words.textContent !== text) words.textContent = text;
       }
       // ROOM-DRAW:END
+
+      // ── EARLIER MESSAGES, LOADED IN PLACE (POS-1726; Darko, of "Show the 19 earlier messages": "can we do the first, but automatically done if you
+      // scroll close to the top?") ── A room whose read carries only its newest lines (`voices_earlier`, with a cursor the office served) offers what came
+      // before: one real button, and the same when the reader scrolls the top of its lines close to view. Each is ONE read of exactly the cursor served,
+      // the office's opt-in room read (`?room=<id>&room_voices=1&voices_before=<ms>`, POS-1232), made by the site's own room-voices.mjs (the module script
+      // hands it over, as it hands the drawing); its lines go in front, in the same drawing, and the reader's place does not move. Then the cursor that
+      // answer served, until the office says the page is complete. Guards: one read in flight per room; only a press or a scroll the reader made (never a
+      // timer, never the first paint: the scroll trigger arms on the reader's own wheel, touch, key or pointer); nothing in a hidden tab; a failed read
+      // says so and leaves the button, with no retry by itself; an answer without lines leaves the plain sentence and no button. The lines loaded are kept
+      // for the room across every poll (the list keeps answering with only its newest), each line once: matched by its id, else its instant and speaker.
+      var EARLIER = {};                 // room id -> { lines, before, remaining, total, source, inflight, failed, none }
+      var NEAR_TOP_PX = 160;
+      function lineKey(v) { var k = v ? sayKey(v.id) : null; return k !== null ? "s" + k : "p" + String(v && v.at_ms != null ? v.at_ms : v && v.at) + "-" + String(v && v.handle); }
+      function lineMs(v) { var n = Number(v && v.at_ms); if (isFinite(n) && n > 0) return n; var d = Date.parse(v && v.at); return isFinite(d) ? d : 0; }
+      function servedCursor(t) { var b = t && t.voices_earlier && t.voices_earlier.before_ms; return b != null && /^\d{1,18}$/.test(String(b)) ? String(b) : null; }
+      // a room's thread with the earlier lines loaded for it in front, each line once, in the order said; what the list no longer carries is kept
+      function withEarlier(t) {
+        var st = t && t.id != null ? EARLIER[String(t.id)] : null;
+        if (!st || !st.lines.length) return t;
+        var seen = {}, all = [];
+        st.lines.concat(t.voices || []).forEach(function (v, i) { var k = lineKey(v); if (!seen[k]) { seen[k] = true; all.push({ v: v, i: i }); } });
+        all.sort(function (a, b) { return lineMs(a.v) - lineMs(b.v) || a.i - b.i; });
+        st.lines = all.map(function (x) { return x.v; });
+        var c = {};
+        for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) c[k] = t[k];
+        // a room's tab on one circle (fullFilter) shows that circle's lines of all the room holds
+        c.voices = t.__circle ? st.lines.filter(function (v) { return v && String(v.circle) === String(t.__circle); }) : st.lines.slice();
+        return c;
+      }
+      // the sentence and the one button, for what the room holds now (drawEarlier's words, when the room can be read further back)
+      function earlierSay(card, t, box, ve) {
+        var st = EARLIER[String(t.id)] || null;
+        var cursor = st && st.before !== undefined && st.lines.length ? st.before : servedCursor(t);
+        var remaining = st && st.lines.length ? st.remaining : Number(ve.remaining);
+        var shown = withEarlier(t).voices.length;
+        var words = "This room holds " + statementsWords(t) + ".";
+        if (st && st.none) words += " The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
+        else if (remaining > 0) words += " The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
+        else words = st && st.source === "memory" ? "This is as far back as this office's memory of the town's talk goes; this room may hold more than is shown here."
+          : st && st.source === "record" ? "This is the start of this room." : "The office didn't say whether anything was said before these.";
+        if (st && st.failed) words += " The earlier messages couldn't be read just now. That is not the same as there being none.";
+        var b = box.querySelector("[data-room-earlier-more]");
+        var offer = !(st && st.none) && remaining > 0 && cursor !== null && !!window.__pmRoomVoices;
+        if (offer && !b) {
+          b = el("button", "c-more c-room-earlier-more");
+          b.type = "button";
+          b.setAttribute("data-room-earlier-more", "");
+          b.addEventListener("click", function () { loadEarlier(card, true); });
+          box.appendChild(b);
+        }
+        if (!offer && b) { b.remove(); b = null; }
+        if (b) {
+          var label = st && st.inflight ? "Reading…" : "Show " + remaining + (remaining === 1 ? " earlier message" : " earlier messages");
+          if (b.textContent !== label) b.textContent = label;
+          b.disabled = !!(st && st.inflight);
+        }
+        return words;
+      }
+      // ONE read of the cursor the office served, from a press or the reader's own scroll; the reader's place is held while the lines go in front
+      function loadEarlier(card, pressed) {
+        var t = card && card.__t;
+        if (!t || t.id === null || t.id === undefined || document.hidden) return;
+        var rv = window.__pmRoomVoices;
+        if (!rv || typeof rv.read !== "function") return;
+        var id = String(t.id);
+        var st = EARLIER[id] || (EARLIER[id] = { lines: [], before: undefined, remaining: null, source: null, inflight: false, failed: false, none: false });
+        if (st.inflight || st.none || (st.failed && !pressed)) return;
+        var cursor = st.lines.length ? st.before : servedCursor(t);
+        if (cursor === null || cursor === undefined || (st.lines.length && !(st.remaining > 0))) return;
+        st.inflight = true; st.failed = false;
+        drawEarlier(card, card.__t);
+        rv.read(id, cursor).then(function (got) {
+          st.inflight = false;
+          if (EARLIER[id] !== st) return;                       // the room's card left the page meanwhile
+          if (!got) { st.none = true; drawEarlier(card, card.__t); return; }
+          var hold = holdPlace(card);
+          var rs = roomOf(card);
+          var fresh = got.voices.filter(function (v) { return !st.lines.some(function (w) { return lineKey(w) === lineKey(v); }); });
+          if (rs && rs.seen) fresh.forEach(function (v) { rs.seen[lineKey(v)] = true; });   // lines from before are not "new"
+          st.lines = got.voices.concat(st.lines.length ? st.lines : (card.__t.voices || []));
+          st.before = got.page ? got.page.before : null;
+          st.remaining = got.page ? got.page.remaining : 0;
+          var cov = rv.coverageOf(got.source);
+          st.source = st.source === null || (st.source === "record" && cov !== "record") ? cov : st.source;
+          drawRoom(card, card.__t, false);
+          drawEarlier(card, card.__t);
+          hold();
+        }, function () {
+          st.inflight = false;
+          if (EARLIER[id] !== st) return;
+          st.failed = true;
+          drawEarlier(card, card.__t);
+        });
+      }
+      // where the reader is, kept while lines go in above it: in a card, its pane; in a room's own tab, the page
+      // (the line the reader sees first stays exactly where it is on the screen: its offset from the top of the pane, or of the window, is put back)
+      function holdPlace(card) {
+        var list = card.querySelector(".c-voices");
+        if (!list) return function () {};
+        var page = document.documentElement.classList.contains("c-full");
+        var top = page ? 0 : list.getBoundingClientRect().top;
+        var rows = list.querySelectorAll(".c-voice[data-key]"), seen = null;
+        for (var i = 0; i < rows.length && !seen; i++) if (rows[i].getBoundingClientRect().bottom > top) seen = rows[i];
+        if (!seen) return function () {};
+        var key = seen.getAttribute("data-key"), off = seen.getBoundingClientRect().top - top;
+        return function () {
+          var again = list.querySelector('.c-voice[data-key="' + key + '"]');
+          if (!again) return;
+          var moved = again.getBoundingClientRect().top - (page ? 0 : list.getBoundingClientRect().top) - off;
+          if (page) window.scrollBy(0, moved); else list.scrollTop += moved;
+        };
+      }
+      // the scroll trigger: armed only by the reader's own hand (wheel, touch, key, pointer), so no paint or programmatic scroll ever loads by itself
+      function armEarlier(card, list) {
+        var armed = false, arm = function () { armed = true; };
+        ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (e) { list.addEventListener(e, arm, { passive: true }); });
+        list.addEventListener("scroll", function () {
+          if (!armed || document.documentElement.classList.contains("c-full")) return;
+          if (list.scrollTop <= NEAR_TOP_PX && card.querySelector("[data-room-earlier-more]")) loadEarlier(card, false);
+        }, { passive: true });
+      }
+      if (document.documentElement.classList.contains("c-full")) {
+        var pageArmed = false;
+        ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (e) { window.addEventListener(e, function () { pageArmed = true; }, { passive: true }); });
+        window.addEventListener("scroll", function () {
+          if (!pageArmed) return;
+          var card = document.querySelector("[data-live] > .c-thread, [data-closed] > .c-thread");
+          var list = card && card.querySelector(".c-voices");
+          if (list && card.querySelector("[data-room-earlier-more]") && list.getBoundingClientRect().top > -NEAR_TOP_PX) loadEarlier(card, false);
+        }, { passive: true });
+      }
 
       // A kept card moves only its numbers: place, live chip, counts, last, people. Nothing a reader is standing on is rebuilt.
       function updateCard(card, t) {
@@ -1473,6 +1608,8 @@ for (const r of residentRoll as any[]) {
       }
 
       function dropCard(card) {
+        // POS-1726: the earlier lines loaded for a room are dropped with its card
+        if (typeof EARLIER === "object" && card.getAttribute) delete EARLIER[card.getAttribute("data-thread")];
         if (card.parentNode) card.parentNode.removeChild(card);
       }
 
@@ -1733,7 +1870,7 @@ for (const r of residentRoll as any[]) {
           lines.forEach(function (v) { if (!seen[v.handle]) { seen[v.handle] = true; who.push(v.handle); } });
           var c = {};
           for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k) && k !== "voices_earlier") c[k] = t[k];
-          c.voices = lines; c.voice_count = lines.length; c.participants = who; c.started = lines[0].at; c.latest = lines[lines.length - 1].at;
+          c.voices = lines; c.voice_count = lines.length; c.participants = who; c.started = lines[0].at; c.latest = lines[lines.length - 1].at; c.__circle = tg.cid;
           out.push(c);
         });
         return out;
@@ -2344,6 +2481,8 @@ for (const r of residentRoll as any[]) {
     import { siteWriteHeaders } from "@/lib/office-write.mjs";
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
+    // POS-1726: a room's earlier lines, read as the event pages read them (POS-1232's opt-in room read)
+    import { roomVoicesUrl, voicesOf, coverageOf } from "@/lib/room-voices.mjs";
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
     // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
     import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
@@ -2354,6 +2493,19 @@ for (const r of residentRoll as any[]) {
     // The poller above draws every room through the site's ONE room drawing (src/lib/room-drawing.mjs). It is an inline script and cannot import, so this
     // module hands the drawing over and says so; the poller makes its own drawing with its own nodes, faces and sign-in, and redraws every room it holds.
     window.__pmRoomDrawing = createRoomDrawing;
+    // POS-1726: and the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
+    // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws. The inline script's
+    // EARLIER block makes it only on a reader's press or scroll.
+    window.__pmRoomVoices = {
+      read: async (roomId, before) => {
+        const url = roomVoicesUrl(OFFICE_BASE, roomId, before);
+        if (!url || before === null || before === undefined) throw new Error("not a cursor the office served");
+        const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
+        if (res.status !== 200) throw new Error(`the office answered ${res.status}`);
+        return voicesOf(await res.json());
+      },
+      coverageOf,
+    };
     document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
 
     // ── THE CIRCLE READER'S HOOK (CORE-82) ─────────────────────────────────────
