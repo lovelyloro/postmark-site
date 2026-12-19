@@ -466,8 +466,10 @@ test("MANTIS · a pin follows its room from the newest answer while the reader b
     await p.evalJs(`${PIN("t-mill")}.click(); true`);
     await p.until(`!!document.querySelector('[data-held] [data-thread="t-mill"]')`, "pinned");
     // the reader opens the older page
-    await p.until(`[...document.querySelectorAll("button")].some((x) => x.textContent.trim() === "Show earlier")`, "Show earlier");
-    await p.evalJs(`[...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Show earlier").click(); true`);
+    // (POS-1726 row 8: with nothing finished held, the button is named for what it reads; until 2026-12-19 it said "Show earlier" here too)
+    const EARLIER = `(x) => ["Show earlier", "Read earlier conversations from the record"].includes(x.textContent.trim())`;
+    await p.until(`[...document.querySelectorAll("button")].some(${EARLIER})`, "Show earlier");
+    await p.evalJs(`[...document.querySelectorAll("button")].find(${EARLIER}).click(); true`);
     await p.until(`!!document.querySelector('[data-closed] [data-thread="t-old"]')`, "the older page");
     // meanwhile the pinned room says one more thing and finishes
     st.say("t-mill", "t-mill: the last thing said.");
