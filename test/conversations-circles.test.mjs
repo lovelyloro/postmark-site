@@ -544,7 +544,7 @@ test("B · REPLY AND OPEN stay: a signed-in reader has Reply on every message (i
     assert.equal(await out.evalJs(`document.querySelectorAll("[data-reply]").length`), 0, "no Reply for a visitor who is not signed in");
     // Open: only the way to link to or share one circle; a plain link with the circle's own address
     assert.deepEqual(await out.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.dataset.circleOpen, a.getAttribute("href"), a.textContent, a.closest(".c-voice").dataset.say])`),
-      OPENERS.map((id) => [String(id), `/conversations/?full=1#circle-${id}`, "Open", String(id)]), "Open sits on each opening message, as a link to that circle's own view (its full-page tab since POS-1726)");
+      OPENERS.map((id) => [String(id), `/conversations/?room=${encodeURIComponent(ROOM)}&full=1#circle-${id}`, "Open", String(id)]), "Open sits on each opening message, as a link to that circle in its room's tab (since POS-1726)");
   } finally { await out.close(); }
   const inn = await openPage(b, base, { office: makeOffice(state), signedIn: true });
   try {
@@ -1127,7 +1127,7 @@ test(`ONE CONVERSATION (${readerNote}): a card's Open goes to that conversation'
     await p.until(SAY, "the speak box");
     // (POS-1726, Darko: "both Open Room and Open should A) open in a new tab": until 2026-12-19 Open was the in-page #circle- link; it is now that view's
     // full-page address, in a new tab, and the in-page address is followed here)
-    assert.equal(await p.evalJs(`document.querySelector('[data-circle-open="50101"]').matches('.c-voice[data-say="50101"] a[href="/conversations/?full=1#circle-50101"][target="_blank"]')`), true, "Open is a link on the opening message itself, to a new tab");
+    assert.equal(await p.evalJs(`document.querySelector('[data-circle-open="50101"]').matches('.c-voice[data-say="50101"] a[href="/conversations/?room=${encodeURIComponent(ROOM)}&full=1#circle-50101"][target="_blank"]')`), true, "Open is a link on the opening message itself, to a new tab");
     await p.evalJs(`location.hash = "#circle-50101"; true`);
     await p.until(`location.hash === "#circle-50101"`, "the circle link");
     await p.until(SELECTED_READY, "the one-conversation view");
@@ -1392,46 +1392,28 @@ test("POS-1666 · WITHOUT CIRCLES FIRST, and a REAL KEYBOARD turns the circles o
   } finally { await p.close(); }
 });
 
-// POS-1726, Darko: "we need a circles toggle for the room page … like the SHOW CIRCLES button". The full-page tab (its <head> script's mode, set here when the
-// parser makes <html>; and the room handed over from the opening page, as its press writes it) carries the page's own choice: the same words, title and
-// pressed state, the same one key, and a press redraws the room from the lines the tab holds, the reader's place kept, nothing read.
-const FULL_INIT = (handed) => `localStorage.setItem("pm.conv.handoff.circlestest01", ${JSON.stringify(JSON.stringify({ v: 1, at: Date.now(), room: handed, faces: null }))});
-  const mode = () => document.documentElement.classList.add("c-full");
+// POS-1726, Darko: "we need a circles toggle for the room page … like the SHOW CIRCLES button", then "make it use the same code, just scoped to the room".
+// A room's full-page tab (its <head> script's mode, set here when the parser makes <html>) is this page scoped to the room, so its "Show circles" is the
+// page's own: the same button, the same one choice, and a press redraws the room's card from the lines the page holds, nothing read.
+const TAB_INIT = `const mode = () => document.documentElement.classList.add("c-full");
   if (document.documentElement) mode(); else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); mode(); } }); mo.observe(document, { childList: true }); }`;
-const FULL_BTN = `document.querySelector("[data-view-full]")`;
-const FULL_PANE = `document.querySelector("[data-full-room] .c-voices")`;
-test("POS-1726 · THE FULL-PAGE TAB has the page's own 'Show circles': the one choice, a redraw of the room it holds in place, nothing read; a circle the World's reader shows has none", async () => {
+test("POS-1726 · A ROOM'S TAB carries the page's own 'Show circles': the one choice, the room's card redrawn from the lines the page holds, nothing read", async () => {
   const { b, base } = await boot(false);
-  const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "flat", width: 1200, height: 600, hash: `?room=${encodeURIComponent(ROOM)}&full=1&h=circlestest01`, init: FULL_INIT(thread()) });
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread()] }), view: "flat", width: 1200, height: 800, hash: `?room=${encodeURIComponent(ROOM)}&full=1`, init: TAB_INIT });
   try {
-    await p.until(`!!${FULL_PANE} && ${FULL_PANE}.querySelectorAll(".c-voice").length === ${FLAT.length}`, "the room's lines in the full-page tab, without circles (the saved choice)");
+    await p.until(`${ROWS}.length === ${FLAT.length}`, "the room's card in its tab, without circles (the saved choice)");
+    await p.until(UPDATES_SHOWN, "the page's own bar, with Pause and the choice");
     await p.styled();
-    // (this harness's <body> wears the page's `convo` class, so the page's own one-conversation rule hides its <main>; on the real page <body> has no
-    // such class. The harness alone is told to keep <main>, so the page can scroll as it does)
-    await p.evalJs(`(() => { const s = document.createElement("style"); s.textContent = "html.c-selecting body.convo > main { display: block !important; }"; document.head.appendChild(s); return true; })()`);
-    assert.deepEqual(await p.evalJs(`[${FULL_BTN}.tagName, ${FULL_BTN}.textContent, ${FULL_BTN}.getAttribute("aria-pressed"), ${FULL_BTN}.title === ${VIEW_BTN}.title]`), ["BUTTON", "Show circles", "false", true], "the page's own words, state and title");
-    assert.equal(await p.evalJs(`${FULL_PANE}.dataset.view`), "flat");
-    // the reader has scrolled a little: the control is on screen, below the top
-    await p.evalJs(`window.scrollTo(0, 120); true`);
-    const y = await p.evalJs(`window.scrollY`), at = await p.evalJs(`Math.round(${FULL_BTN}.getBoundingClientRect().top)`);
-    assert.ok(y > 0, "control: the page scrolls");
-    await p.evalJs(`${FULL_BTN}.click(); true`);
-    await p.until(`${FULL_PANE}.dataset.view === "circles"`, "the room redrawn with its circles");
-    assert.deepEqual(await p.evalJs(`[...${FULL_PANE}.querySelectorAll(":scope > .c-voice")].map((r) => Number(r.dataset.say))`), OPENERS, "the opening messages, as B draws them");
-    assert.equal(await p.evalJs(`${FULL_BTN}.getAttribute("aria-pressed")`), "true");
+    assert.equal(await p.evalJs(`getComputedStyle(${VIEW_BTN}).display !== "none" && ${VIEW_BTN}.textContent === "Show circles" && ${VIEW_BTN}.getAttribute("aria-pressed") === "false"`), true, "the page's own button, shown in the tab");
+    const before = p.calls.length;
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.until(`${PANE}.dataset.view === "circles"`, "the room redrawn with its circles");
+    assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the opening messages, as B draws them");
     assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.view")`), "circles", "the one key the main page and the event pages share");
-    assert.equal(await p.evalJs(`Math.round(${FULL_BTN}.getBoundingClientRect().top)`), at, "the control stays under the reader's finger: their place on the page is kept");
-    await p.evalJs(`${FULL_BTN}.click(); true`);
-    await p.until(`${FULL_PANE}.dataset.view === "flat"`, "and off again");
-    assert.deepEqual(p.calls.map((c) => c.path), [], "nothing was asked of the office: the tab holds the lines");
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.until(`${PANE}.dataset.view === "flat"`, "and off again");
+    assert.deepEqual(p.calls.slice(before).map((c) => c.path).filter((x) => !/closed=/.test(x)), [], "the presses asked the office nothing");
   } finally { await p.close(); }
-  // a circle the tab cannot draw from what it holds goes to the World's reader, whose drawing does not change with the choice: no control there
-  const q = await openPage(b, base, { office: makeOffice({ live: [thread()], room: (id) => roomFind(id) }), view: "flat", width: 1200, height: 900, hash: `?full=1#circle-50101`, init: FULL_INIT(thread()).replace(/^localStorage\.setItem[^\n]*\n/, "") });
-  try {
-    await q.until(`!!document.querySelector("[data-selected]") && !document.querySelector("[data-selected]").hidden`, "the one-circle tab, cold");
-    await new Promise((ok) => setTimeout(ok, 1500));
-    assert.equal(await q.evalJs(`!!${FULL_BTN}`), false, "no 'Show circles' over the World's reader");
-  } finally { await q.close(); }
 });
 
 test("POS-1666 · A MARKER NEVER WIDENS ITS NAMES' CELL: a longer name widens its own row's column, as ever; the marker under it takes the width it finds", async () => {
