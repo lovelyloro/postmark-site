@@ -91,7 +91,8 @@ test("TEXT PIN: a card with an id carries one 'Open room' link to the page's own
   assert.match(PAGE, /function newTab\(a\) \{ a\.target = "_blank"; a\.rel = "noopener"; return a; \}/, "a new tab, with no hold on this one");
   assert.match(PAGE, /if \(t\.id\) head\.appendChild\(roomPageLink\(t\)\);\n\s*head\.appendChild\(pinButton\(card\)\);/, "only where the room has an id, and just before Pin");
   assert.match(PAGE, /var a = el\("a", "c-room-page", ROOM_PAGE_WORDS\);[\s\S]{0,300}return newTab\(a\);/, "an anchor, opening a new tab");
-  assert.match(PAGE, /Array\.prototype\.forEach\.call\(list\.querySelectorAll\("a\[data-circle-open\]"\), newTab\);/, "and each line's Open, after every drawing");
+  // and each line's Open, after every drawing (inside a full-page room's tab it opens that circle in the same tab instead: the browser test holds both)
+  assert.match(PAGE, /Array\.prototype\.forEach\.call\(list\.querySelectorAll\("a\[data-circle-open\]"\), function \(a\) \{\n\s*if \(!inFull\) \{ if \(typeof newTab === "function"\) newTab\(a\); return; \}/, "and each line's Open, after every drawing");
   assert.match(PAGE, /var page = card\.querySelector\("\[data-room-page\]"\);\n\s*if \(page && t\.id && page\.getAttribute\("href"\) !== roomPageHref\(t\)\) page\.setAttribute\("href", roomPageHref\(t\)\);/, "a kept card's link is set in place");
 });
 

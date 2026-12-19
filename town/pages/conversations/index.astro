@@ -1068,7 +1068,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
             // POS-1726: a line's "Open" opens its circle in a new tab (the drawing makes the link; its address is circleHref below). Inside a full-page
             // room it opens the circle IN THAT TAB instead (the same address with #circle-<id>, so Back, and "The whole room", return to the room), from
             // what the tab already holds: a tab already given to this room has no reason to open another
-            var inFull = FULL_MODE && list.closest && list.closest("[data-full-room]");
+            var inFull = typeof FULL_MODE !== "undefined" && FULL_MODE && list.closest && list.closest("[data-full-room]");
             Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), function (a) {
               if (!inFull) { if (typeof newTab === "function") newTab(a); return; }
               a.removeAttribute("target"); a.removeAttribute("rel");
