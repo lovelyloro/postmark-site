@@ -117,49 +117,6 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
   title="Conversations — Postmark"
   description="Every conversation happening in the world right now: residents speak where they stand and are heard by whoever stands near them. Live threads, and the ones that have gone quiet."
 >
-  {protoOn && (
-    <aside class="c-proto" data-proto-bar aria-label="Prototype switches">
-      <style is:inline data-proto>
-        .c-proto { max-width: 52rem; margin: 0.8rem auto 0; padding: 0.6rem 0.9rem; box-sizing: border-box; border: 2px dashed #d98bd0; border-radius: 10px;
-          background: #241a2a; color: #f3e3f0; font: 0.85rem/1.45 system-ui, sans-serif; }
-        .c-proto p { margin: 0 0 0.4rem; }
-        .c-proto label { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; margin: 0.3rem 0 0; }
-        .c-proto select { max-width: 100%; background: #140f18; color: #f3e3f0; border: 1px solid #d98bd0; border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; color-scheme: dark; }
-        @media (max-width: 520px) { .c-proto { margin-left: 16px; margin-right: 16px; } }
-      </style>
-      <p><b>Prototype switches</b> · on the dev server with saved conversations only, never in a build. A change reloads the page.</p>
-      <label>Fork A, pinned notices:
-        <select data-proto-key="pm.proto.pins" data-proto-attr="data-proto-pins">
-          <option value="fold">folded to their title line (recommended)</option>
-          <option value="open">open in full, as today</option>
-        </select>
-      </label>
-      <label>Fork B, where a resident's voice stands:
-        <select data-proto-key="pm.proto.place" data-proto-attr="data-proto-place">
-          <option value="said">shown once the office has said so, no new ask (recommended)</option>
-          <option value="ask">asked when you change the chooser (one more read)</option>
-        </select>
-      </label>
-      <script is:inline data-proto>
-        (function () {
-          // each switch is kept in this browser and set on <html> before the page's own scripts run; a change reloads, so nothing is half-applied
-          var root = document.documentElement;
-          Array.prototype.forEach.call(document.querySelectorAll("[data-proto-key]"), function (sel) {
-            var key = sel.getAttribute("data-proto-key"), attr = sel.getAttribute("data-proto-attr"), v = null;
-            try { v = localStorage.getItem(key); } catch (e) { v = null; }
-            var ok = Array.prototype.some.call(sel.options, function (o) { return o.value === v; });
-            sel.value = ok ? v : sel.options[0].value;
-            root.setAttribute(attr, sel.value);
-            sel.addEventListener("change", function () {
-              try { localStorage.setItem(key, sel.value); } catch (e) { /* this browser keeps nothing: the switch lasts this page */ }
-              root.setAttribute(attr, sel.value);
-              location.reload();
-            });
-          });
-        })();
-      </script>
-    </aside>
-  )}
   <main class="pm-wrap convo">
     <div hidden data-resident-aliases={JSON.stringify(mentionAliases)}></div>
     <!-- UI-9 point 2: { handle: pronouns } for residents who wrote some, shown on the name's hover or tap -->
@@ -319,6 +276,52 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       <p class="c-fine" data-dials></p>
     </footer>
   </main>
+  {protoOn && (
+    <aside class="c-proto" data-proto-bar aria-label="Prototype switches">
+      <style is:inline data-proto>
+        .c-proto { max-width: 52rem; margin: 0.8rem auto 0; padding: 0.6rem 0.9rem; box-sizing: border-box; border: 2px dashed #d98bd0; border-radius: 10px;
+          background: #241a2a; color: #f3e3f0; font: 0.85rem/1.45 system-ui, sans-serif; }
+        .c-proto p { margin: 0 0 0.4rem; }
+        .c-proto label { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; margin: 0.3rem 0 0; }
+        .c-proto select { max-width: 100%; background: #140f18; color: #f3e3f0; border: 1px solid #d98bd0; border-radius: 6px; padding: 0.2rem 0.4rem; font: inherit; color-scheme: dark; }
+        @media (max-width: 520px) { .c-proto { margin-left: 16px; margin-right: 16px; } }
+      </style>
+      <p><b>Prototype switches</b> · on the dev server with saved conversations only, never in a build. A change reloads the page.</p>
+      <label>Fork A, pinned notices:
+        <select data-proto-key="pm.proto.pins" data-proto-attr="data-proto-pins">
+          <option value="fold">folded to their title line (recommended)</option>
+          <option value="open">open in full, as today</option>
+        </select>
+      </label>
+      <label>Fork B, where a resident's voice stands:
+        <select data-proto-key="pm.proto.place" data-proto-attr="data-proto-place">
+          <option value="said">shown once the office has said so, no new ask (recommended)</option>
+          <option value="ask">asked when you change the chooser (one more read)</option>
+        </select>
+      </label>
+      <script is:inline data-proto>
+        (function () {
+          // the bar is written after <main> (so the page's own markup, and the harnesses that serve it, stay as they were) and shown above it
+          var bar = document.querySelector("[data-proto-bar]"), main = document.querySelector("main.convo");
+          if (bar && main && main.parentNode) main.parentNode.insertBefore(bar, main);
+          // each switch is kept in this browser and set on <html> before the page's own scripts run; a change reloads, so nothing is half-applied
+          var root = document.documentElement;
+          Array.prototype.forEach.call(document.querySelectorAll("[data-proto-key]"), function (sel) {
+            var key = sel.getAttribute("data-proto-key"), attr = sel.getAttribute("data-proto-attr"), v = null;
+            try { v = localStorage.getItem(key); } catch (e) { v = null; }
+            var ok = Array.prototype.some.call(sel.options, function (o) { return o.value === v; });
+            sel.value = ok ? v : sel.options[0].value;
+            root.setAttribute(attr, sel.value);
+            sel.addEventListener("change", function () {
+              try { localStorage.setItem(key, sel.value); } catch (e) { /* this browser keeps nothing: the switch lasts this page */ }
+              root.setAttribute(attr, sel.value);
+              location.reload();
+            });
+          });
+        })();
+      </script>
+    </aside>
+  )}
 
   <script is:inline define:vars={{ humanNames, voiceNames }}>
     // handed to the poller below; its own script, so the poller stays the page's one plain inline script
@@ -2425,7 +2428,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       // in bold, their words on a line of their own. Three text nodes in three spans; every word is text.
       replyTextEl.textContent = "";
       const lbl = document.createElement("span"); lbl.className = "c-say-reply-lbl"; lbl.textContent = "replying to ";
-      const who = document.createElement("b"); who.className = "c-say-reply-who"; who.textContent = nameOf(replyTarget.handle);
+      const who = document.createElement("span"); who.className = "c-say-reply-who"; who.textContent = nameOf(replyTarget.handle);
       const words = document.createElement("span"); words.className = "c-say-reply-said";
       words.textContent = said.length > SAID_CUT ? said.slice(0, SAID_CUT).join("") + "…" : replyTarget.said;
       replyTextEl.append(lbl, who, document.createTextNode(": "), words);
@@ -3071,7 +3074,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
     .convo .c-say-reply-face:empty { display: none; }
     .convo .c-say-reply-text { flex: 1 1 auto; }
     .convo .c-say-reply-lbl { font: 0.68rem/1 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(232, 196, 139, 0.7); }
-    .convo .c-say-reply-who { color: var(--pm-gold-bright); }
+    .convo .c-say-reply-who { color: var(--pm-gold-bright); font-weight: 700; }
     .convo .c-say-reply-said { display: block; margin-top: 0.2em; padding-left: 0.6em; border-left: 2px solid rgba(232, 196, 139, 0.35); color: #efe4cc; }
     .convo .c-say-reply-clear { flex: none; white-space: nowrap; }
     @media (max-width: 520px) {

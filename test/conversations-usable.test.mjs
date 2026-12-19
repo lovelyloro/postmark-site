@@ -44,13 +44,16 @@ test("TEXT PIN (the weakest instrument): the page draws the bar only from that d
   const block = PAGE.slice(open, close);
   assert.ok(block.length > 500 && /data-proto-bar/.test(block) && /<script is:inline data-proto>/.test(block), "control: the block holds the bar and its script");
   // every place the page names the bar's markup or its script is inside the block
-  for (const hook of ["data-proto-bar", "data-proto-key", "<script is:inline data-proto>", "<style is:inline data-proto>"]) {
+  for (const hook of ["data-proto-bar", "data-proto-key", "data-proto-attr", "<script is:inline data-proto>", "<style is:inline data-proto>"]) {
     const at = [...PAGE.matchAll(new RegExp(hook.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))].map((m) => m.index);
     assert.ok(at.length >= 1, hook);
     assert.ok(at.every((i) => i > open && i < close), `${hook} appears only inside the {protoOn && (…)} block`);
   }
-  // the bar sits outside <main>, so the browser harnesses (which serve the page's <main> and its scripts) never carry it
-  assert.ok(close < PAGE.indexOf('<main class="pm-wrap convo">'), "the bar is before <main>");
+  // the bar sits outside <main> and after it, before the page's own scripts, so the page's markup (everything before its first script) and the browser
+  // harnesses (which serve the page's <main> and its scripts) never carry it; its own script shows it above <main>
+  assert.ok(open > PAGE.indexOf("\n  </main>\n"), "the bar is written after </main>");
+  assert.ok(close < PAGE.indexOf("<script is:inline define:vars"), "and before the page's first script");
+  assert.match(block, /main\.parentNode\.insertBefore\(bar, main\)/, "and is shown above <main> by its own script");
   // the page's scripts read the switches as attributes on <html>, which only the bar's script sets; with none, each fork is at its default
   assert.match(PAGE, /var pinsOpenInFull = document\.documentElement\.getAttribute\("data-proto-pins"\) === "open";/, "Fork A: folded unless the switch says open");
   assert.match(PAGE, /const ASK_RESIDENT_PLACE = !!import\.meta\.env\?\.DEV && document\.documentElement\.getAttribute\("data-proto-place"\) === "ask";/, "Fork B: no ask unless DEV and the switch");
