@@ -113,3 +113,20 @@ test("text pins: a message's time is drawn from agoOf and marked for the tick; t
   assert.match(inline, /"began " \+ dateTimeOf\(t\.started\)/, "and its began");
   assert.match(inline, /el\("time", "c-pin-ann-at", String\(a\.at \|\| ""\)\.slice\(11, 16\) \+ "Z"\)/, "and a pin's notes keep their clock");
 });
+
+// POS-1621: an event page's room says a message's time with src/lib/conversation-time.mjs, a module (its drawing imports). It is THIS page's rule, not a second
+// dialect: for every time this suite tries, the module and the page's own inline copy give the same words, and the same tick rewords the same times.
+test("POS-1621: the shared module says every time exactly as this page's inline copy does, and its tick rewords the same times the same way", async () => {
+  const mod = await import("../src/lib/conversation-time.mjs");
+  assert.equal(mod.AGO_WEEK, AGO_WEEK, "the same week");
+  const times = [NOW, NOW - 59_000, NOW - 2 * MIN, NOW - 90 * MIN, NOW - 23 * HOUR - 31 * MIN, NOW - 36 * HOUR, NOW - 7 * DAY + MIN, NOW - 7 * DAY, NOW - 40 * DAY,
+    Date.parse("2025-12-31T23:59:00.000Z"), NOW + 90_000].map(iso).concat(["", null, undefined, "not a time"]);
+  for (const t of times) assert.equal(mod.agoOf(t, NOW), agoOf(t, NOW), `${t}: the module says what the page says`);
+  assert.equal(mod.agoOf(iso(NOW), NaN), agoOf(iso(NOW), NaN), "no clock: the same nothing");
+  // the tick: the same rows, reworded the same, counted the same
+  const rows = () => [iso(NOW - 3 * MIN), iso(NOW - 2 * HOUR), iso(NOW - 9 * DAY)].map((dt) => ({ attrs: { datetime: dt }, textContent: "stale", getAttribute(k) { return this.attrs[k]; } }));
+  const rootOf = (list) => ({ querySelectorAll: (sel) => (sel === "time[data-ago][datetime]" ? list : []) });
+  const a = rows(), b = rows();
+  assert.equal(mod.refreshAgo(rootOf(a), NOW), refreshAgo(rootOf(b), NOW));
+  assert.deepEqual(a.map((r) => r.textContent), b.map((r) => r.textContent));
+});
