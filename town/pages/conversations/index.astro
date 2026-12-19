@@ -3137,7 +3137,7 @@ for (const r of residentRoll as any[]) {
     html.c-full main.convo > .c-live:not(:has(.c-thread, .c-loading)), html.c-full main.convo > .c-past:not(:has(.c-thread)) { display: none; }
     /* in the room's card: the controls about the list (Pin, Open room, a link to this card) are not this tab's */
     html.c-full .convo .c-thread .c-hold, html.c-full .convo .c-thread .c-room-page, html.c-full .convo .c-thread .c-perma { display: none; }
-    html.c-full .convo .c-thread { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+    html.c-full .convo [data-live] > .c-thread, html.c-full .convo [data-closed] > .c-thread { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
     html.c-full .convo .c-thread-head .c-place { font-size: clamp(1.8rem, 5vw, 2.7rem); line-height: 1.15; letter-spacing: 0.005em; color: #f6e6c4; }
     html.c-full .convo .c-thread-head .c-place-link { color: inherit; }
     html.c-full .convo .c-thread > .c-meta { margin-top: 0.7rem; }
