@@ -786,8 +786,8 @@ test("POS-1726 full-page tab OPENED FROM THE PAGE: the room is drawn WHOLE from 
   const state = { live: [thread()] };
   const p = await openFull(b, base, state, { handed: thread() });
   try {
-    await p.styled();
     await p.until(`${FULL_ROWS} === 5`, "the room's five lines, whole, from the hand-over");
+    await p.styled();                // (after the page is there: a document with no <head> yet has nowhere to put the stylesheet)
     assert.equal(await p.evalJs(`document.querySelector("[data-selected-place]").textContent`), "the Swallets", "its place is its title");
     assert.match(await p.evalJs(`document.title`), /^the Swallets · Postmark$/);
     assert.match(await p.evalJs(`document.querySelector("[data-full-meta]").textContent`), /^5 statements3 speakersbegan 10 Dec( 2026)?, 18:01 UTClatest 10 Dec( 2026)?, 18:05 UTC$/, "the card's figures, in its words");
@@ -849,6 +849,23 @@ test("POS-1726 full-page tab, Fork D: new lines come from an OPEN Conversations 
       assert.deepEqual(API_CALLS(p), [], "the tab itself asked the office nothing");
     } finally { await p.close(); if (o) await o.close(); }
   }
+});
+
+test("POS-1726 full-page tab: a line's Open inside the room opens its circle IN THAT TAB, from what the tab holds, with a way back to the whole room; nothing is asked", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openFull(b, base, state, { handed: thread() });
+  try {
+    await p.until(`${FULL_ROWS} === 5`, "the room");
+    const open = `document.querySelector('[data-full-room] a[data-circle-open="61001"]')`;
+    assert.deepEqual(await p.evalJs(`[${open}.getAttribute("target"), ${open}.getAttribute("href")]`), [null, `/conversations/?room=${encodeURIComponent(ROOM)}&full=1&h=testhandoff01#circle-61001`], "no new tab: this tab's own address, with the circle");
+    await p.evalJs(`${open}.click(); true`);
+    await p.until(`location.hash === "#circle-61001" && ${FULL_ROWS} === 4`, "the circle's four lines, in this tab");
+    assert.equal(await p.evalJs(`document.querySelector("[data-full-up]").textContent`), "← The whole room");
+    await p.evalJs(`document.querySelector("[data-full-up]").click(); true`);
+    await p.until(`location.hash === "" && ${FULL_ROWS} === 5`, "back to the whole room, in this tab");
+    assert.deepEqual(API_CALLS(p), [], "the office was asked nothing, there or back");
+  } finally { await p.close(); }
 });
 
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {

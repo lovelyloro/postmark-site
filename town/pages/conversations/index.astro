@@ -420,6 +420,7 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       ["click", "auxclick"].forEach(function (type) {
         document.addEventListener(type, function (ev) {
           var a = ev.target && ev.target.closest ? ev.target.closest("a[data-room-page], a[data-circle-open]") : null;
+          if (a && FULL_MODE && a.closest("[data-full-room]") && !a.target) return;       // an Open inside a full-page room stays in its tab: nothing to hand over
           if (a && (type === "click" || ev.button === 1)) handOver(a);
         }, true);
       });
@@ -1050,8 +1051,15 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
           afterDraw: function (list, typing) {
             if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing);
             if (typeof markMine === "function") markMine(list);
-            // POS-1726: a line's "Open" opens its circle in a new tab (the drawing makes the link; its address is circleHref below)
-            if (typeof newTab === "function") Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), newTab);
+            // POS-1726: a line's "Open" opens its circle in a new tab (the drawing makes the link; its address is circleHref below). Inside a full-page
+            // room it opens the circle IN THAT TAB instead (the same address with #circle-<id>, so Back, and "The whole room", return to the room), from
+            // what the tab already holds: a tab already given to this room has no reason to open another
+            var inFull = FULL_MODE && list.closest && list.closest("[data-full-room]");
+            Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), function (a) {
+              if (!inFull) { if (typeof newTab === "function") newTab(a); return; }
+              a.removeAttribute("target"); a.removeAttribute("rel");
+              a.setAttribute("href", location.pathname + location.search + "#circle-" + encodeURIComponent(a.getAttribute("data-circle-open")));
+            });
           },
           // POS-1726: where a line's "Open" goes: its circle in this page's full-page mode
           circleHref: function (line, id) { return typeof circlePageHref === "function" ? circlePageHref(id) : "#circle-" + encodeURIComponent(id); },
@@ -2093,6 +2101,22 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
           syncSelected(); anchored = false; tick();
         });
         card.appendChild(back);
+        // POS-1726: a circle opened inside a full-page room's tab has a way back to that whole room, in the same tab (the room's address, without the
+        // circle), drawn again from what the tab holds
+        var roomQ = null;
+        try { roomQ = new URLSearchParams(location.search).get("room"); } catch (e) { roomQ = null; }
+        if (FULL && cid && roomQ) {
+          var up = el("a", "c-full-up", "← The whole room");
+          up.href = location.pathname + location.search;
+          up.setAttribute("data-full-up", "");
+          up.addEventListener("click", function (ev) {
+            if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+            ev.preventDefault();
+            try { history.pushState(null, "", up.getAttribute("href")); } catch (e) { location.href = up.getAttribute("href"); return; }
+            syncSelected();
+          });
+          card.appendChild(up);
+        }
         var host = el("div", "c-circles");
         host.setAttribute("data-circles-host", "");
         card.appendChild(host);
@@ -3328,6 +3352,13 @@ const protoOn = prototypeSwitchesOn({ dev: import.meta.env.DEV });
       color: rgba(232, 196, 139, 0.6); border-bottom-color: rgba(232, 196, 139, 0.25);
     }
     html.c-full .convo .c-selected-back:hover { color: var(--pm-gold-bright); }
+    /* POS-1726: in a circle opened inside a room's tab, beside the way out, the way back to the whole room */
+    html.c-full .convo .c-selected-back:has(+ .c-full-up) { display: inline-block; margin-right: 1.4rem; }
+    html.c-full .convo .c-full-up {
+      display: inline-block; margin: 0 0 2.4rem; font: 0.74rem/1.4 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase;
+      color: rgba(232, 196, 139, 0.85); text-decoration: none; border-bottom: 1px solid rgba(232, 196, 139, 0.35);
+    }
+    html.c-full .convo .c-full-up:hover { color: var(--pm-gold-bright); }
     html.c-full .convo [data-selected-place] {
       display: block; margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.7rem); line-height: 1.15; letter-spacing: 0.005em; color: #f6e6c4;
     }
