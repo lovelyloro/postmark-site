@@ -3210,6 +3210,8 @@ for (const r of residentRoll as any[]) {
     .convo [data-say-signedout-tab] { display: none; }
     html.c-full .convo [data-say-signedout-main] { display: none; }
     html.c-full .convo [data-say-signedout-tab] { display: block; }
+    /* and the tab has no Sign in button: it would start the header pill's sign-in, whose refusal is written into that hidden pill; signing in is on the main page */
+    html.c-full .convo [data-say-signedout] [data-say-signin] { display: none; }
 
     .convo .c-say-as { display: flex; align-items: center; gap: 0.55em; flex-wrap: wrap; margin: 0 0 0.6em; }
     .convo .c-say-as-label {
