@@ -36,7 +36,7 @@ const month = monthGrid(calendar, key, ref, undefined, eventsData);
       <p class="tag">what the town is doing, and where</p>
     </header>
 
-    <CalendarMonth month={month} />
+    <CalendarMonth month={month} openAtToday />  {/* POS-1620: on a phone, the reader's own month opens at today; any other opens at its top */}
 
     <PageFreshness of="the town's calendar" />
   </div>
