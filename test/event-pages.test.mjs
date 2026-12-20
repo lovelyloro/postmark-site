@@ -841,19 +841,20 @@ function serveBuilt() {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 // the event as the office's one-event read answers it now: the build's own event, its evidence gaining the late room
-const withLateRoom = (id) => {
+// (POS-1531: `lines` lets a test bring its own room; the default is the late room above, exactly as before)
+const withLateRoom = (id, lines = lateLines) => {
   const read = EVENTS.evidence[id];
   // (Lost Read's read failed at the bake: the office answering now carries its event, from the lasting list, with evidence)
   const listed = EVENTS.past.events.find((e) => e.id === id);
   const ev = read?.event ?? { ...listed, cancelled: false, evidence: { window: { from: listed.starts, to: listed.ends }, complete: true, present: [], participants: [], sparks: [], gallery: { rooms: [], sparks: [] } } };
-  return { event: { ...ev, evidence: { ...ev.evidence, rooms: [{ id: LATE_ROOM, live: false, place: "The Late Kettle", at: { x: 0, y: 0 }, started: lateLines[0].at, latest: lateLines[2].at, participants: ["latecomer-test", "kettle-test"], voice_count: 3 }], room_history: "complete" } } };
+  return { event: { ...ev, evidence: { ...ev.evidence, rooms: [{ id: LATE_ROOM, live: false, place: "The Late Kettle", at: { x: 0, y: 0 }, started: lines[0].at, latest: lines.at(-1).at, participants: [...new Set(lines.map((l) => l.handle))], voice_count: lines.length }], room_history: "complete" } } };
 };
-async function openEvent(b, base, id, { kept = null } = {}) {
+async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 1200, height = 900, mobile = false } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
-  await S("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
   await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { ${kept ? `localStorage.setItem("pm.conversations.view", ${JSON.stringify(kept)});` : `localStorage.removeItem("pm.conversations.view");`} } catch (e) { /* about:blank */ }` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   const asked = [];
@@ -864,9 +865,9 @@ async function openEvent(b, base, id, { kept = null } = {}) {
     if (u.origin !== base) return S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
     if (!u.pathname.startsWith("/api/")) return S("Fetch.continueRequest", { requestId }).catch(() => {});
     asked.push(u.pathname + u.search);
-    if (u.pathname === `/api/calendar/${id}`) return json(requestId, 200, withLateRoom(id));
+    if (u.pathname === `/api/calendar/${id}`) return json(requestId, 200, withLateRoom(id, lines));
     if (u.pathname === "/api/world/conversations" && u.searchParams.get("room") === LATE_ROOM && u.searchParams.get("room_voices") === "1")
-      return json(requestId, 200, { now: "2026-10-16T00:00:00Z", find: { room: LATE_ROOM, history: "complete", source: "record", room: { id: LATE_ROOM, latest: lateLines[2].at }, circles: { timeline: [] }, voices: lateLines, voices_page: { source: "record", order: "oldest first", total: 3, served: 3, cap: 400, complete: true } } });
+      return json(requestId, 200, { now: "2026-10-16T00:00:00Z", find: { room: LATE_ROOM, history: "complete", source: "record", room: { id: LATE_ROOM, latest: lines.at(-1).at }, circles: { timeline: [] }, voices: lines, voices_page: { source: "record", order: "oldest first", total: lines.length, served: lines.length, cap: 400, complete: true } } });
     return json(requestId, 404, { error: "bounce", code: 404 });
   };
   b.listeners.push(listener);
@@ -879,7 +880,14 @@ async function openEvent(b, base, id, { kept = null } = {}) {
     assert.ok(c?.on, `${sel} is under its own centre`);
     for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
   };
-  return { evalJs, until, press, asked, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // POS-1531: the page's whole frame, as a PNG at `file` (its full scroll height, at the page's own CSS width)
+  const shot = async (file) => {
+    const m = await S("Page.getLayoutMetrics");
+    const size = m.cssContentSize || m.contentSize;
+    const { data } = await S("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 } });
+    writeFileSync(file, Buffer.from(data, "base64"));
+  };
+  return { evalJs, until, press, asked, shot, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 const VIEW = `document.querySelector("[data-view-toggle]")`;
 const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
@@ -932,3 +940,71 @@ test("BUILT · POS-1666 IN A BROWSER: a room the office adds after the build (no
     }
   } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
+
+// ── (5) POS-1531 and POS-1621 in a browser: an opened EVENT room names a house's human by their chosen name and says times as Conversations does ─────
+// Jetto, 19 December: "an event page's room names a house's human by their chosen name, and shows times as the Conversations page does", "with the exact
+// time kept where the Conversations page keeps it". The BUILT Quiet Tea page runs in headless Chrome, and the invented office adds one room after the build
+// with INVENTED lines carrying a human's chosen name as the office does (`speaker`, POS-1132, on every room line). The times are relative to now:
+// a human's line 4 minutes ago with a chosen name, a resident's reply to it, an older line of the same human with no name on it (from before the office
+// kept one), and a human with no chosen name, 8 days ago. POS1531_SHOTS (a directory) saves the opened room's whole frame at 390 and 1440, before the
+// assertions judge it.
+const NAMED_AT = Date.now();
+const namedLine = (id, handle, said, ago, extra = {}) => ({ id, handle, standing: handle.startsWith("human-of-") ? "human" : "resident", said, at: new Date(NAMED_AT - ago).toISOString(), at_ms: NAMED_AT - ago, circle: id, ...extra });
+const NAMED_LINES = [
+  namedLine(90999, "human-of-quiet-house", "An invented line from a house's human with no chosen name.", 8 * 86400e3),
+  namedLine(91000, "human-of-fox-hearth", "An invented older line, from before the office kept a name.", 3 * 3600e3),
+  namedLine(91001, "human-of-fox-hearth", "An invented question: is the bridge open?", 4 * 60e3, { speaker: "Rowan Hale, of Fox Hearth" }),
+  namedLine(91002, "latecomer-test", "An invented answer: it is.", 3 * 60e3, { reply_to: 91001, circle: 91001 }),
+];
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · POS-1531/1621 IN A BROWSER (${width}): an opened event room names the human by their chosen name (an older line of theirs too, the reply's marker with it), keeps the fallback, and says times as Conversations does`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+    const b = await launch(chrome);
+    const id = "teakeeper-test/quiet-tea-test";
+    const p = await openEvent(b, base, id, { lines: NAMED_LINES, width, height, mobile });
+    try {
+      await p.until(`!!document.querySelector('[data-ev-room="${LATE_ROOM}"]')`, "the room the office adds");
+      await p.press(`[data-ev-room="${LATE_ROOM}"] > summary`);
+      await p.until(`${LATE_PANE}?.querySelectorAll(".c-voice").length === 4`, "the room opened, every line drawn");
+      const seen = await p.evalJs(`(() => {
+        const rows = [...${LATE_PANE}.querySelectorAll(".c-voice")];
+        const byId = (id) => rows.find((r) => r.getAttribute("data-say") === String(id));
+        const t = (id) => { const e = byId(id).querySelector("time"); return { words: e.textContent, datetime: e.getAttribute("datetime"), title: e.title, ago: e.hasAttribute("data-ago"), live: e.getAttribute("aria-live") }; };
+        return { innerWidth: window.innerWidth, names: Object.fromEntries(rows.map((r) => [r.getAttribute("data-say"), r.querySelector(".c-who").textContent])),
+          marker: byId(91002).querySelector(".c-reply-to")?.textContent ?? null, times: Object.fromEntries([90999, 91000, 91001, 91002].map((i) => [i, t(i)])) };
+      })()`);
+      // the room's pane scrolls on its own: one frame with it at its first line, one with it at its last (the reply and its marker), the layout untouched
+      if (process.env.POS1531_SHOTS) {
+        await p.evalJs(`${LATE_PANE}.scrollTop = 0; true`);
+        await p.shot(join(process.env.POS1531_SHOTS, `event-room-${width}-top.png`));
+        await p.evalJs(`${LATE_PANE}.scrollTop = ${LATE_PANE}.scrollHeight; true`);
+        await p.shot(join(process.env.POS1531_SHOTS, `event-room-${width}-end.png`));
+      }
+      assert.equal(seen.innerWidth, width, `the page lays out at ${width} CSS pixels`);
+      // CAN FAIL (POS-1531): the chosen name, and the room's own name for the human on an older line; the fallback where none was chosen
+      assert.equal(seen.names[91001], "Rowan Hale, of Fox Hearth", "the chosen name the line carries");
+      assert.equal(seen.names[91000], "Rowan Hale, of Fox Hearth", "an older line of the same human: the name this room gave them");
+      assert.equal(seen.names[90999], "the human of quiet-house", "none chosen: the words the room has always drawn");
+      assert.match(seen.marker ?? "", /to Rowan Hale, of Fox Hearth: /, "the reply's marker names the line it answers as its byline does");
+      // CAN FAIL (POS-1621): the Conversations page's words, the exact time kept
+      assert.equal(seen.times[91001].words, "4 minutes ago");
+      assert.equal(seen.times[91002].words, "3 minutes ago");
+      assert.equal(seen.times[91000].words, "3 hours ago");
+      assert.match(seen.times[90999].words, /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/, "past a week: its date");
+      for (const l of NAMED_LINES) {
+        const t = seen.times[l.id];
+        assert.doesNotMatch(t.words, /\d{2}:\d{2}Z/, `${l.id}: never the UTC clock`);
+        assert.equal(t.datetime, l.at, `${l.id}: the exact time in the datetime`);
+        assert.equal(t.title, `${l.at.slice(0, 10)} ${l.at.slice(11, 16)}Z`, `${l.id}: and the hover title`);
+        assert.deepEqual([t.ago, t.live], [true, "off"], `${l.id}: marked for the quiet minute tick`);
+      }
+      // the circles view draws the same names and times (the room's other consumer of the drawing)
+      await p.press("[data-view-toggle]");
+      await p.until(`${LATE_PANE}.dataset.view === "circles"`, "the room drawn with circles");
+      const circled = await p.evalJs(`[...${LATE_PANE}.querySelectorAll(".c-voice")].filter((r) => r.getAttribute("data-say") === "91001").map((r) => [r.querySelector(".c-who").textContent, r.querySelector("time").textContent])`);
+      assert.deepEqual(circled, [["Rowan Hale, of Fox Hearth", "4 minutes ago"]], "with circles: the same name and words");
+    } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}

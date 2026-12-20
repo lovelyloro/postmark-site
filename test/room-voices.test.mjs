@@ -34,6 +34,8 @@ function makeDoc() {
     const a = /^\[([\w-]+)\]$/.exec(s); if (a) return n.hasAttribute(a[1]);
     const c = /^\.([\w-]+)$/.exec(s); if (c) return n.className.split(/\s+/).includes(c[1]);
     const tc = /^(\w+)\.([\w-]+)$/.exec(s); if (tc) return n.tagName === tc[1].toUpperCase() && n.className.split(/\s+/).includes(tc[2]);
+    // a tag with attributes, as the shared minute tick asks (conversation-time.mjs § refreshAgo: "time[data-ago][datetime]")
+    const ta = /^(\w+)((?:\[[\w-]+\])+)$/.exec(s); if (ta) return n.tagName === ta[1].toUpperCase() && [...ta[2].matchAll(/\[([\w-]+)\]/g)].every((m) => n.hasAttribute(m[1]));
     return n.tagName === s.toUpperCase();
   });
   const walk = (n, fn) => { for (const c of n.children) { fn(c); walk(c, fn); } };
@@ -522,4 +524,118 @@ test("PIN · POS-1666: the event page's one choice sits in the conversation's he
   assert.match(EVENT, /for \(const box of circ\.querySelectorAll\("\.ev-room"\)\) if \(typeof box\.__roomRedraw === "function"\) box\.__roomRedraw\(\);/);
   const draw = EVENT.slice(EVENT.indexOf("const drawRoom = async"), EVENT.indexOf("const build = (ids)"));
   assert.match(draw, /view: \(\) => viewChoice,/, "each room drawn from its lines asks the choice at each drawing");
+});
+
+// ── (9) POS-1531 and POS-1621: a house's human by their chosen name, and each message's time as the Conversations page says it ─────────────────────────
+// Jetto, 19 December: "an event page's room names a house's human by their chosen name, and shows times as the Conversations page does", "its relative
+// times and dates, with the exact time kept where the Conversations page keeps it". The office puts the chosen name on the line (`speaker`, POS-1132,
+// carried by circles.mjs § sayLine on every room line); the INVENTED lines below carry it as it does. Times are relative to the test's own clock.
+import { agoOf } from "../src/lib/conversation-time.mjs";
+const NOWISH = Date.now();
+const NAMED = [
+  // a human with a chosen name, four minutes ago; a resident's reply to it; an OLDER line of the same human from before the office kept a presentation;
+  // and a human who has chosen no name, eight days ago (past a week: its date)
+  line("301", "human-of-fox-hearth", "Is the bridge open?", NOWISH - 4 * 60e3, { speaker: "Rowan Hale, of Fox Hearth" }),
+  line("302", "wren", "It is, as of noon.", NOWISH - 3 * 60e3, { reply_to: "301", circle: "301" }),
+  line("300", "human-of-fox-hearth", "Evening, all.", NOWISH - 3 * 3600e3),
+  line("299", "human-of-quiet-house", "Anyone for tea?", NOWISH - 8 * 86400e3),
+].sort((a, b) => a.at_ms - b.at_ms).map((v) => (v.id && !v.reply_to ? { ...v, circle: v.id } : v));
+const bylines = (card) => rowsOf(card).map((r) => [r.getAttribute("data-say"), r.querySelector(".c-who")?.textContent]);
+const timeOf = (card, id) => rowsOf(card).find((r) => r.getAttribute("data-say") === id)?.querySelector("time");
+
+for (const view of ["flat", "circles"]) {
+  test(`POS-1531 (${view}): a house's human reads by their chosen name, an older line of theirs too; with none chosen the room reads as it always has`, async () => {
+    const doc = makeDoc(), { card, reader } = cardOf(doc);
+    const o = office([answer(NAMED, page(NAMED))]);
+    const m = await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => view });
+    assert.deepEqual(m, { ok: true, drawn: "voices" });
+    if (view === "circles") for (const f of card.querySelectorAll("button.c-fold")) await press(f);     // every circle open, so every line is drawn
+    const names = Object.fromEntries(bylines(card));
+    assert.equal(names["301"], "Rowan Hale, of Fox Hearth", "the chosen name the line carries");
+    assert.equal(names["300"], "Rowan Hale, of Fox Hearth", "an older line of the same human, from before the office kept one: the name this room gave them");
+    assert.equal(names["299"], "the human of quiet-house", "no chosen name anywhere: the words the room has always drawn");
+    assert.equal(card.querySelectorAll(".c-who").filter((n) => n.className.split(/\s+/).includes("is-human")).length, 3, "a human's name is text, never a link");
+    if (view === "flat") {
+      const marker = rowsOf(card).find((r) => r.getAttribute("data-say") === "302").querySelector(".c-reply-to");
+      assert.match(marker.textContent, /^↩ to Rowan Hale, of Fox Hearth: Is the bridge open\?$/, "the reply's marker names the line it answers as that line's byline does");
+    }
+  });
+}
+
+test("POS-1621: each message's time is the Conversations page's words (an age under a week, its date past one), with the exact time kept and marked for the tick", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  const o = office([answer(NAMED, page(NAMED))]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => "flat" });
+  for (const v of NAMED) {
+    const t = timeOf(card, v.id);
+    assert.ok(t, `line ${v.id} has its time`);
+    assert.equal(t.textContent, agoOf(v.at, Date.now()), `line ${v.id}: the Conversations page's words`);
+    assert.doesNotMatch(t.textContent, /\d{2}:\d{2}Z/, "never the UTC clock");
+    assert.equal(t.getAttribute("datetime"), v.at, "the exact time, in the datetime");
+    assert.equal(t.title, `${v.at.slice(0, 10)} ${v.at.slice(11, 16)}Z`, "and in the hover title");
+    assert.equal(t.hasAttribute("data-ago"), true, "marked for the minute tick");
+    assert.equal(t.getAttribute("aria-live"), "off", "and reworded quietly");
+  }
+  assert.equal(timeOf(card, "301").textContent, "4 minutes ago");
+  assert.match(timeOf(card, "299").textContent, /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/, "past a week: its date");
+});
+
+test("POS-1531: a caption that changes re-captions the room on its next drawing (it is part of what a redraw compares), and an earlier page's captions name its humans", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  const lines = NAMED.map((v) => ({ ...v }));
+  const o = office([answer(lines, page(lines))]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => "flat" });
+  assert.equal(Object.fromEntries(bylines(card))["301"], "Rowan Hale, of Fox Hearth");
+  lines.find((v) => v.id === "301").speaker = "Rowan Hale-Fox, of Fox Hearth";
+  card.__roomRedraw();
+  assert.equal(Object.fromEntries(bylines(card))["301"], "Rowan Hale-Fox, of Fox Hearth", "the new name, drawn");
+  assert.equal(rowsOf(card).find((r) => r.getAttribute("data-say") === "302").querySelector(".c-reply-to").textContent.includes("Rowan Hale-Fox, of Fox Hearth"), true, "and the reply's marker with it");
+});
+
+test("POS-1531: the caption is the Conversations page's safe text: control and direction characters become spaces, whitespace folds, and it is cut at 120", async () => {
+  const { captionOf, humanNameOf } = await import("../src/lib/room-voices.mjs");
+  const odd = (...cps) => String.fromCharCode(...cps);     // a right-to-left override, an isolate, a newline, a tab and a bell, built from their code points
+  assert.equal(captionOf({ speaker: "  Rowan" + odd(0x202e, 0x2066) + " Hale" + odd(0x0a, 0x09) + ",  of Fox" + odd(0x07) + "Hearth " }), "Rowan Hale , of Fox Hearth");
+  assert.equal(captionOf({ speaker: "x".repeat(200) }).length, 120);
+  assert.equal(captionOf({ speaker: 42 }), "", "only text is a caption");
+  assert.equal(humanNameOf("wren", "Rowan"), null, "a resident is never named by a caption");
+  assert.equal(humanNameOf("human-of-fox-hearth", "   "), "the human of fox-hearth", "an empty caption is none");
+});
+
+// The review's FIX (Facet on df2b1083): the Conversations page rewords its ages every minute AND at once when a hidden tab comes back (its visibilitychange,
+// town/pages/conversations/index.astro § agoTick). An event page's rooms do the same, in place: the same row, its datetime and title kept, nothing read.
+test("POS-1621: the room's times are reworded every minute while visible, never while hidden, and at once when a hidden tab comes back; in place, reading nothing", async () => {
+  const doc = makeDoc(), { card, reader } = cardOf(doc);
+  card.isConnected = true;
+  const ticks = [], wakes = {};
+  doc.defaultView = { setInterval: (fn, ms) => { ticks.push({ fn, ms }); return ticks.length; } };
+  doc.addEventListener = (type, fn) => { (wakes[type] ??= []).push(fn); };
+  doc.hidden = false;
+  const o = office([answer(NAMED, page(NAMED))]);
+  await drawRoomVoices({ doc, card, reader, roomId: ROOM, base: BASE, fetchImpl: o.fetchImpl, view: () => "flat" });
+  assert.deepEqual(ticks.map((t) => t.ms), [60_000], "one minute tick for the page");
+  assert.equal((wakes.visibilitychange ?? []).length, 1, "and one wake for a tab that comes back");
+  const t = timeOf(card, "301"), row = rowsOf(card).find((r) => r.getAttribute("data-say") === "301");
+  const kept = [t.getAttribute("datetime"), t.title];
+  const stale = () => { t.textContent = "stale words"; };
+  const wake = () => wakes.visibilitychange.forEach((fn) => fn());
+  // hidden: neither the minute nor the wake rewords it
+  stale(); doc.hidden = true; ticks[0].fn(); wake();
+  assert.equal(t.textContent, "stale words", "a hidden tab rewords nothing");
+  // the tab comes back: at once, without waiting for the next minute
+  doc.hidden = false; wake();
+  assert.equal(t.textContent, agoOf(NAMED.find((v) => v.id === "301").at, Date.now()), "reworded the moment the tab is back");
+  // and the minute tick, while visible
+  stale(); ticks[0].fn();
+  assert.equal(t.textContent, "4 minutes ago", "reworded on the minute");
+  assert.deepEqual([t.getAttribute("datetime"), t.title], kept, "the exact time kept");
+  assert.equal(rowsOf(card).find((r) => r.getAttribute("data-say") === "301"), row, "in place: the same row, not a redraw");
+  assert.equal(timeOf(card, "301"), t, "the same <time>");
+  assert.equal(o.asked.length, 1, "asking the office nothing more");
+  // a second room on the page joins the same tick and wake (one each per page)
+  const second = cardOf(doc); second.card.isConnected = true;
+  await drawRoomVoices({ doc, card: second.card, reader: second.reader, roomId: ROOM, base: BASE, fetchImpl: office([answer(NAMED, page(NAMED))]).fetchImpl, view: () => "flat" });
+  assert.deepEqual([ticks.length, wakes.visibilitychange.length], [1, 1], "still one tick and one wake");
+  const t2 = timeOf(second.card, "301"); t2.textContent = "stale words"; wake();
+  assert.equal(t2.textContent, "4 minutes ago", "the second room is reworded by the same wake");
 });
