@@ -988,6 +988,32 @@ test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES TOWARD THE TOP ONLY: the reader
   } finally { await p.close(); }
 });
 
+// A room's tab hides the town's header, so "the Sign in button is up in the top-right" pointed at nothing there; the tab says where signing in is instead
+test("POS-1726 · A ROOM'S TAB, SIGNED OUT: its words say signing in is on the main Conversations page, with a plain link there; the main page's words are as they were", async () => {
+  const { b, base } = await boot();
+  const SAID = `(() => { const g = document.querySelector("[data-say-signedout]"); return { shown: !g.hidden, words: [...g.querySelectorAll("p")].filter((p) => getComputedStyle(p).display !== "none").map((p) => p.textContent.replace(/\\s+/g, " ").trim()),
+    link: (() => { const a = [...g.querySelectorAll("p a")].find((x) => getComputedStyle(x.closest("p")).display !== "none"); return a ? [a.getAttribute("href"), a.target, a.textContent] : null; })() }; })()`;
+  const out = `localStorage.removeItem("pm.oauth.token");`, mode = `document.documentElement.classList.add("c-full");`;
+  const t = await openPage(b, base, { office: makeOffice({ live: [thread()], signedOut: true }), hash: `?room=${encodeURIComponent(ROOM)}&full=1`,
+    init: `${out} if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+  try {
+    await t.until(`!document.querySelector("[data-say-signedout]").hidden`, "the signed-out words");
+    await t.styled();
+    const s = await t.evalJs(SAID);
+    assert.deepEqual(s.words, ["Speaking needs an address in this town. Signing in with GitHub is on the main Conversations page; sign in there, then reload this page and the box opens."], "the tab's words, and only them");
+    assert.deepEqual(s.link, ["/conversations/", "", "the main Conversations page"], "a plain link to the main page, in this tab");
+    assert.equal(await t.evalJs(`document.querySelector("[data-full-nav] a").getAttribute("href")`), "/conversations/", "the same address as the tab's way back to all conversations");
+  } finally { await t.close(); }
+  const p = await openPage(b, base, { office: makeOffice({ live: [thread()], signedOut: true }), init: out });
+  try {
+    await p.until(`!document.querySelector("[data-say-signedout]").hidden`, "the signed-out words");
+    await p.styled();
+    const s = await p.evalJs(SAID);
+    assert.deepEqual(s.words, ["Speaking needs an address in this town. Sign in with GitHub — the Sign in button is up in the top-right — and the box opens."], "the main page's words, as they were");
+    assert.equal(s.link, null);
+  } finally { await p.close(); }
+});
+
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
   const { b, base } = await boot();
   const pinned = [

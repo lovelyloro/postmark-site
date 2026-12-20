@@ -159,9 +159,15 @@ for (const r of residentRoll as any[]) {
 
       <!-- SIGNED OUT — the header pill's own sign-in, never a second flow -->
       <div class="c-say-gate" data-say-signedout hidden>
-        <p>
+        <p data-say-signedout-main>
           Speaking needs an address in this town. Sign in with <b>GitHub</b> — the
           <b>Sign in</b> button is up in the top-right — and the box opens.
+        </p>
+        <!-- POS-1726: a room's own tab hides the town's header, so there is no button up in the top-right there; the tab says where signing in is instead
+             (shown by html.c-full alone: no script, no read) -->
+        <p data-say-signedout-tab>
+          Speaking needs an address in this town. Signing in with <b>GitHub</b> is on
+          <a href="/conversations/" data-say-signin-page>the main Conversations page</a>; sign in there, then reload this page and the box opens.
         </p>
         <button type="button" class="c-say-btn ghost" data-say-signin>Sign in ↗</button>
       </div>
@@ -3200,6 +3206,10 @@ for (const r of residentRoll as any[]) {
     .convo .c-say-gate p b { color: var(--pm-gold); }
     .convo .c-say-gate a { color: var(--pm-gold-bright); }
     .convo .c-say-gate .c-say-btn { margin-top: 0.8em; }
+    /* POS-1726: the signed-out words for the main page, and for a room's own tab (whose header, and its Sign in button, is hidden) */
+    .convo [data-say-signedout-tab] { display: none; }
+    html.c-full .convo [data-say-signedout-main] { display: none; }
+    html.c-full .convo [data-say-signedout-tab] { display: block; }
 
     .convo .c-say-as { display: flex; align-items: center; gap: 0.55em; flex-wrap: wrap; margin: 0 0 0.6em; }
     .convo .c-say-as-label {
