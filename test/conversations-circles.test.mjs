@@ -1641,27 +1641,27 @@ test("POS-1726 · EARLIER MESSAGES, THE READER MOVES ON: after earlier lines loa
 test("POS-1726 · EARLIER MESSAGES OUTLIVE THE SETTLING: a room that moves from live to Gone quiet keeps the earlier lines the reader loaded, and its button's count", async () => {
   const { b, base } = await boot(false);
   const state = { live: [longRoom()], closed: [], roomVoices: (before) => earlyPage(before) };
-  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  // (the pages of one run share a browser profile: a pin an earlier test left on this room would keep it in the pinned box, out of both lists)
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700, init: `try { localStorage.removeItem("pm.conversations.pinned"); } catch (e) { /* none */ }` });
   try {
     await p.until(`!!${MORE}`, "the button");
     await p.evalJs(`${MORE}.click(); true`);
     await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines");
     assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages");
+    // an ask of the list (a poll asked while another is out is folded into it; under a loaded run the harness's poll can be, so it asks again until seen)
+    const pollUntil = async (js, what) => { for (let i = 0; ; i++) { await p.poll(); try { await p.until(js, what, 5000); return; } catch (e) { if (i === 3) throw e; } } };
     // the room settles: the next answer carries it in the finished list, not the live one
     state.live = [];
     state.closed = [longRoom({ live: false })];
-    await p.poll();
-    await p.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"]') && !document.querySelector('[data-live] [data-thread="${ROOM}"]')`, "the room in Gone quiet");
+    await pollUntil(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"]') && !document.querySelector('[data-live] [data-thread="${ROOM}"]')`, "the room in Gone quiet");
     await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "the loaded lines, still there");
     assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages", "the button's count is as it was");
     assert.deepEqual(reads(state), [String(FLAT[0].at_ms)], "and nothing was read again");
     // and when the room is on the page no more, its lines go: it comes back with only what its read carries
     state.closed = [];
-    await p.poll();
-    await p.until(`!${CARD}`, "the room gone from the page");
+    await pollUntil(`!${CARD}`, "the room gone from the page");
     state.closed = [longRoom({ live: false })];
-    await p.poll();
-    await p.until(`!!${CARD} && ${ROWS}.length === ${FLAT.length}`, "the room again, with only its newest lines");
+    await pollUntil(`!!${CARD} && ${ROWS}.length === ${FLAT.length}`, "the room again, with only its newest lines");
     assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 20 earlier messages");
   } finally { await p.close(); }
 });
