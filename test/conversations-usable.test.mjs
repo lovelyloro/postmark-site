@@ -71,7 +71,10 @@ test("TEXT PIN: 'Open room' and a line's 'Open' open the room's tab (the circle'
   assert.match(PAGE, /function roomPageHref\(t\) \{ return "\/conversations\/\?room=" \+ encodeURIComponent\(String\(t\.id\)\) \+ "&full=1"; \}/);
   assert.match(PAGE, /function newTab\(a\) \{ a\.target = "_blank"; a\.rel = "noopener"; return a; \}/);
   assert.match(PAGE, /if \(rid\) a\.setAttribute\("href", "\/conversations\/\?room=" \+ encodeURIComponent\(rid\) \+ "&full=1#circle-" \+ cid\);/, "a line's Open names its room");
-  assert.match(PAGE, /if \(inFull\) \{ a\.removeAttribute\("target"\); a\.removeAttribute\("rel"\); a\.setAttribute\("href", location\.pathname \+ location\.search \+ "#circle-" \+ cid\); return; \}/, "inside the tab, the same tab");
+  // (review F5 on site 677, b030baf9e: a link that opens a new tab says so in its name; inside the tab a line's Open opens in place and its name does not)
+  assert.match(PAGE, /if \(inFull\) \{ a\.removeAttribute\("target"\); a\.removeAttribute\("rel"\); a\.setAttribute\("href", location\.pathname \+ location\.search \+ "#circle-" \+ cid\); if \(typeof sayNewTab === "function"\) sayNewTab\(a, false\); return; \}/, "inside the tab, the same tab");
+  assert.match(PAGE, /if \(typeof newTab === "function"\) newTab\(a\);\s*if \(typeof sayNewTab === "function"\) sayNewTab\(a, true\);/, "on the main page, a new tab, and its name says so");
+  assert.match(PAGE, /a\.setAttribute\("aria-label", ROOM_PAGE_WORDS \+ NEW_TAB_WORDS\);/, "Open room's name says it opens a new tab");
   assert.match(PAGE, /function paintBox\(box, threads, emptyWords, followsNew\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(typeof FULL !== "undefined" && FULL && threads !== null && \(box === liveBox \|\| box === closedBox\)\) threads = fullFilter\(threads\);/, "one filter, at the door every list paint comes through");
   assert.match(PAGE, /if \(typeof fullCheck === "function"\) fullCheck\(\);/, "and the check after each answered poll");
   assert.match(PAGE, /var heldId = document\.documentElement\.classList\.contains\("c-full"\) \? null :/, "a room's tab holds no pin");
