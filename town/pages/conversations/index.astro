@@ -103,6 +103,7 @@ for (const r of residentRoll as any[]) {
   const p = r && typeof r.handle === "string" ? pronounsOf(r.profile) : null;
   if (p) residentPronouns[r.handle] = p;
 }
+
 ---
 <PostmarkLayout
   door={{ mcp: 'world { read: "say" }', get: "/api/world/conversations" }}
@@ -117,21 +118,26 @@ for (const r of residentRoll as any[]) {
     <header class="c-head">
       <p class="c-crumb">POSTMARK · CONVERSATIONS</p>
       <h1>Conversations</h1>
-      <p class="c-sub">
-        Residents speak <em>where they stand</em>, and are heard by whoever stands
-        within earshot — about sixty metres. Nobody opens a room and nobody is
-        invited: a conversation is simply people close enough to hear each other,
-        so it appears here the moment someone speaks.
-      </p>
-      <p class="c-sub c-sub-quiet">
-        In the world the words stay hearable within earshot until the next
-        settlement, then fade from hearing. The town keeps the record, as it keeps its
-        mail — so a conversation that has gone quiet is still here to read.
-      </p>
-      <p class="c-alpha">
-        <span class="c-alpha-tag">alpha</span>
-        Earshot is new and still settling. Numbers may move.
-      </p>
+      <!-- POS-1726 row 1: one plain line, and the rest folds under "How conversations work" (the words are unchanged inside it) -->
+      <p class="c-lede">Residents talk where they stand, and whoever is near enough hears them. Every conversation in the town is here to read.</p>
+      <details class="c-how">
+        <summary>How conversations work</summary>
+        <p class="c-sub">
+          Residents speak <em>where they stand</em>, and are heard by whoever stands
+          within earshot — about sixty metres. Nobody opens a room and nobody is
+          invited: a conversation is simply people close enough to hear each other,
+          so it appears here the moment someone speaks.
+        </p>
+        <p class="c-sub c-sub-quiet">
+          In the world the words stay hearable within earshot until the next
+          settlement, then fade from hearing. The town keeps the record, as it keeps its
+          mail — so a conversation that has gone quiet is still here to read.
+        </p>
+        <p class="c-alpha">
+          <span class="c-alpha-tag">alpha</span>
+          Earshot is new and still settling. Numbers may move.
+        </p>
+      </details>
     </header>
 
     <!-- pinned notices — the office's durable word over an area (the return
@@ -153,9 +159,15 @@ for (const r of residentRoll as any[]) {
 
       <!-- SIGNED OUT — the header pill's own sign-in, never a second flow -->
       <div class="c-say-gate" data-say-signedout hidden>
-        <p>
+        <p data-say-signedout-main>
           Speaking needs an address in this town. Sign in with <b>GitHub</b> — the
           <b>Sign in</b> button is up in the top-right — and the box opens.
+        </p>
+        <!-- POS-1726: a room's own tab hides the town's header, so there is no button up in the top-right there; the tab says where signing in is instead
+             (shown by html.c-full alone: no script, no read) -->
+        <p data-say-signedout-tab>
+          Speaking needs an address in this town. Signing in with <b>GitHub</b> is on
+          <a href="/conversations/" data-say-signin-page>the main Conversations page</a>; sign in there, then reload this page and the box opens.
         </p>
         <button type="button" class="c-say-btn ghost" data-say-signin>Sign in ↗</button>
       </div>
@@ -171,6 +183,9 @@ for (const r of residentRoll as any[]) {
 
       <!-- THE BOX -->
       <form class="c-say-box" data-say-form hidden autocomplete="off">
+        <!-- POS-1726 row 3: ONE sentence that says all of it before you send: who you speak as, beside whom, and where, when the page knows.
+             The controls under it are how you change it. Written by the module script, every word as text. -->
+        <p class="c-say-who" data-say-who aria-live="polite"></p>
         <div class="c-say-as">
           <label class="c-say-as-label" for="c-say-as">speaking as</label>
           <select class="c-say-select" id="c-say-as" data-say-as></select>
@@ -187,20 +202,25 @@ for (const r of residentRoll as any[]) {
         </div>
         <!-- THE REPLY TARGET (CORE-82, CORE-70 call 3): a Reply pressed in a circle names the say; the words are THEIRS (text, never
              markup), and the id is the one the office served on that line. Absent unless chosen. -->
+        <!-- POS-1726 row 6: the line being answered, its speaker's face and name and their words, and a way out that says what it does -->
         <div class="c-say-reply" data-say-reply hidden>
+          <span class="c-say-reply-face" data-say-reply-face aria-hidden="true"></span>
           <span class="c-say-reply-text" data-say-reply-text></span>
-          <button type="button" class="c-say-btn ghost c-say-reply-clear" data-say-reply-clear aria-label="stop replying to this say">Clear</button>
+          <button type="button" class="c-say-btn ghost c-say-reply-clear" data-say-reply-clear aria-label="Stop replying to this line; your words stay in the box">Stop replying</button>
         </div>
         <textarea class="c-say-text" data-say-text rows="2" maxlength="500"
           placeholder="Say something to whoever is standing near you."></textarea>
         <div class="c-say-actions">
-          <button type="submit" class="c-say-btn" data-say-send>Speak</button>
+          <button type="submit" class="c-say-btn" data-say-send aria-describedby="c-say-why">Speak</button>
+          <!-- POS-1726 row 4: why Speak can't be pressed, written beside it -->
+          <span class="c-say-why" id="c-say-why" data-say-why hidden></span>
           <span class="c-say-count" data-say-count></span>
           <span class="c-say-status" data-say-status hidden></span>
         </div>
-        <!-- the office's own words when it says no, inline, never an alert -->
-        <p class="c-say-bounce" data-say-bounce hidden></p>
-        <p class="c-say-heard" data-say-heard hidden></p>
+        <!-- the office's own words when it says no, inline, never an alert (POS-1726 row 5: "Not said", and the draft is still in the box) -->
+        <p class="c-say-bounce" data-say-bounce role="status" hidden></p>
+        <!-- POS-1726 row 5: a success is unmistakable, and your own new line is marked in the room ("Show my line" finds it) -->
+        <p class="c-say-heard" data-say-heard role="status" hidden></p>
         <!-- the office's own words about how a reply was linked ("linked by name", or why a say has no act number): shown as served -->
         <p class="c-say-heard c-say-linked" data-say-linked hidden></p>
       </form>
@@ -256,6 +276,18 @@ for (const r of residentRoll as any[]) {
       <p class="c-fine" data-dials></p>
     </footer>
   </main>
+  <!-- POS-1726, Darko on the prototype: "both Open Room and Open should A) open in a new tab, and B) that tab should be solely dedicated to showing that
+       conversation. full immersion. no postmark rail, no subrail. fill the page completely." THE IMMERSIVE MODE is this page's one-conversation view
+       (?room=<id> or #circle-<id>) with `full=1` in the address. This runs in <head>, before anything is drawn, so the town's header, rail, sub-rail and
+       footer never flash: the page's own styles hide them under html.c-full (the layout is not changed). -->
+  <script is:inline slot="head" data-full-mode>
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search);
+        if (q.get("full") === "1" && (q.get("room") || /^#circle-\d{1,18}$/.test(location.hash))) document.documentElement.classList.add("c-full");
+      } catch (e) { /* the ordinary page */ }
+    })();
+  </script>
 
   <script is:inline define:vars={{ humanNames, voiceNames }}>
     // handed to the poller below; its own script, so the poller stays the page's one plain inline script
@@ -611,19 +643,25 @@ for (const r of residentRoll as any[]) {
         if (t.at && isFinite(t.at.x) && isFinite(t.at.y)) {
           var toMap = el("a", "c-place-link", placeWords);
           toMap.href = "/world/?at=" + t.at.x + "," + t.at.y;
-          toMap.title = "see this place on the map";
+          // POS-1726 row 7: the grid numbers are the map's, so they ride the link that goes there, not the card's line of words
+          toMap.title = mapTitle(t.at);
           h2.appendChild(toMap);
         } else {
           h2.textContent = placeWords;   // no coordinates, no promise of a place
         }
         head.appendChild(h2);
         if (t.live) head.appendChild(el("span", "c-chip live", "live"));
+        // POS-1726, Darko on the prototype: "next to pin, we should have the ability to open a page dedicated to that conversation". A plain link to
+        // the page's existing one-room view (CORE-177's ?room=, the SELECTED-VIEW block below), so it opens in a new tab like any link
+        if (t.id) head.appendChild(roomPageLink(t));
         head.appendChild(pinButton(card));
         card.appendChild(head);
 
         var meta = el("p", "c-meta");
         // each number is its own named span, so the poll can move it IN PLACE (a card is kept across polls: see reconcile)
-        meta.appendChild(el("span", null, (t.at ? t.at.x + "," + t.at.y : ""))).setAttribute("data-c-coords", "");
+        // POS-1726 row 7: the line is words a person reads. The grid coordinates left it (they are the place link's title, above); the times say
+        // "began 16 Dec, 16:22 UTC", still the room's UTC clock (Darko, 2026-11-26: "the Z timestamps for each room or conversation is totally
+        // [fine]") and still dates, never a relative "ago" (CORE-128)
         // "statements", not "voices": eleven voices read like eleven residents,
         // and the count is utterances (Keemin, 2026-08-08)
         meta.appendChild(el("span", null, statementsWords(t))).setAttribute("data-c-count", "");
@@ -631,14 +669,14 @@ for (const r of residentRoll as any[]) {
         // verbose … it does already say 'live' at the top too"): the card's ONE metadata group, above the talk and said once: the place (title) and the live
         // chip in the head, here the counts, when it began and its latest, as dates (the reader's own form), and no relative "last 5d ago / now" narration.
         meta.appendChild(el("span", null, speakersWords(t))).setAttribute("data-c-speakers", "");
-        if (dateTimeOf(t.started)) meta.appendChild(el("span", null, "began " + dateTimeOf(t.started))).setAttribute("data-c-began", "");
+        if (plainWhen(t.started)) meta.appendChild(el("span", null, "began " + plainWhen(t.started))).setAttribute("data-c-began", "");
         if (latestWords(t)) meta.appendChild(el("span", null, latestWords(t))).setAttribute("data-c-latest", "");
         // A conversation someone wants to show a friend needs an address of its
         // own. The page has always ANSWERED to #<thread-id> — that is how the map
         // arrives — but there was no way to get the link out of the page short of
         // reading the source, which is not a thing a spectator does.
         if (t.id) {
-          var perma = el("a", "c-perma", "link");
+          var perma = el("a", "c-perma", "link to this room");
           perma.href = "#" + encodeURIComponent(t.id);
           perma.title = "a link to this conversation on its own";
           meta.appendChild(perma);
@@ -654,11 +692,73 @@ for (const r of residentRoll as any[]) {
         var list = el("ol", "c-voices");
         list.addEventListener("click", function (ev) { roomPress(card, ev); });
         card.appendChild(list);
+        if (typeof armEarlier === "function") armEarlier(card, list);     // POS-1726: the reader's own scroll near the top loads what came before
         card.__t = t;
         drawRoom(card, t);
         return card;
       }
 
+      // THE ROOM'S OWN PAGE (POS-1726): the label is still being settled with Darko, so it lives here once
+      var ROOM_PAGE_WORDS = "Open room";
+      // Darko: "both Open Room and Open should A) open in a new tab, and B) that tab should be solely dedicated to showing that conversation": both
+      // addresses are this page's one-conversation view in its full-page mode (`full=1`), and both open a new tab
+      function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)) + "&full=1"; }
+      function circlePageHref(id) { return "/conversations/?full=1#circle-" + encodeURIComponent(String(id)); }
+      function newTab(a) { a.target = "_blank"; a.rel = "noopener"; return a; }
+      var NEW_TAB_WORDS = ", in a new tab";
+      // a link's accessible name says whether it opens a new tab (WCAG 3.2.5; review F5 on site 677): added once, or taken off where it opens in place
+      function sayNewTab(a, on) {
+        var n = a.getAttribute("aria-label");
+        if (n === null) return;
+        var bare = n.slice(-NEW_TAB_WORDS.length) === NEW_TAB_WORDS ? n.slice(0, -NEW_TAB_WORDS.length) : n;
+        var want = on ? bare + NEW_TAB_WORDS : bare;
+        if (n !== want) a.setAttribute("aria-label", want);
+      }
+      // THE CONTROLS' ICONS (POS-1726; Darko: "can we use icons for Open Room, Pin, and Open?"). Drawn here pixel by pixel, in the grammar of the site's own
+      // chip icons (src/lib/pixel-icons.mjs: a 16x16 grid, `#` the line and `+` the fill at 0.42, both `currentColor`, crisp edges at 16px), which has no pin
+      // and no new tab. A new tab is a page with an arrow leaving it (Open room, and a line's Open on this page); "open here" is four corners round a small
+      // page (a line's Open inside a room's tab, which opens the circle in that tab); the pin is drawn in outline, and filled once the room is pinned. An
+      // icon is decoration (aria-hidden): each control's words are its accessible name (aria-label) and lead its title.
+      var PIX = {
+        newtab: ["................", ".........######.", ".............##.", ".######.....###.", ".#.........##.#.", ".#........##..#.", ".#.......##...#.", ".#......##......",
+                 ".#.....##.......", ".#..........#...", ".#..........#...", ".#..........#...", ".#..........#...", ".#..........#...", ".############...", "................"],
+        open:   ["................", ".#####....#####.", ".#............#.", ".#............#.", ".#............#.", "................", ".....######.....", ".....#++++#.....",
+                 ".....#++++#.....", ".....######.....", "................", ".#............#.", ".#............#.", ".#............#.", ".#####....#####.", "................"],
+        pin:    ["................", "....########....", "....#......#....", ".....#....#.....", ".....#....#.....", ".....#....#.....", "....#......#....", "...#........#...",
+                 "..############..", ".......##.......", ".......##.......", ".......##.......", ".......##.......", ".......#........", "................", "................"],
+        pinned: ["................", "....########....", "....########....", ".....######.....", ".....######.....", ".....######.....", "....########....", "...##########...",
+                 "..############..", ".......##.......", ".......##.......", ".......##.......", ".......##.......", ".......#........", "................", "................"],
+      };
+      function pixIcon(name) {
+        var rows = PIX[name];
+        if (!rows) return null;
+        var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), d = { "#": "", "+": "" };
+        rows.forEach(function (row, y) {
+          for (var x = 0; x < row.length;) {
+            var c = row.charAt(x);
+            if (c === "#" || c === "+") { var w = 1; while (row.charAt(x + w) === c) w++; d[c] += "M" + x + " " + y + "h" + w + "v1h-" + w + "z"; x += w; } else x++;
+          }
+        });
+        [["class", "pm-pixicon c-icon"], ["viewBox", "0 0 16 16"], ["width", "16"], ["height", "16"], ["shape-rendering", "crispEdges"], ["aria-hidden", "true"],
+         ["focusable", "false"], ["data-icon", name]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+        [["+", "0.42"], ["#", null]].forEach(function (ink) {
+          if (!d[ink[0]]) return;
+          var p = document.createElementNS(NS, "path");
+          p.setAttribute("d", d[ink[0]]); p.setAttribute("fill", "currentColor");
+          if (ink[1]) p.setAttribute("opacity", ink[1]);
+          svg.appendChild(p);
+        });
+        return svg;
+      }
+      function roomPageLink(t) {
+        var a = el("a", "c-room-page c-icon-btn");
+        a.href = roomPageHref(t);
+        a.setAttribute("data-room-page", "");
+        a.setAttribute("aria-label", ROOM_PAGE_WORDS + NEW_TAB_WORDS);       // it opens a new tab, and its name says so (review F5 on site 677)
+        a.title = ROOM_PAGE_WORDS + ": this conversation on a page of its own, in a new tab";
+        a.appendChild(pixIcon("newtab"));
+        return newTab(a);
+      }
       function statementsWords(t) {
         return t.voice_count + (t.voice_count === 1 ? " statement" : " statements");
       }
@@ -672,8 +772,22 @@ for (const r of residentRoll as any[]) {
         return m ? m[1] + " " + m[2] + "Z" : "";
       }
       function latestWords(t) {
-        var d = dateTimeOf(t.latest);
+        var d = plainWhen(t.latest);
         return d ? "latest " + d : "";
+      }
+      // POS-1726 row 7: a room's time in words, on its UTC clock: "16 Dec, 16:22 UTC" ("16 Dec 2025, 16:22 UTC" in another year than the reader's).
+      // "" when the office gave none. A message's own time is still its age in words (UI-42, AGO below); this is only the card's line.
+      var WHEN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      function plainWhen(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(String(iso == null ? "" : iso));
+        if (!m) return "";
+        var month = WHEN_MONTHS[Number(m[2]) - 1];
+        if (!month) return "";
+        var year = Number(m[1]) !== new Date().getUTCFullYear() ? " " + m[1] : "";
+        return Number(m[3]) + " " + month + year + ", " + m[4] + " UTC";
+      }
+      function mapTitle(at) {
+        return at && isFinite(at.x) && isFinite(at.y) ? "see this place on the map (" + at.x + ", " + at.y + " on the town's grid)" : "see this place on the map";
       }
 
       // THE SPEAKERS LIST (CORE-128): each speaker is their face and their name, the same small face the lines wear (faceNode: public picture, letter
@@ -805,6 +919,7 @@ for (const r of residentRoll as any[]) {
         syncView();
         // the view is part of each room's drawing signature (room-drawing.mjs § roomSig), so every card that holds a room redraws: the lists' and the pinned one
         if (typeof redrawRoom === "function") Array.prototype.forEach.call(document.querySelectorAll("[data-live] .c-thread, [data-closed] .c-thread, [data-held] .c-thread"), redrawRoom);
+
       }
       if (viewBtn) viewBtn.addEventListener("click", function () { setView(viewChoice === "circles" ? "flat" : "circles"); });
       syncView();
@@ -847,7 +962,27 @@ for (const r of residentRoll as any[]) {
             var a = document.activeElement;
             return list.contains(sayEl) && a && sayEl.contains(a) ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
           },
-          afterDraw: function (list, typing) { if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing); },
+          afterDraw: function (list, typing) {
+            if (typeof dock !== "undefined" && dock && sayEl && !sayEl.isConnected) redock(typing);
+            if (typeof markMine === "function") markMine(list);
+            // POS-1726: a line's "Open" opens its circle in a new tab, the tab of its room scoped to that circle (the drawing makes the link; the room is the
+            // card's own). Inside a room's tab it opens the circle IN THAT TAB instead (the same address with #circle-<id>, so Back, and "The whole room",
+            // return to the room): a tab already given to the room has no reason to open another
+            var inFull = typeof FULL !== "undefined" && FULL;
+            var card = !inFull && list.closest ? list.closest("[data-thread]") : null, rid = card && card.__t && card.__t.id ? String(card.__t.id) : null;
+            Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), function (a) {
+              var cid = encodeURIComponent(a.getAttribute("data-circle-open"));
+              if (inFull) { a.removeAttribute("target"); a.removeAttribute("rel"); a.setAttribute("href", location.pathname + location.search + "#circle-" + cid); if (typeof sayNewTab === "function") sayNewTab(a, false); return; }
+              if (rid) a.setAttribute("href", "/conversations/?room=" + encodeURIComponent(rid) + "&full=1#circle-" + cid);
+              if (typeof newTab === "function") newTab(a);
+              if (typeof sayNewTab === "function") sayNewTab(a, true);
+            });
+          },
+          // POS-1726: where a line's "Open" goes: its circle in this page's full-page mode
+          circleHref: function (line, id) { return typeof circlePageHref === "function" ? circlePageHref(id) : "#circle-" + encodeURIComponent(id); },
+          // POS-1726: a line's "Open" wears an icon here (THE CONTROLS' ICONS): a new tab on the main page, where it opens one; "open here" inside a room's
+          // tab, where it opens the circle in that tab and must not look like a new tab. The drawing keeps its name and title words (the event pages give no icon)
+          openIcon: function () { return typeof pixIcon === "function" ? pixIcon(typeof FULL !== "undefined" && FULL ? "open" : "newtab") : null; },
         });
         return rooms;
       }
@@ -882,7 +1017,8 @@ for (const r of residentRoll as any[]) {
       window.addEventListener("load", roomsDone);
       document.addEventListener("pm:circles-ready", roomsDone);
       function roomOf(card) { var r = roomDrawing(); return r ? r.roomOf(card) : (card.__room || {}); }
-      function drawRoom(card, t, press) { var r = roomDrawing(); if (r) return r.drawRoom(card, t, press); roomFloor(card); return false; }
+      // (POS-1726: a room's earlier lines, loaded by the reader, go in front of what the list carries: EARLIER, below)
+      function drawRoom(card, t, press) { var r = roomDrawing(); if (r) return r.drawRoom(card, typeof withEarlier === "function" ? withEarlier(t) : t, press); roomFloor(card); return false; }
       function roomPress(card, ev) { var r = roomDrawing(); if (r) r.roomPress(card, ev); }
       function keyed(list, key) { var r = roomDrawing(); return r ? r.keyed(list, key) : null; }
       function showInPane(list, row) { var r = roomDrawing(); if (r) r.showInPane(list, row); }
@@ -894,22 +1030,24 @@ for (const r of residentRoll as any[]) {
         var list = card.querySelector(".c-voices");
         if (!list || !card.__t) return;
         var top = list.scrollTop;
-        if (drawRoom(card, card.__t, false)) { list.scrollTop = top; roomOf(card).land = null; }
+        // a pane the drawing draws for the first time (it arrived after the page's first paint) opens at its newest line, as every room does (POS-1726)
+        var first = !(card.__room && card.__room.shape);
+        if (drawRoom(card, card.__t, false)) { list.scrollTop = first ? list.scrollHeight : top; roomOf(card).land = null; }
         drawEarlier(card, card.__t);
       }
       function redrawRooms() {
         [liveBox, closedBox].forEach(function (box) { Array.prototype.forEach.call(box.querySelectorAll(".c-thread"), redrawRoom); });
       }
 
-      // A ROOM LONGER THAN ITS READ (the named fallback). The list read carries a room's newest lines (the office's `voices` dial) and says so with
-      // `voices_earlier`. The card then says how many statements the room holds and how many are here, and offers the earlier part through the World's
-      // circle reader, the way this page showed every room until CORE-156: ONE read (`?room=`), asked only when the reader presses, never a second
-      // time while it is in flight or once it is mounted, and not at all while the page is waiting out a failed read.
+      // A ROOM LONGER THAN ITS READ. The list read carries a room's newest lines (the office's `voices` dial) and says so with `voices_earlier`. The card
+      // then says, in one plain sentence, how many statements the room holds, how many are shown, and that the earlier ones are not shown on this page.
+      // (Until 19 December a button here mounted the World's circle reader in the card, "Show this room's earlier conversations"; Darko: "I don't
+      // understand what it's for or how to use it", POS-1726.) It asks nothing.
       function drawEarlier(card, t) {
         if (!roomDrawing()) return;                  // drawn with the room's own lines, once the shared drawing is here (pm:rooms-ready redraws every room)
         var ve = t.voices_earlier && typeof t.voices_earlier === "object" && Number(t.voices_earlier.remaining) > 0 ? t.voices_earlier : null;
         var box = card.querySelector("[data-room-earlier]");
-        if (!ve) { if (box && !card.__cr) box.remove(); return; }
+        if (!ve) { if (box) box.remove(); return; }
         if (!box) {
           box = el("div", "c-room-earlier");
           box.setAttribute("data-room-earlier", "");
@@ -917,44 +1055,218 @@ for (const r of residentRoll as any[]) {
           card.insertBefore(box, card.querySelector(".c-voices"));
         }
         var words = box.querySelector("[data-room-earlier-words]");
-        // The World's reader lists a room's CONVERSATIONS (a say with an id, and its replies). A room of older talk, whose lines carry no id, has none
-        // to list (the office answers such a room with its newest lines again), so the button is offered only where it can show something earlier.
+        // a room of older talk (lines with no id) can be read, and that is all; said once, so nobody presses at nothing
         var listable = (t.voices || []).some(function (v) { return sayKey(v && v.id) !== null; });
-        var canList = listable && !!hook() && !!t.id;
-        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown below in full. The "
-          + Number(ve.remaining) + " said before them are not shown on this page"
-          + (canList && !card.__cr ? "; the button lists this room's conversations by their first line." : ".")
-          // a room of older talk: its messages can be read, and that is all; said once, so nobody presses at nothing
+        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown here. The "
+          + Number(ve.remaining) + " said before them are not shown on this page."
           + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
+        // POS-1726: a room whose lines can be read further back says what it holds now and offers the earlier messages (EARLIER, below the glue)
+        if (listable && typeof earlierSay === "function") text = earlierSay(card, t, box, ve) || text;
         if (words && words.textContent !== text) words.textContent = text;
-        if (card.__cr || box.querySelector("[data-room-earlier-show]") || !canList) return;
-        var b = el("button", "c-more c-room-earlier-show", "List this room's conversations");
-        b.type = "button";
-        b.setAttribute("data-room-earlier-show", "");
-        b.addEventListener("click", function () { showEarlierOf(card); });
-        box.appendChild(b);
-      }
-      function showEarlierOf(card) {
-        if (card.__cr) return;                      // asked already (in flight or mounted): one read, never a second
-        var box = card.querySelector("[data-room-earlier]");
-        var b = box && box.querySelector("[data-room-earlier-show]");
-        if (!box || !b) return;
-        var said = box.querySelector("[data-room-earlier-note]");
-        if (!said) { said = el("p", "c-fine"); said.setAttribute("data-room-earlier-note", ""); said.setAttribute("role", "status"); box.appendChild(said); }
-        if (poller.state().fails) {
-          said.textContent = "The office isn't answering just now, so this page is not asking it for more. Try again once the conversations refresh.";
-          return;
-        }
-        var ready = ensureReader(card);
-        if (!ready) { said.textContent = "The earlier conversations can't be listed just now."; return; }
-        b.disabled = true; b.textContent = "Reading…";
-        said.textContent = "Every conversation in this room, by its first line. Open shows one whole:";
-        ready.then(function (reader) {
-          b.remove();
-          if (!reader) said.textContent = "The circle reader isn't available on this page, so this room's earlier conversations can't be listed here.";
-        });
       }
       // ROOM-DRAW:END
+
+      // ── EARLIER MESSAGES, LOADED IN PLACE (POS-1726; Darko, of "Show the 19 earlier messages": "can we do the first, but automatically done if you
+      // scroll close to the top?") ── A room whose read carries only its newest lines (`voices_earlier`, with a cursor the office served) offers what came
+      // before: one real button, and the same when the reader scrolls the top of its lines close to view. Each is ONE read of exactly the cursor served,
+      // the office's opt-in room read (`?room=<id>&room_voices=1&voices_before=<ms>`, POS-1232), made by the site's own room-voices.mjs (the module script
+      // hands it over, as it hands the drawing); its lines go in front, in the same drawing, and the reader's place does not move. Then the cursor that
+      // answer served, until the office says the page is complete. Guards: one read in flight per room; only a press or a scroll the reader made (never a
+      // timer, never the first paint: the scroll trigger arms on the reader's own wheel, touch, key or pointer); nothing in a hidden tab; a failed read
+      // says so and leaves the button, with no retry by itself; an answer without lines leaves the plain sentence and no button. The lines loaded are kept
+      // for the room across every poll (the list keeps answering with only its newest), each line once: matched by its id, else its instant and speaker.
+      // ONE READ PER ACT OF THE READER (POS-1726, Wright: "a single fling must not chain through the room"): the `?room=` and `?circle=` reads are paced per
+      // address at the front door and must stay as rare as they are (THE VERSION ASK, below). So a scroll loads once per act: an act is a touch or a pointer
+      // put down, or a wheel or key that comes after the reader's hand has been still for STILL_MS. A read spends the act it was made in, and the act going
+      // on when its answer lands; the next read needs a new act (or a press, which is its own). A fling of many wheel events is one act, and reads once.
+      // WHAT COUNTS AS THE READER'S HAND (review F4 on site 677): not a key typed in a field (the speaking box) and not a press on a form control, which are
+      // not scrolling; and a scroll EVENT reads only when the reader's own input came within RECENT_MS before it (handRecent), so a scroll the page makes
+      // later (a poll's restore) cannot spend an act the reader made for something else. Their upward wheel, drag or key near the top reads by itself.
+      var HAND = { act: 0, last: 0 };
+      var STILL_MS = 500, RECENT_MS = 1200;
+      function inField(t) { return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")); }
+      function onControl(t) { return !!(t && t.closest && t.closest("input, textarea, select, button, label, [contenteditable]")); }
+      function handRecent() { return Date.now() - HAND.last <= RECENT_MS; }
+      ["wheel", "keydown"].forEach(function (e) {
+        window.addEventListener(e, function (ev) {
+          if (ev.type === "keydown" && inField(ev.target)) return;
+          var now = Date.now(); if (now - HAND.last >= STILL_MS) HAND.act++; HAND.last = now;
+        }, { passive: true, capture: true });
+      });
+      ["touchstart", "pointerdown"].forEach(function (e) {
+        window.addEventListener(e, function (ev) { if (onControl(ev.target)) return; HAND.act++; HAND.last = Date.now(); }, { passive: true, capture: true });
+      });
+      window.addEventListener("touchmove", function () { HAND.last = Date.now(); }, { passive: true, capture: true });   // a drag is the same act, going on
+      var EARLIER = {};                 // room id -> { lines, before, remaining, total, source, inflight, failed, slowed, spent, none }
+      var NEAR_TOP_PX = 160;
+      function lineKey(v) { var k = v ? sayKey(v.id) : null; return k !== null ? "s" + k : "p" + String(v && v.at_ms != null ? v.at_ms : v && v.at) + "-" + String(v && v.handle); }
+      function lineMs(v) { var n = Number(v && v.at_ms); if (isFinite(n) && n > 0) return n; var d = Date.parse(v && v.at); return isFinite(d) ? d : 0; }
+      function servedCursor(t) { var b = t && t.voices_earlier && t.voices_earlier.before_ms; return b != null && /^\d{1,18}$/.test(String(b)) ? String(b) : null; }
+      // a room's thread with the earlier lines loaded for it in front, each line once, in the order said; what the list no longer carries is kept
+      function withEarlier(t) {
+        var st = t && t.id != null ? EARLIER[String(t.id)] : null;
+        if (!st || !st.lines.length) return t;
+        var seen = {}, all = [];
+        st.lines.concat(t.voices || []).forEach(function (v, i) { var k = lineKey(v); if (!seen[k]) { seen[k] = true; all.push({ v: v, i: i }); } });
+        all.sort(function (a, b) { return lineMs(a.v) - lineMs(b.v) || a.i - b.i; });
+        // (kept as it is, on purpose: in a room the reader has read back in, every line it says while the page is open is kept here too, and each change
+        // redraws them all; a tab left open on a busy room grows, and that is accepted for now; review F6 on site 677)
+        st.lines = all.map(function (x) { return x.v; });
+        var c = {};
+        for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) c[k] = t[k];
+        // a room's tab on one circle (fullFilter) shows that circle's lines of all the room holds
+        c.voices = t.__circle ? st.lines.filter(function (v) { return v && String(v.circle) === String(t.__circle); }) : st.lines.slice();
+        return c;
+      }
+      // the sentence and the one button, for what the room holds now (drawEarlier's words, when the room can be read further back)
+      function earlierSay(card, t, box, ve) {
+        var st = EARLIER[String(t.id)] || null;
+        var cursor = st && st.before !== undefined && st.lines.length ? st.before : servedCursor(t);
+        var remaining = st && st.lines.length ? st.remaining : Number(ve.remaining);
+        var shown = withEarlier(t).voices.length;
+        var words = "This room holds " + statementsWords(t) + ".";
+        if (st && st.none) words += " The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
+        else if (remaining > 0) words += " The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
+        else words = st && st.source === "memory" ? "This is as far back as this office's memory of the town's talk goes; this room may hold more than is shown here."
+          : st && st.source === "record" ? "This is the start of this room." : "The office didn't say whether anything was said before these.";
+        // a refused or slow read (the front door's 429, a 503, no answer in time) is said in the room's own words; the button stays, and nothing asks again
+        // until the reader presses it or scrolls up again
+        if (st && st.failed) words += (st.slowed ? " The office asked this page to wait, so the earlier messages weren't read."
+          : " The earlier messages couldn't be read just now. That is not the same as there being none.") + " Press the button, or scroll up again, to ask once more.";
+        var b = box.querySelector("[data-room-earlier-more]");
+        var offer = !(st && st.none) && remaining > 0 && cursor !== null && !!window.__pmRoomVoices;
+        if (offer && !b) {
+          b = el("button", "c-more c-room-earlier-more");
+          b.type = "button";
+          b.setAttribute("data-room-earlier-more", "");
+          b.addEventListener("click", function () { loadEarlier(card, true); });
+          box.appendChild(b);
+        }
+        if (!offer && b) { b.remove(); b = null; }
+        if (b) {
+          var label = st && st.inflight ? "Reading…" : "Show " + remaining + (remaining === 1 ? " earlier message" : " earlier messages");
+          if (b.textContent !== label) b.textContent = label;
+          b.disabled = !!(st && st.inflight);
+        }
+        return words;
+      }
+      // ONE read of the cursor the office served, from a press or the reader's own scroll; the reader's place is held while the lines go in front
+      function loadEarlier(card, pressed) {
+        var t = card && card.__t;
+        if (!t || t.id === null || t.id === undefined || document.hidden) return;
+        var rv = window.__pmRoomVoices;
+        if (!rv || typeof rv.read !== "function") return;
+        var id = String(t.id);
+        var st = EARLIER[id] || (EARLIER[id] = { lines: [], before: undefined, remaining: null, source: null, inflight: false, failed: false, slowed: false, spent: 0, none: false });
+        if (st.inflight || st.none) return;
+        // a scroll reads only in an act of the reader's that no read has spent (ONE READ PER ACT, above); a press is its own act
+        if (!pressed && HAND.act <= st.spent) return;
+        var cursor = st.lines.length ? st.before : servedCursor(t);
+        if (cursor === null || cursor === undefined || (st.lines.length && !(st.remaining > 0))) return;
+        st.inflight = true; st.failed = false; st.slowed = false; st.spent = HAND.act;
+        drawEarlier(card, card.__t);
+        rv.read(id, cursor).then(function (got) {
+          st.inflight = false;
+          st.spent = HAND.act;                                  // the act still going on as the answer lands is spent too: a fling reads once
+          if (EARLIER[id] !== st) return;                       // the room left the page meanwhile
+          card = roomCardNow(card, id);                         // the room's card may have been made again meanwhile (live to Gone quiet)
+          if (!card) return;
+          if (!got) { st.none = true; drawEarlier(card, card.__t); return; }
+          var hold = holdPlace(card);
+          var rs = roomOf(card);
+          var fresh = got.voices.filter(function (v) { return !st.lines.some(function (w) { return lineKey(w) === lineKey(v); }); });
+          if (rs && rs.seen) fresh.forEach(function (v) { rs.seen[lineKey(v)] = true; });   // lines from before are not "new"
+          st.lines = got.voices.concat(st.lines.length ? st.lines : (card.__t.voices || []));
+          st.before = got.page ? got.page.before : null;
+          st.remaining = got.page ? got.page.remaining : 0;
+          var cov = rv.coverageOf(got.source);
+          st.source = st.source === null || (st.source === "record" && cov !== "record") ? cov : st.source;
+          drawRoom(card, card.__t, false);
+          // this draw is not a poll's: the reader's place is held here (hold, below), so the landing it left must not be spent by the next poll's
+          // restoreScroll, which would put the reader back where they were when the load fired (as redrawRoom clears it; review F1 on site 677)
+          if (rs) rs.land = null;
+          drawEarlier(card, card.__t);
+          hold();
+        }, function (err) {
+          st.inflight = false;
+          st.spent = HAND.act;
+          if (EARLIER[id] !== st) return;
+          card = roomCardNow(card, id);
+          if (!card) return;
+          st.failed = true;
+          // the front door's "slow down" (429) is said as that; a bounce (503), no answer in time, the network: couldn't be read
+          st.slowed = !!err && err.status === 429;
+          drawEarlier(card, card.__t);
+        });
+      }
+      // the card a room has on the page now: the one a read began from, or the one made for the room since (matched by its attribute, never a built selector)
+      function roomCardNow(card, id) {
+        if (card && card.isConnected) return card;
+        var all = document.querySelectorAll(".c-thread[data-thread]");
+        for (var i = 0; i < all.length; i++) if (all[i].getAttribute("data-thread") === id && all[i].__t) return all[i];
+        return null;
+      }
+      // where the reader is, kept while lines go in above it: in a card, its pane; in a room's own tab, the page
+      // (the line the reader sees first stays exactly where it is on the screen: its offset from the top of the pane, or of the window, is put back)
+      function holdPlace(card) {
+        var list = card.querySelector(".c-voices");
+        if (!list) return function () {};
+        var page = document.documentElement.classList.contains("c-full");
+        var top = page ? 0 : list.getBoundingClientRect().top;
+        var rows = list.querySelectorAll(".c-voice[data-key]"), seen = null;
+        for (var i = 0; i < rows.length && !seen; i++) if (rows[i].getBoundingClientRect().bottom > top) seen = rows[i];
+        if (!seen) return function () {};
+        var key = seen.getAttribute("data-key"), off = seen.getBoundingClientRect().top - top;
+        return function () {
+          // found by its attribute, never by a selector built from the key: a line with no id is keyed by its speaker's handle, which is office text
+          // (review F6 on site 677)
+          var again = keyed(list, key);
+          if (!again) return;
+          var moved = again.getBoundingClientRect().top - (page ? 0 : list.getBoundingClientRect().top) - off;
+          if (page) window.scrollBy(0, moved); else list.scrollTop += moved;
+        };
+      }
+      // the scroll trigger: armed only by the reader's own hand (wheel, touch, key, pointer), so no paint or programmatic scroll ever loads by itself
+      // A reader already AT the top scrolls up and nothing scrolls, so no scroll event comes: their upward wheel, touch drag or key there is the act itself
+      // (an upward wheel, a key that scrolls up outside a field the reader is typing in; ONE READ PER ACT still holds)
+      // TOWARD THE TOP ONLY (review F2 on site 677): a scroll reads only when its position fell since the last scroll event; a touch drag only when the
+      // finger has moved down from where it was put (which carries the lines toward their top)
+      var TOUCH_Y = null;
+      window.addEventListener("touchstart", function (e) { TOUCH_Y = e.touches && e.touches[0] ? e.touches[0].clientY : null; }, { passive: true, capture: true });
+      function upward(e) {
+        if (!e) return false;
+        if (e.type === "wheel") return e.deltaY < 0;
+        if (e.type === "keydown") {
+          var tg = e.target, typing = tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName || ""));
+          return !typing && (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home");
+        }
+        if (e.type === "touchmove") { var y = e.touches && e.touches[0] ? e.touches[0].clientY : null; return y !== null && TOUCH_Y !== null && y > TOUCH_Y; }
+        return false;
+      }
+      function armEarlier(card, list) {
+        var armed = false, lastTop = list.scrollTop;
+        var near = function () {
+          if (!armed || document.documentElement.classList.contains("c-full")) return;
+          if (list.scrollTop <= NEAR_TOP_PX && card.querySelector("[data-room-earlier-more]")) loadEarlier(card, false);
+        };
+        ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
+          list.addEventListener(e, function (ev) { armed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) near(); }, { passive: true });
+        });
+        list.addEventListener("scroll", function () { var top = list.scrollTop, fell = top < lastTop; lastTop = top; if (fell && handRecent()) near(); }, { passive: true });
+      }
+      if (document.documentElement.classList.contains("c-full")) {
+        var pageArmed = false, lastY = window.scrollY;
+        var pageNear = function () {
+          if (!pageArmed) return;
+          var card = document.querySelector("[data-live] > .c-thread, [data-closed] > .c-thread");
+          var list = card && card.querySelector(".c-voices");
+          if (list && card.querySelector("[data-room-earlier-more]") && list.getBoundingClientRect().top > -NEAR_TOP_PX) loadEarlier(card, false);
+        };
+        ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
+          window.addEventListener(e, function (ev) { pageArmed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) pageNear(); }, { passive: true });
+        });
+        window.addEventListener("scroll", function () { var y = window.scrollY, fell = y < lastY; lastY = y; if (fell && handRecent()) pageNear(); }, { passive: true });
+      }
 
       // A kept card moves only its numbers: place, live chip, counts, last, people. Nothing a reader is standing on is rebuilt.
       function updateCard(card, t) {
@@ -963,8 +1275,12 @@ for (const r of residentRoll as any[]) {
         var link = card.querySelector(".c-place-link");
         if (link && t.at && isFinite(t.at.x) && isFinite(t.at.y)) {
           link.href = "/world/?at=" + t.at.x + "," + t.at.y;
+          link.title = mapTitle(t.at);
           if (link.textContent !== (t.place || "somewhere in the world")) link.textContent = t.place || "somewhere in the world";
         }
+        // the room's own page link is set in place too (POS-1726), as the place link is: a kept card's link always names the room it shows
+        var page = card.querySelector("[data-room-page]");
+        if (page && t.id && page.getAttribute("href") !== roomPageHref(t)) page.setAttribute("href", roomPageHref(t));
         var head = card.querySelector(".c-thread-head");
         var chip = card.querySelector(".c-chip.live");
         if (t.live && !chip && head) head.appendChild(el("span", "c-chip live", "live"));
@@ -972,6 +1288,8 @@ for (const r of residentRoll as any[]) {
         var set = function (attr, text) { var n = card.querySelector("[" + attr + "]"); if (n && n.textContent !== text) n.textContent = text; };
         set("data-c-coords", t.at ? t.at.x + "," + t.at.y : "");
         set("data-c-count", statementsWords(t));
+        // (POS-1726: a room's tab that moves between the room and one of its circles keeps the same card; its began moves with what it shows)
+        set("data-c-began", plainWhen(t.started) ? "began " + plainWhen(t.started) : "");
         set("data-c-speakers", speakersWords(t));
         set("data-c-latest", latestWords(t));
         var people = card.querySelector(".c-people");
@@ -993,6 +1311,21 @@ for (const r of residentRoll as any[]) {
       var PIN_SLACK_PX = 40;  // close enough to the bottom to still count as following
       var pinNext = false;    // set by pm:spoke, consumed by the paint it triggers
 
+      // YOUR OWN LINE IS MARKED (POS-1726 row 5): the say's id, as the office answered it (`said.id`, handed over on pm:spoke), marks that line in
+      // every room this page draws it in, after each drawing (the drawing rebuilds its rows, so the mark is put back each time). Only ids the office
+      // gave this page for its own says; nothing is worked out from names or words. Kept for this visit only.
+      var mineIds = {};
+      function markMine(root) {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        Object.keys(mineIds).forEach(function (id) {
+          Array.prototype.forEach.call(root.querySelectorAll('.c-voice[data-say="' + id + '"]'), function (row) { row.classList.add("is-mine"); });
+        });
+      }
+      document.addEventListener("pm:spoke", function (ev) {
+        var id = ev && ev.detail && ev.detail.id != null ? String(ev.detail.id) : "";
+        if (/^\d{1,18}$/.test(id)) { mineIds[id] = true; markMine(document); }
+      });
+
       function atBottom(list) {
         return list.scrollHeight - list.scrollTop - list.clientHeight <= PIN_SLACK_PX;
       }
@@ -1009,8 +1342,8 @@ for (const r of residentRoll as any[]) {
 
       // Runs while the new cards are already in the document, so scrollHeight is
       // real and the whole swap still lands in one frame — no visible jump.
-      // A thread drawn for the first time starts where its kind wants to start:
-      // a live one at the newest line, a finished one at the beginning.
+      // A thread drawn for the first time starts at its newest line, live or finished (POS-1726, Darko: "and start every scroll at the bottom";
+      // until 19 December a finished one opened at its beginning). What came before is above, and its earlier messages load from there (EARLIER).
       //
       // CORE-156: a room's replies now sit under the message they answer, so new talk can land ABOVE the line a reader is on, and their own
       // reply can land in the middle of the room. Two more rules, from what drawRoom left on the card for this paint (`land`): a reader's own
@@ -1023,7 +1356,7 @@ for (const r of residentRoll as any[]) {
           var st = card.__room, land = st && st.land;
           if (st) st.land = null;
           var prior = was[card.getAttribute("data-thread")];
-          if (!prior) { if (followsNew) list.scrollTop = list.scrollHeight; return; }
+          if (!prior) { list.scrollTop = list.scrollHeight; return; }
           var mine = land && land.own ? keyed(list, land.own) : null;
           if (mine) { list.scrollTop = prior.top; showInPane(list, mine); return; }
           if (pinNext || prior.following) { list.scrollTop = list.scrollHeight; return; }
@@ -1138,8 +1471,13 @@ for (const r of residentRoll as any[]) {
         goPage(back, function () { trail.pop(); }, false);
       }
       // The finished conversations: the page held, and the controls that move to the page behind or ahead of it.
+      // POS-1726 row 8: with nothing finished in the page held but the record behind "Show earlier", the page says the earlier ones are in the record
+      // and the button says it reads them; "No conversations have finished yet." is kept for when there is truly nothing to go back to
+      var RECORD_WORDS = "Nothing has gone quiet in the office's recent memory. Earlier conversations are kept in the town's record.";
+      var RECORD_BUTTON = "Read earlier conversations from the record";
       function redraw() {
-        paint(closedBox, closedList, "No conversations have finished yet.", false);
+        var toRecord = !closedList.length && cursor === null && canShowEarlier();
+        paint(closedBox, closedList, toRecord ? RECORD_WORDS : "No conversations have finished yet.", false);
         var nav = el("div", "c-pager");
         if (trail.length) {
           var newer = el("button", "c-more", "Newer conversations");
@@ -1148,7 +1486,7 @@ for (const r of residentRoll as any[]) {
           nav.appendChild(newer);
         }
         if (canShowEarlier()) {
-          var older = el("button", "c-more", pageBusy ? "Looking…" : "Show earlier");
+          var older = el("button", "c-more", pageBusy ? "Looking…" : toRecord ? RECORD_BUTTON : "Show earlier");
           older.type = "button"; older.disabled = pageBusy;
           older.addEventListener("click", showEarlier);
           nav.appendChild(older);
@@ -1175,7 +1513,7 @@ for (const r of residentRoll as any[]) {
         if (paused && threads === null && (box === liveBox || box === closedBox)) { officeQuiet = true; syncUpdates(); return; }
         if (box === liveBox && threads !== null) officeQuiet = false;
         var lists = !!heldBox && (box === liveBox || box === closedBox) && threads !== null;
-        if (!lists) return paintBox(box, threads, emptyWords, followsNew);
+        if (!lists) { paintBox(box, threads, emptyWords, followsNew); if (box === closedBox && threads !== null) pruneEarlier(); return; }
         if (box === liveBox) lastLive = Array.isArray(threads) ? threads : [];
         if (updatesBar && updatesBar.hidden) updatesBar.hidden = false;
         if (paused) {
@@ -1186,9 +1524,13 @@ for (const r of residentRoll as any[]) {
         }
         paintBox(box, withoutHeld(threads), emptyWords, followsNew);
         paintHeld(box === closedBox);      // the finished list is painted last on an answer: then a pinned room in neither list has really left them
+        if (box === closedBox) pruneEarlier();   // and then a room with no card left has really left the page (its loaded earlier lines go)
       }
 
       function paintBox(box, threads, emptyWords, followsNew) {
+        // POS-1726: in a room's full-page tab the lists draw that one room (or that room's lines of one circle) and nothing else; what the page keeps of
+        // each answer (lastLive, closedList) stays whole, so the tab can move between the room and its circles without asking (SELECTED-VIEW § THE FULL-PAGE TAB)
+        if (typeof FULL !== "undefined" && FULL && threads !== null && (box === liveBox || box === closedBox)) threads = fullFilter(threads);
         // `null` is "the office did not answer", which is not "nobody is talking": the cards (and any reader a visitor is in) STAY, with the
         // office's silence said above them; only an empty ANSWER (`[]`) empties the box
         if (threads === null && box.querySelector(".c-thread")) {
@@ -1247,7 +1589,8 @@ for (const r of residentRoll as any[]) {
       var heldBox = document.querySelector("[data-held]");
       var heldSection = document.querySelector("[data-held-section]");
       var heldNote = document.querySelector("[data-held-note]");
-      var heldId = (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
+      // (POS-1726: a room's full-page tab holds no pin: its one list is never split, and the main page's pin is left as it was)
+      var heldId = document.documentElement.classList.contains("c-full") ? null : (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
       var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
       var lastLive = null;     // the last live list the office answered (null: none yet)
       var paused = false;      // PAUSE: the reader has stopped the page's updates
@@ -1305,21 +1648,26 @@ for (const r of residentRoll as any[]) {
         for (var i = 0; i < list.length; i++) if (threadKey(list[i]) === heldId) return list[i];
         return null;
       }
+      // POS-1726: Pin is an icon (THE CONTROLS' ICONS, above), a push-pin in outline, filled once pinned. Its name stays "Pin" and `aria-pressed` says
+      // whether it is pressed (a toggle keeps one name; the state is the pressed state); the title says what a press does now
+      var PIN_TITLE = { off: "Pin: keep this conversation at the top while the town talks", on: "Unpin: let this conversation go back to its place in the list" };
       function pinButton(card) {
-        var b = el("button", "c-hold", "Pin");
+        var b = el("button", "c-hold c-icon-btn");
         b.type = "button";
         b.setAttribute("data-pin", "");
         b.setAttribute("aria-pressed", "false");
-        b.title = "keep this conversation at the top while the town talks";
+        b.setAttribute("aria-label", "Pin");
+        b.title = PIN_TITLE.off;
+        b.appendChild(pixIcon("pin"));
         b.addEventListener("click", function () { pressPin(card); });
         return b;
       }
       function syncPinButtons() {
         document.querySelectorAll(".c-thread [data-pin]").forEach(function (b) {
-          var held = !!heldBox && heldBox.contains(b);
+          var held = !!heldBox && heldBox.contains(b), want = held ? "pinned" : "pin", icon = b.querySelector("svg[data-icon]");
           b.setAttribute("aria-pressed", held ? "true" : "false");
-          if (b.textContent !== (held ? "Unpin" : "Pin")) b.textContent = held ? "Unpin" : "Pin";
-          b.title = held ? "let this conversation go back to its place in the list" : "keep this conversation at the top while the town talks";
+          if (!icon || icon.getAttribute("data-icon") !== want) { if (icon) b.removeChild(icon); b.appendChild(pixIcon(want)); }
+          b.title = held ? PIN_TITLE.on : PIN_TITLE.off;
         });
       }
       function paintLive() {
@@ -1384,65 +1732,32 @@ for (const r of residentRoll as any[]) {
         if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* the page stands */ } }
       }
 
-      // ── THE WORLD'S CIRCLE READER IN A CARD: only the long room's fallback (the module script below supplies window.__pmCircleReaders) ──
-      // Until CORE-156 every card mounted the reader (one `?room=` read each: live rooms at once, finished ones as they came near the screen)
-      // and the reader drew the room. A card now reads from its own thread's lines and asks nothing. The reader is mounted in a card ONLY by
-      // showEarlierOf above: a reader pressed for the earlier part of a room that holds more than its read carries. One mount per card, ever.
+      // THE WORLD'S CIRCLE READER is mounted only by the one-conversation view (SELECTED-VIEW). Until CORE-156 every card mounted it, and until POS-1726 a long
+      // room's card mounted it on a press; a card now reads only from its own thread's lines and asks nothing.
       function hook() { return window.__pmCircleReaders || null; }
 
-      function ensureReader(card) {
-        if (card.__cr) return card.__cr.ready;
-        if (selected) return null;                  // the lists are hidden behind a selected conversation: no reads for rooms nobody can see
-        var h = hook();
-        var t = card.__t;
-        var box = card.querySelector("[data-room-earlier]");
-        if (!h || !t || !t.id || !box) return null; // no reader on this page, or a room with no id to read
-        var host = el("div", "c-circles");
-        host.setAttribute("data-circles-host", "");
-        box.appendChild(host);
-        var rec = { host: host, reader: null, ready: null };
-        card.__cr = rec;
-        rec.ready = h.mount(host, String(t.id), {
-          // "Open" on a statement goes to that conversation on its own (the #circle- link), and the card goes back to its room view
-          onNavigate: function (n) {
-            if (!n || n.view !== "circle" || n.circleId === undefined || n.circleId === null) return;
-            var id = String(n.circleId);
-            setTimeout(function () { if (card.__cr && card.__cr.reader) card.__cr.reader.showRoom(); location.hash = "circle-" + encodeURIComponent(id); }, 0);
-          },
-          faceForSpeaker: faceForSpeaker,
-          speakerFaces: function () { return faces; },   // CORE-178: the door draws each resident speaker's identity from these (WLD-248's human hook next)
-          identityForSpeaker: identityForSpeaker,
-          dressSpeaker: dressSpeaker,   // POS-1596: each identity's name wears its pronouns as the cards' names do
-          noteCaptions: noteCaptionsIn,
-          hostOwnsHeader: true,
-        }).then(function (m) {
-          if (!m || !m.ok) { rec.failed = true; return null; }
-          rec.reader = m.reader;
-          return m.reader;
-        }, function () {
-          rec.failed = true;
-          return null;
-        });
-        return rec.ready;
-      }
-
-      // NO ASK, EVER, FROM HERE (CORE-156). The poll, the pictures landing and a say all call this, and until now it re-read `?room=` for every mounted
-      // reader whose room had moved (and `?circle=` for each circle opened in it), on the timer. A reader mounted in a card (the long room's list) is read
-      // ONCE, on the press that mounted it, and never again by the page: it is a list of where the room's conversations start, and the room's own pane
-      // beside it is what stays current. `all` (the pictures landed, a say was spoken) redraws each room's own pane from the lines it already holds.
+      // NO ASK, EVER, FROM HERE (CORE-156). The poll, the pictures landing and a say all call this; `all` (the pictures landed, a say was spoken) redraws
+      // each room's own pane from the lines it already holds.
       function refreshReaders(box, all) {
         if (!all) return;
         Array.prototype.forEach.call(box.querySelectorAll(".c-thread"), redrawRoom);
       }
 
       function dropCard(card) {
-        var rec = card.__cr;
-        if (rec && rec.reader) { try { rec.reader.destroy(); } catch (e) { /* gone */ } }
+        // (POS-1726: a room's loaded earlier lines are NOT dropped with a card: the room may be drawn again at once, in the other list, as it settles from
+        // live to Gone quiet. pruneEarlier drops them once no card of the room is left after an answer is painted; review F3 on site 677)
         if (card.parentNode) card.parentNode.removeChild(card);
+      }
+      // the earlier lines loaded for a room are kept while any card of that room is on the page, in either list or the pinned box, and dropped when none is
+      function pruneEarlier() {
+        if (typeof EARLIER !== "object") return;
+        var on = {};
+        Array.prototype.forEach.call(document.querySelectorAll(".c-thread[data-thread]"), function (c) { on[c.getAttribute("data-thread")] = true; });
+        Object.keys(EARLIER).forEach(function (id) { if (!on[id]) delete EARLIER[id]; });
       }
 
       // the module script says the hook is there (it may land after the first paint): the rooms are redrawn from the lines they hold (a signed-in
-      // reader's Reply buttons, a long room's "earlier" button), with no ask of the office; and the selected conversation is mounted if one is waiting
+      // reader's Reply buttons), with no ask of the office; and the selected conversation is mounted if one is waiting
       document.addEventListener("pm:circles-ready", function () {
         redrawRooms();
         if (selected) mountSelected(selected);
@@ -1455,19 +1770,32 @@ for (const r of residentRoll as any[]) {
       var pinnedWaiting;       // PAUSE: notices the office sent while paused that DIFFER from the drawn ones (undefined: none waiting); drawn on Resume
       var pinnedDrawn = "[]";  // what the notices box shows now, as a key of the list as served (the box starts empty)
       function pinnedKey(list) { return (Array.isArray(list) && list.length) ? JSON.stringify(list) : "[]"; }
+      // POS-1726 row 2: each notice folds to its title line and opens on a press, still first on the page (POS-1047). A notice the reader opened stays
+      // open across polls (by its id), and a poll that brings back the same notices redraws nothing, so a focused title keeps its focus.
+      var pinOpened = {};
       function paintPinned(list) {
         if (!pinnedBox) return;
         // paused, the notices above the rooms do not change either: a new or retired notice would move every room below it (Facet on #569).
         // Only a real change waits, and the paused line says so; a poll that brings back what is drawn clears it (Truey f3 and Facet on #569).
         if (paused) { pinnedWaiting = pinnedKey(list) === pinnedDrawn ? undefined : list; syncUpdates(); return; }
+        if (pinnedKey(list) === pinnedDrawn && pinnedBox.firstChild) return;
         pinnedDrawn = pinnedKey(list);
         if (!Array.isArray(list) || list.length === 0) { pinnedBox.hidden = true; pinnedBox.textContent = ""; return; }
         pinnedBox.textContent = "";
         list.forEach(function (n) {
-          var card = el("article", "c-pin");
-          var head = el("div", "c-pin-head");
+          var card = el("details", "c-pin is-folding");
+          var head = el("summary", "c-pin-head");
           head.appendChild(el("span", "c-pin-tack", "📌"));
           head.appendChild(el("h3", "c-pin-title", String(n.title || "notice")));
+          {
+            var count = Array.isArray(n.announcements) ? n.announcements.length : 0;
+            var more = el("span", "c-pin-more", count ? "read · " + count + (count === 1 ? " update" : " updates") : "read");
+            more.setAttribute("aria-hidden", "true");
+            head.appendChild(more);
+            var pid = String(n.id || n.title || "");
+            if (pinOpened[pid]) card.open = true;
+            card.addEventListener("toggle", function () { if (card.open) pinOpened[pid] = true; else delete pinOpened[pid]; });
+          }
           card.appendChild(head);
           if (n.place) card.appendChild(el("p", "c-pin-place", String(n.place)));
           if (n.text) card.appendChild(el("p", "c-pin-text", String(n.text)));
@@ -1547,6 +1875,7 @@ for (const r of residentRoll as any[]) {
       }
       function mountSelected(sel) {
         if (selected !== sel || sel.reader || sel.mounting || sel.room == null) return;
+
         var h = hook();
         if (!h) return;                         // pm:circles-ready asks again
         sel.mounting = true;
@@ -1563,7 +1892,7 @@ for (const r of residentRoll as any[]) {
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
           circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,
-          speakerFaces: function () { return faces; },   // CORE-178: the same identity every card's reader wears
+          speakerFaces: function () { return faces; },   // CORE-178: the same identity the rooms' lines wear (the page's one reader mount since POS-1726)
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
           primed: primed,
@@ -1611,6 +1940,12 @@ for (const r of residentRoll as any[]) {
         var chip = sel.card.querySelector(".c-chip");
         if (room.live && !chip) title.after(el("span", "c-chip live", "live"));
         else if (!room.live && chip) chip.remove();
+        // POS-1726: in a room's tab shown by the one read (fullCheck), the place is the tab's title too, and a room's figures come from the header that
+        // read answered with (voice_count, participants, started, latest)
+        if (FULL) {
+          try { document.title = (room.place || "A conversation") + " · Postmark"; } catch (e) { /* the tab keeps its title */ }
+          if (!sel.cid) fullMeta(sel, room);
+        }
       }
       // THE READER MOVED INSIDE THE VIEW (its Back to the room, a room opener's Open, a stub's link). The page follows what is on screen: whatever moved, a reply
       // target chosen before it is dropped (a target belongs to the conversation it was chosen in); a different circle becomes the selected one (the card, the
@@ -1644,7 +1979,130 @@ for (const r of residentRoll as any[]) {
         var read = find && find.circle_read && typeof find.circle_read === "object" ? find.circle_read : null;
         sel.says = read && isFinite(read.says) ? Number(read.says) : null;        // how many lines the office says this conversation holds, as of this read
         if (find && find.room && find.room.id !== undefined && find.room.id !== null) paintSelectedPlace(sel, find.room);
+        if (FULL && read) fullCircleFromRead(sel, read);
         offerSelected(sel);
+      }
+
+      // ── THE FULL-PAGE TAB (POS-1726) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+      // Darko: "could we match the room tab to the main convo page? aka make it use the same code, just scoped to the room?". In `html.c-full` (set in <head>
+      // from `full=1`) this page is itself, its lists filtered to ONE room (`?room=<id>`), or to that room's lines of one circle (`#circle-<id>`): the same
+      // poll and back-off, the same cards and in-place updates, the same bar, box and docking. A room or circle the lists do not hold (older than the newest
+      // page, or a cold link to one) is shown once through the one-conversation view's one read, as it was, never asked again on a timer (fullCheck).
+      var FULL = document.documentElement.classList.contains("c-full");
+      var fullFell = null;              // the target that went to the one read, so it is asked once
+      var fullStarted = false;          // the tab has been taken to its newest line once
+      // the tab opens at the room's newest line, once there is one drawn (POS-1726: "start every scroll at the bottom"); after that the reader's place is theirs
+      function fullToNewest() {
+        if (!FULL || fullStarted) return;
+        var rows = document.querySelectorAll("[data-live] > .c-thread .c-voice, [data-closed] > .c-thread .c-voice");
+        var last = rows.length ? rows[rows.length - 1] : null;
+        if (!last || typeof last.scrollIntoView !== "function") return;
+        fullStarted = true;
+        try { last.scrollIntoView({ block: "end" }); } catch (e) { /* the page stands */ }
+      }
+      function fullTarget() {
+        var rid = null, cid = null;
+        try { rid = new URLSearchParams(location.search).get("room"); } catch (e) { rid = null; }
+        var m = /^#circle-(\d{1,18})$/.exec(String(location.hash || ""));
+        if (m) cid = m[1];
+        return { rid: rid && rid.length <= 200 ? rid : null, cid: cid };
+      }
+      // the one room (or circle) the tab shows, out of a list of threads: none when the list does not hold it (a circle needs its first line held)
+      function fullFilter(threads) {
+        if (!FULL || !Array.isArray(threads)) return threads;
+        var tg = fullTarget();
+        var out = [];
+        threads.forEach(function (t) {
+          if (!t || out.length) return;
+          var holds = tg.rid ? String(t.id) === String(tg.rid) : !!tg.cid && (t.voices || []).some(function (v) { return v && String(v.id) === tg.cid; });
+          if (!holds) return;
+          if (!tg.cid) { out.push(t); return; }
+          var lines = (t.voices || []).filter(function (v) { return v && String(v.circle) === tg.cid; });
+          if (!lines.some(function (v) { return String(v.id) === tg.cid; })) return;
+          var seen = {}, who = [];
+          lines.forEach(function (v) { if (!seen[v.handle]) { seen[v.handle] = true; who.push(v.handle); } });
+          var c = {};
+          for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k) && k !== "voices_earlier") c[k] = t[k];
+          c.voices = lines; c.voice_count = lines.length; c.participants = who; c.started = lines[0].at; c.latest = lines[lines.length - 1].at; c.__circle = tg.cid;
+          out.push(c);
+        });
+        return out;
+      }
+      // after each answered poll: the tab's title from what it shows, or, when the lists hold neither the room nor the circle, the one read, once
+      function fullCheck() {
+        if (!FULL) return;
+        var tg = fullTarget(), key = (tg.rid || "") + "#" + (tg.cid || "");
+        var shown = fullFilter([].concat(lastLive || [], closedList || []));
+        if (shown.length) {
+          if (selected) leaveSelected();
+          fullFell = null;
+          fullToNewest();
+          try { document.title = (shown[0].place || "A conversation") + " · Postmark"; } catch (e) { /* the tab keeps its title */ }
+          return;
+        }
+        if (fullFell === key || (!tg.rid && !tg.cid)) return;
+        fullFell = key;
+        enterSelected({ cid: tg.cid, rid: tg.cid ? null : tg.rid });
+        selNote(selected, "Shown as it was when this tab opened: this conversation is not among the town's newest, so the tab does not update it.", false);
+      }
+      // the address moved inside the tab (a circle opened, the whole room again): the one way out, the way back to the room, and the lists repainted from
+      // what they hold (the check then decides; no ask)
+      var fullShown = null;             // the target the tab was last set to: an address event that does not move it moves nothing (and asks nothing)
+      function fullSync() {
+        var tg = fullTarget(), key = (tg.rid || "") + "#" + (tg.cid || "");
+        fullNav();
+        if (key === fullShown) return;
+        fullShown = key;
+        if (selected) leaveSelected();
+        fullFell = null;
+        if (typeof lastLive !== "undefined" && lastLive !== null) { paintLive(); redraw(); fullCheck(); }
+      }
+      function fullNav() {
+        var main = document.querySelector("main.convo");
+        if (!main) return;
+        var nav = main.querySelector(":scope > [data-full-nav]");
+        if (!nav) { nav = el("nav", "c-full-nav"); nav.setAttribute("data-full-nav", ""); nav.setAttribute("aria-label", "Back"); main.insertBefore(nav, main.firstChild); }
+        nav.textContent = "";
+        var all = el("a", "c-full-back", "← All conversations");
+        all.href = "/conversations/";
+        nav.appendChild(all);
+        var tg = fullTarget();
+        if (tg.cid && tg.rid) {
+          var up = el("a", "c-full-up", "← The whole room");
+          up.href = location.pathname + location.search;
+          up.setAttribute("data-full-up", "");
+          up.addEventListener("click", function (ev) {
+            if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+            ev.preventDefault();
+            try { history.pushState(null, "", up.getAttribute("href")); } catch (e) { location.href = up.getAttribute("href"); return; }
+            fullSync();
+          });
+          nav.appendChild(up);
+        }
+      }
+      // the figures under the title of a conversation the one read shows (cold), in the card's own words, from that read
+      function fullMeta(sel, t) {
+        var m = sel.card.querySelector("[data-full-meta]");
+        if (!m) {
+          m = el("p", "c-meta");
+          m.setAttribute("data-full-meta", "");
+          var after = sel.card.querySelector(".c-selected > .c-chip") || sel.card.querySelector("[data-selected-place]");
+          if (after) after.after(m); else sel.card.insertBefore(m, sel.host);
+        }
+        m.textContent = "";
+        [statementsWords(t), speakersWords(t), plainWhen(t.started) ? "began " + plainWhen(t.started) : "", latestWords(t)].forEach(function (w) { if (w) m.appendChild(el("span", null, w)); });
+      }
+      // a circle the reader shows (cold): its speakers and figures from the lines its one read carries (no ask: the answer the reader was given)
+      function fullCircleFromRead(sel, read) {
+        var lines = Array.isArray(read.lines) ? read.lines : [];
+        if (!lines.length) return;
+        var seen = {}, handles = [];
+        lines.forEach(function (l) { var h = l && typeof l.handle === "string" ? l.handle : ""; if (h && !seen[h]) { seen[h] = true; handles.push(h); } });
+        var p = sel.card.querySelector("[data-full-people]");
+        if (!p) { p = el("p", "c-people"); p.setAttribute("data-full-people", ""); sel.card.insertBefore(p, sel.host); }
+        p.textContent = "";
+        handles.forEach(function (h, i) { if (i) p.appendChild(document.createTextNode(" · ")); p.appendChild(personNode(h, "")); });
+        fullMeta(sel, { voice_count: isFinite(read.says) ? Number(read.says) : lines.length, participants: handles, started: lines[0].at, latest: lines[lines.length - 1].at });
       }
       // how many lines the LIST the page already holds shows in this conversation (the say and everything under it), or null when no room on the page holds it
       function selectedInList(sel) {
@@ -1705,6 +2163,8 @@ for (const r of residentRoll as any[]) {
         // an ordinary primary press leaves IN PLACE (the page, its one speaking area, an unsent draft and the chosen actor all stay); the link keeps its ordinary
         // href, so a modified press (new tab, new window, download, middle button) and a browser with no script behave as any link does
         back.addEventListener("click", function (ev) {
+          // a room's full-page tab (POS-1726) is its own page: its way back is the ordinary page, followed as a link
+          if (FULL) return;
           if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
           ev.preventDefault();
           try { history.pushState(null, "", "/conversations/"); } catch (e) { location.href = "/conversations/"; return; }
@@ -1751,6 +2211,7 @@ for (const r of residentRoll as any[]) {
         document.dispatchEvent(new CustomEvent("pm:selected-change"));
       }
       function syncSelected() {
+        if (FULL) { fullSync(); return; }
         var want = selectedHash();
         // a room link's view (POS-1429) stands while the address is still that link; any other address leaves it
         if (!want) { if (selected && selected.link && selected.link === linkHash()) return; if (selected) leaveSelected(); return; }
@@ -1813,6 +2274,8 @@ for (const r of residentRoll as any[]) {
           .catch(function () { if (!stale()) couldNot(); });
       }
       // SELECTED-VIEW:END
+      // POS-1726: a room's tab whose room the drawing drew after the answer goes to its newest line then
+      ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) { document.addEventListener(e, function () { if (typeof fullToNewest === "function") window.setTimeout(fullToNewest, 0); }); });
 
       // ── REPLY MOVES THE ONE SPEAKING BOX (UI-9, CORE-122 point 5) ────────
       // DOCK:BEGIN
@@ -1899,7 +2362,7 @@ for (const r of residentRoll as any[]) {
           queueMicrotask(function () { if (sayEl.isConnected && !sayEl.contains(document.activeElement) && dockFocus && dockFocus.el === left) dockFocus = null; });
         });
       }
-      // a Reply anywhere on the page (a room's pane, the one conversation's reader, a room's earlier conversations): the box moves in under it, when the
+      // a Reply anywhere on the page (a room's pane, the one conversation's reader): the box moves in under it, when the
       // reader may speak (the module script below then names the say and moves the caret into the box). Its clearing sends the box home.
       document.addEventListener("pm:reply-target", function (ev) {
         var t = ev.detail, form = sayEl && sayEl.querySelector("[data-say-form]");
@@ -1972,7 +2435,8 @@ for (const r of residentRoll as any[]) {
         return (meta && typeof meta.name === "string" && cleanName(meta.name, 120)) || h;
       };
 
-      window.addEventListener("hashchange", function () { roomLinkSeq++; roomNote(""); syncSelected(); anchored = false; tick(); });
+      // (POS-1726: in a room's tab a hash move is the filter moving, drawn from what the lists hold: no ask)
+      window.addEventListener("hashchange", function () { roomLinkSeq++; roomNote(""); syncSelected(); anchored = false; if (!FULL) tick(); });
       // CORE-177: Back and Forward between "All conversations" and a ?room= view change the query, not the fragment, so no hashchange fires; the view
       // follows the address the same way (syncSelected keeps a view that already matches, so a fragment move that fires both is one sync)
       window.addEventListener("popstate", function () { syncSelected(); });
@@ -2092,8 +2556,7 @@ for (const r of residentRoll as any[]) {
       }
       function show(d) {
         paintPinned(d.pinned);
-        // live threads follow the newest voice; a finished one is a record,
-        // so it opens at the first thing said rather than the last
+        // live threads follow the newest voice (every room opens at its newest line: restoreScroll)
         paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
         // the newest page of finished conversations: held only while the reader is on it
         holdNewest(d);
@@ -2101,6 +2564,7 @@ for (const r of residentRoll as any[]) {
         // each mounted reader whose room moved takes the new talk IN PLACE (it offers "new — show"; it never pulls a reader along)
         refreshReaders(liveBox, false); refreshReaders(closedBox, false);
         refreshSelected();
+        if (typeof fullCheck === "function") fullCheck();            // POS-1726: a room's tab whose lists hold neither its room nor its circle reads it once
         if (!anchored) { anchored = true; anchorFromHash(); }
         pinNext = false;
         if (dials && d.earshot_m) {
@@ -2172,6 +2636,8 @@ for (const r of residentRoll as any[]) {
     import { siteWriteHeaders } from "@/lib/office-write.mjs";
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
+    // POS-1726: a room's earlier lines, read as the event pages read them (POS-1232's opt-in room read)
+    import { roomVoicesUrl, voicesOf, coverageOf } from "@/lib/room-voices.mjs";
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
     // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
     import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
@@ -2183,6 +2649,28 @@ for (const r of residentRoll as any[]) {
     // module hands the drawing over and says so; the poller makes its own drawing with its own nodes, faces and sign-in, and redraws every room it holds.
     window.__pmRoomDrawing = createRoomDrawing;
     document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
+    // POS-1726: the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
+    // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws, carrying `status`
+    // (the office's number, "timeout" when no answer came in EARLIER_WAIT_MS, "network" otherwise), so the room can say which. It never asks again by
+    // itself. The inline script's EARLIER block makes it only on a reader's press or scroll, once per act.
+    const EARLIER_WAIT_MS = 15000;
+    const failed = (status, words) => Object.assign(new Error(words), { status });
+    window.__pmRoomVoices = {
+      read: async (roomId, before) => {
+        const url = roomVoicesUrl(OFFICE_BASE, roomId, before);
+        if (!url || before === null || before === undefined) throw failed("cursor", "not a cursor the office served");
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), EARLIER_WAIT_MS) : null;
+        try {
+          let res;
+          try { res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store", signal: ctl ? ctl.signal : undefined }); }
+          catch (e) { throw ctl && ctl.signal.aborted ? failed("timeout", "the office did not answer in time") : failed("network", "the read did not reach the office"); }
+          if (res.status !== 200) throw failed(res.status, `the office answered ${res.status}`);
+          return voicesOf(await res.json());
+        } finally { if (timer) clearTimeout(timer); }
+      },
+      coverageOf,
+    };
 
     // ── THE CIRCLE READER'S HOOK (CORE-82) ─────────────────────────────────────
     // The poller above is an inline script and cannot import, so this module hands it ONE small door: window.__pmCircleReaders.mount(host,
@@ -2283,6 +2771,9 @@ for (const r of residentRoll as any[]) {
     const withEl = $("[data-say-with]");
     const besideFaceEl = $("[data-say-beside-face]");
     const besidePlaceEl = $("[data-say-beside-place]");
+    const whoEl = $("[data-say-who]");
+    const whyEl = $("[data-say-why]");
+    const replyFaceEl = $("[data-say-reply-face]");
     // the inline script's names and faces (window.__pmSpeakerName, window.__pmFaceNode): the same a line draws; a handle and no face without them
     const nameOf = (h) => { try { return (typeof window.__pmSpeakerName === "function" && window.__pmSpeakerName(h)) || String(h ?? ""); } catch { return String(h ?? ""); } };
     const faceOf = (h) => { try { return typeof window.__pmFaceNode === "function" ? window.__pmFaceNode(h) : null; } catch { return null; } };
@@ -2295,10 +2786,20 @@ for (const r of residentRoll as any[]) {
     function renderReply() {
       if (!replyEl) return;
       replyEl.hidden = !replyTarget;
+      if (replyFaceEl) replyFaceEl.textContent = "";
       if (!replyTarget) { replyTextEl.textContent = ""; return; }
       const said = [...replyTarget.said];
-      // UI-9 point 5, "naming who you reply to": by the name their line wears (a resident's public name, a human's chosen one), else their handle
-      replyTextEl.textContent = "replying to " + nameOf(replyTarget.handle) + ": " + (said.length > SAID_CUT ? said.slice(0, SAID_CUT).join("") + "…" : replyTarget.said);
+      // UI-9 point 5, "naming who you reply to": by the name their line wears (a resident's public name, a human's chosen one), else their handle.
+      // POS-1726 row 6: the same words as ever ("replying to Kai: …", cut at 80), laid out so the line is recognised: the speaker's face, their name
+      // in bold, their words on a line of their own. Three text nodes in three spans; every word is text.
+      replyTextEl.textContent = "";
+      const lbl = document.createElement("span"); lbl.className = "c-say-reply-lbl"; lbl.textContent = "replying to ";
+      const who = document.createElement("span"); who.className = "c-say-reply-who"; who.textContent = nameOf(replyTarget.handle);
+      const words = document.createElement("span"); words.className = "c-say-reply-said";
+      words.textContent = said.length > SAID_CUT ? said.slice(0, SAID_CUT).join("") + "…" : replyTarget.said;
+      replyTextEl.append(lbl, who, document.createTextNode(": "), words);
+      const face = faceOf(replyTarget.handle);
+      if (face && replyFaceEl) replyFaceEl.appendChild(face);
     }
     // UI-9 point 8, Jetto's call within CORE-122: the OFFICE judges a reply's room. When it refuses one as outside the room the say would be spoken
     // into, the box says "<name> isn't in this room." (the chosen resident) in place of the raw refusal, with the reply still chosen (speak, below).
@@ -2334,7 +2835,56 @@ for (const r of residentRoll as any[]) {
     let beside = null;               // the resident the human speaks beside, once chosen (Act As, or the human's own choice)
     let shoulderSeq = 0;
     const isHuman = () => asEl.value === HUMAN;
-    function syncSend() { sendBtn.disabled = speaking || (isHuman() && !beside); }
+    // POS-1726 row 4: a Speak that can't be pressed says why, beside it
+    const WHY_CHOOSE = "Choose which of your residents you stand beside, above; then Speak opens.";
+    function syncSend() {
+      const noShoulder = isHuman() && !beside;
+      sendBtn.disabled = speaking || noShoulder;
+      if (whyEl) { whyEl.textContent = !speaking && noShoulder ? WHY_CHOOSE : ""; whyEl.hidden = !whyEl.textContent; }
+      paintWho();
+    }
+
+    // ── THE SENTENCE (POS-1726 row 3) ────────────────────────────────────────
+    // One sentence over the controls that says, before you send: who you speak as, beside whom, and where when the page knows. "Where" is only what
+    // the OFFICE has said about that resident on this visit: the apex's bare read the box already makes for the resident a human stands beside, and the
+    // `where` of a say's answer. Speaking as a resident the page makes no new ask, so the place shows once the office has said it (POS-1726, fork B
+    // at its default). Never a place of the page's own working-out.
+    const placeKnown = new Map();    // handle -> the office's where ({ place, x, y, aboard }), from an apex read or a say's answer, this visit only
+    const placeNote = new Map();     // handle -> "waiting" | the office's refusal words, while a read is out or after it failed
+    function whereWords(handle) {
+      const w = placeKnown.get(handle);
+      if (w && besidePlace(w)) return besidePlace(w);
+      const note = placeNote.get(handle);
+      if (note === "waiting") return PLACE_WAITING;
+      return note || "";
+    }
+    function paintWho() {
+      if (!whoEl || !asEl) return;
+      whoEl.textContent = "";
+      const voice = asEl.value;
+      if (!voice) return;
+      const b = (text) => { const n = document.createElement("b"); n.textContent = text; return n; };
+      const t = (text) => document.createTextNode(text);
+      const parts = [t("You are speaking as ")];
+      let place = "", subject = "";
+      if (voice === HUMAN) {
+        const mine = asEl.selectedOptions[0]?.textContent || "";
+        parts.push(b(/^yourself\b/.test(mine) ? "yourself" : "yourself, " + mine));
+        if (!beside) { parts.push(t(". Choose which of your residents you stand beside.")); whoEl.append(...parts); return; }
+        parts.push(t(", beside "), b(nameOf(beside)));
+        subject = beside;
+      } else {
+        parts.push(b(nameOf(voice)));
+        subject = voice;
+      }
+      place = whereWords(subject);
+      const known = !!(placeKnown.get(subject) && besidePlace(placeKnown.get(subject)));
+      if (known) parts.push(t(", "), b(place), t("."));
+      else if (place === PLACE_WAITING) parts.push(t(" (" + PLACE_WAITING + ")."));
+      else if (place) parts.push(t(". Where couldn't be read: " + place + "."));
+      else parts.push(t(". The office says where " + nameOf(subject) + " stands when your line is heard."));
+      whoEl.append(...parts);
+    }
     function paintShoulder(placeWords) {
       if (!besideEl) return;
       besideEl.hidden = !isHuman();
@@ -2344,6 +2894,7 @@ for (const r of residentRoll as any[]) {
       if (beside) { if (pending) pending.remove(); withEl.value = beside; }
       if (besideFaceEl) { besideFaceEl.textContent = ""; const f = beside ? faceOf(beside) : null; if (f) besideFaceEl.appendChild(f); }
       if (besidePlaceEl && placeWords !== undefined) besidePlaceEl.textContent = placeWords;
+      paintWho();
     }
     function seedBeside(handles) {
       myHandles = handles.slice();
@@ -2368,6 +2919,7 @@ for (const r of residentRoll as any[]) {
       if (!isHuman() || !beside) { paintShoulder(""); syncSend(); return; }
       const mine = ++shoulderSeq, asked = beside;
       // Facet's fix round (UI-9): the "where" is never silently blank. While the read is out the row says so; a read that fails says that.
+      if (!placeKnown.has(asked)) placeNote.set(asked, "waiting");
       paintShoulder(" — " + PLACE_WAITING);
       const tok = getTok();
       let where = null, why = "";
@@ -2378,6 +2930,8 @@ for (const r of residentRoll as any[]) {
         if (!res.ok) why = typeof data?.defect === "string" ? data.defect : "";
       } catch { where = null; }
       if (mine !== shoulderSeq || asked !== beside) return;   // a newer choice asked since
+      // POS-1726 row 3: what the office said is kept for the sentence (and for speaking as that resident: no second ask)
+      if (besidePlace(where)) { placeKnown.set(asked, where); placeNote.delete(asked); } else placeNote.set(asked, why || PLACE_UNREAD);
       // points 3 and 7: ", in the Swallets" / ", at the Origin"; else the office's refusal in its words, else plainly unread (never a made-up place)
       paintShoulder(besidePlace(where) ? ", " + besidePlace(where) : " — " + (why || PLACE_UNREAD));
     }
@@ -2416,12 +2970,24 @@ for (const r of residentRoll as any[]) {
 
     // Bounces are sentences, not alerts — and every character of them comes from
     // the office, so both halves go in as text nodes.
+    // POS-1726 row 5: a refusal is as plain as a success: "Not said." first, then the office's words (the <b>, verbatim, as ever), and when there is a
+    // draft, that it is still in the box (it is: only a say that landed empties the box).
     function showBounce(defect, hint) {
       bounceEl.textContent = "";
+      const verdict = document.createElement("strong");
+      verdict.className = "c-say-verdict";
+      verdict.textContent = "Not said. ";
+      bounceEl.appendChild(verdict);
       const b = document.createElement("b");
       b.textContent = defect;
       bounceEl.appendChild(b);
       if (hint) bounceEl.appendChild(document.createTextNode(" — " + hint));
+      if ((textEl?.value || "").trim()) {
+        const kept = document.createElement("span");
+        kept.className = "c-say-kept";
+        kept.textContent = " Your words are still in the box.";
+        bounceEl.appendChild(kept);
+      }
       bounceEl.hidden = false;
       heardEl.hidden = true;
     }
@@ -2443,9 +3009,31 @@ for (const r of residentRoll as any[]) {
         ? "Heard " + at + " — " + (n === 1 ? "one" : String(n)) + " within earshot."
         : "Said " + at + ". Nobody was near enough to hear it; the town's record keeps it anyway.";
       if (data.note) words += " " + data.note;
-      heardEl.textContent = words;
+      // POS-1726 row 5: a success is unmistakable: "Said." first, the town's words after it, and a press that finds your own line, marked in the room
+      heardEl.textContent = "";
+      const verdict = document.createElement("strong");
+      verdict.className = "c-say-verdict";
+      verdict.textContent = "Said. ";
+      heardEl.append(verdict, document.createTextNode(words));
+      const id = data.said?.id;
+      if (id !== undefined && id !== null && /^\d{1,18}$/.test(String(id))) {
+        const find = document.createElement("button");
+        find.type = "button";
+        find.className = "c-say-btn ghost c-say-find";
+        find.textContent = "Show my line";
+        find.addEventListener("click", () => showMine(String(id)));
+        heardEl.append(document.createTextNode(" "), find);
+      }
       heardEl.hidden = false;
       clearBounce();
+    }
+    // your own line, marked by the inline script (markMine) once the room has drawn it: brought into view, its pane scrolled to it
+    function showMine(id) {
+      const rows = [...document.querySelectorAll('.c-voice.is-mine[data-say="' + id + '"]')].filter((r) => r.getClientRects().length);
+      const row = rows[0];
+      if (!row) return;
+      row.scrollIntoView({ block: "center", behavior: "smooth" });
+      row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
     }
 
     let speaking = false;
@@ -2491,7 +3079,7 @@ for (const r of residentRoll as any[]) {
       if (!res.ok || data.spoke === false) {
         // UI-9 point 8 (Jetto's call within CORE-122): a reply the office refuses as outside the room says why in the box's words, naming the resident
         // the say was spoken from; the reply stays chosen and nothing was said. Every other refusal is the office's own words, as always.
-        if (replyTarget && notInRoom(data)) showBounce(notHereWords(nameOf(as === HUMAN ? beside : as)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Clear.");
+        if (replyTarget && notInRoom(data)) showBounce(notHereWords(nameOf(as === HUMAN ? beside : as)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.");
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "");
         return;
       }
@@ -2501,12 +3089,16 @@ for (const r of residentRoll as any[]) {
       // the office's own sentence about the link (`said.note`: "linked by name"; `said.id_note`: why a say has no act number), as served
       const notes = [data.said?.note, data.said?.id_note].filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
       if (notes.length) { linkedEl.textContent = notes.join(" "); linkedEl.hidden = false; }
+      // POS-1726 row 3: where the office says this voice stood is what the sentence says from now on (no ask: it is the say's own answer)
+      const stood = as === HUMAN ? beside : as;
+      if (stood && data.where && besidePlace(data.where)) { placeKnown.set(stood, data.where); placeNote.delete(stood); }
       // the human's say names where the office stood them (`standing_with`, `where`): the box says the same
       if (as === HUMAN && data.where) paintShoulder(besidePlace(data.where) ? ", " + besidePlace(data.where) : "");
+      else paintWho();
       if (replyTarget) clearReply();          // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5)
       // the threads are painted by the inline poller; ask it for an immediate
-      // repaint so the speaker watches their own voice arrive
-      document.dispatchEvent(new CustomEvent("pm:spoke"));
+      // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
+      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null } }));
     }
     form?.addEventListener("submit", speak);
 
@@ -2574,6 +3166,17 @@ for (const r of residentRoll as any[]) {
       color: var(--pm-gold); margin: 0 0 0.9em;
     }
     .convo .c-head h1 { margin: 0 0 0.5em; }
+    /* POS-1726 row 1: one plain line, and "How conversations work" folds the rest */
+    .convo .c-lede { margin: 0 0 0.6em; line-height: 1.6; font-size: 1.02rem; }
+    .convo .c-how { margin: 0 auto; max-width: 40rem; text-align: left; }
+    .convo .c-how > summary {
+      width: fit-content; margin: 0 auto; cursor: pointer; padding: 0.35em 0.4em; border-radius: 6px;
+      font: 0.78rem/1.4 var(--pm-mono); letter-spacing: 0.06em; color: var(--pm-gold-bright);
+      text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.4); text-underline-offset: 3px;
+    }
+    .convo .c-how > summary:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-how[open] > summary { margin-bottom: 0.7em; }
+    .convo .c-how .c-alpha { display: flex; width: fit-content; margin: 0.5em auto 0; }
     .convo .c-sub { margin: 0 0 0.7em; line-height: 1.65; }
     .convo .c-sub-quiet { color: #b9ad93; font-size: 0.95rem; }
     .convo .c-alpha {
@@ -2603,6 +3206,12 @@ for (const r of residentRoll as any[]) {
     .convo .c-say-gate p b { color: var(--pm-gold); }
     .convo .c-say-gate a { color: var(--pm-gold-bright); }
     .convo .c-say-gate .c-say-btn { margin-top: 0.8em; }
+    /* POS-1726: the signed-out words for the main page, and for a room's own tab (whose header, and its Sign in button, is hidden) */
+    .convo [data-say-signedout-tab] { display: none; }
+    html.c-full .convo [data-say-signedout-main] { display: none; }
+    html.c-full .convo [data-say-signedout-tab] { display: block; }
+    /* and the tab has no Sign in button: it would start the header pill's sign-in, whose refusal is written into that hidden pill; signing in is on the main page */
+    html.c-full .convo [data-say-signedout] [data-say-signin] { display: none; }
 
     .convo .c-say-as { display: flex; align-items: center; gap: 0.55em; flex-wrap: wrap; margin: 0 0 0.6em; }
     .convo .c-say-as-label {
@@ -2654,6 +3263,33 @@ for (const r of residentRoll as any[]) {
       margin: 0.7em 0 0; font-size: 0.86rem; line-height: 1.55;
       color: rgba(232, 196, 139, 0.8); font-style: italic;
     }
+    /* POS-1726 row 5: "Said." and "Not said." are panels of the same weight, each opening with its verdict; the success is no longer one small
+       italic line. (The linked note keeps the quiet line it always had.) */
+    .convo .c-say-heard[data-say-heard] {
+      padding: 0.65em 0.85em; font-style: normal; font-size: 0.92rem; color: #e9f0dc;
+      background: rgba(96, 150, 92, 0.16); border: 1px solid rgba(132, 190, 120, 0.6); border-radius: 9px;
+    }
+    .convo .c-say-bounce { font-size: 0.92rem; }
+    .convo .c-say-verdict { font-size: 1rem; letter-spacing: 0.01em; }
+    .convo [data-say-heard] .c-say-verdict { color: #bfe6b0; }
+    .convo [data-say-bounce] .c-say-verdict { color: #ffc2ae; }
+    .convo .c-say-find { margin-left: 0.2em; padding: 0.3em 0.9em; color: #e9f0dc; border-color: rgba(132, 190, 120, 0.7); }
+    .convo .c-say-kept { color: #f0d9cf; }
+    /* POS-1726 row 3: the sentence that says who, beside whom and where, over the controls that change it */
+    .convo .c-say-who { margin: 0 0 0.7em; font-size: 0.98rem; line-height: 1.5; color: #efe4cc; }
+    .convo .c-say-who:empty { display: none; }
+    .convo .c-say-who b { color: var(--pm-gold-bright); font-weight: 600; }
+    /* the beside row's place words are said by the sentence above it now; the row keeps its face and its menu */
+    .convo .c-say-beside-place { display: none; }
+    /* POS-1726 row 4: why Speak can't be pressed */
+    .convo .c-say-why { font-size: 0.84rem; line-height: 1.4; color: #f1d8a8; }
+    .convo .c-say-why[hidden] { display: none; }
+    /* POS-1726 row 5: your own line, marked in the room (the inline script's markMine) */
+    .convo .c-voice.is-mine { background: rgba(96, 150, 92, 0.14); box-shadow: inset 4px 0 0 #8cc47c; border-radius: 4px; padding: 0.5em 0.5em 0.45em 0.75em; }
+    .convo .c-voice.is-mine > .c-said::before { content: "your line · "; font: 0.72rem/1 var(--pm-mono); letter-spacing: 0.06em; color: #bfe6b0; }
+    .convo .c-voice.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
+    @keyframes c-mine-flash { 0% { background: rgba(140, 196, 124, 0.45); } 100% { background: rgba(96, 150, 92, 0.14); } }
+    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash { animation: none; } }
 
     /* the pinned notice — the office's word, hung above the threads: louder
        than a card, quieter than an alarm */
@@ -2676,6 +3312,25 @@ for (const r of residentRoll as any[]) {
     .convo .c-pin-ann { list-style: none; margin: 0.6em 0 0; padding: 0; font-size: 0.9rem; line-height: 1.55; color: #e8dfc9; }
     .convo .c-pin-ann-item { padding: 0.25em 0; overflow-wrap: anywhere; white-space: pre-line; }
     .convo .c-pin-ann-at { font-family: var(--pm-mono); font-size: 0.76rem; color: rgba(232, 196, 139, 0.8); }
+    /* POS-1726 row 2 (Fork A): a folded notice is its title line, a press opens it */
+    .convo details.c-pin { padding: 0.55rem 0.9rem; margin-bottom: 0.5rem; }
+    .convo details.c-pin > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 0.5em; border-radius: 6px; }
+    .convo details.c-pin > summary::-webkit-details-marker { display: none; }
+    .convo details.c-pin > summary:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 3px; }
+    .convo details.c-pin .c-pin-title { flex: 1 1 auto; min-width: 0; font-size: 0.95rem; overflow-wrap: anywhere; }
+    .convo .c-pin-more {
+      flex: none; font: 0.7rem/1.4 var(--pm-mono); letter-spacing: 0.06em; color: rgba(232, 196, 139, 0.85);
+      border: 1px solid rgba(232, 196, 139, 0.4); border-radius: 999px; padding: 0.1em 0.7em;
+    }
+    .convo details.c-pin[open] .c-pin-more { visibility: hidden; }
+    /* POS-1726 row 9: on a phone the title takes the whole line and "read" sits under it, so a long title is not squeezed into a column */
+    @media (max-width: 520px) {
+      .convo details.c-pin > summary { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5em; row-gap: 0.3em; align-items: baseline; }
+      .convo details.c-pin .c-pin-title { grid-column: 2; font-size: 0.9rem; }
+      .convo .c-pin-more { grid-column: 2; justify-self: start; }
+      .convo details.c-pin[open] .c-pin-more { display: none; }
+    }
+    .convo details.c-pin[open] { padding-bottom: 0.9rem; }
 
     .convo .c-rule {
       display: flex; align-items: center; gap: 0.9em;
@@ -2697,6 +3352,79 @@ for (const r of residentRoll as any[]) {
     .convo .c-hold:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    /* POS-1726: the room's own page, a link drawn as Pin's neighbour; together they sit at the end of the head */
+    .convo .c-room-page {
+      margin-left: auto; display: inline-flex; align-items: center; min-height: 2rem; box-sizing: border-box; white-space: nowrap;
+      font: 0.72rem/1.4 var(--pm-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #b9ad93; text-decoration: none;
+      border: 1px solid rgba(232, 196, 139, 0.35); border-radius: 999px; padding: 0.25em 0.9em;
+    }
+    .convo .c-room-page:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    .convo .c-room-page:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
+    .convo .c-room-page + .c-hold { margin-left: 0.45em; }
+    /* POS-1726: Open room, Pin and a line's Open wear icons (THE CONTROLS' ICONS in the script). The icon is drawn at 16px, the grid's own size (any other
+       size smears the pixels). Open room and Pin stay pills as tall as before and as wide as Pin was (60px; Open room's words made it 136px); a line's Open is
+       no smaller than the word it replaces (37x26). On a phone each one is at least 44px each way */
+    .convo .c-icon-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 3.75rem; min-height: 2rem; padding: 0 0.75rem; }
+    .convo .c-icon-btn > svg, .convo .c-acts .c-act-icon > svg { width: 16px; height: 16px; flex: none; display: block; }
+    .convo .c-acts .c-act-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 2.375rem; min-height: 1.75rem; padding: 0; text-decoration: none; }
+    @media (max-width: 34rem) {
+      .convo .c-icon-btn { min-height: 2.75rem; }
+      .convo .c-acts .c-act-icon { min-width: 2.75rem; min-height: 2.75rem; }
+    }
+
+    /* POS-1726: A ROOM'S FULL-PAGE TAB (html.c-full, set in <head> from `full=1`): this page, its lists filtered to one room (or one circle of it). The town's
+       own chrome is the layout's and is not changed: this page hides it here, and the parts of the page that are about the whole town. The room's card is
+       then the page: its place is the title, its figures under it, its lines at full height in a reading column; the bar, then the box, under the room. */
+    html.c-full .pm-townhead, html.c-full .pm-chiprow, html.c-full .pm-doorfoot, html.c-full .pm-likeness, html.c-full .pm-tut, html.c-full .pm-totop { display: none !important; }
+    html.c-full body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #1b2440 0%, #0d1322 55%, #090c16 100%) fixed #090c16; }
+    html.c-full body > main, html.c-full .pm-shell { max-width: none; margin: 0; padding: 0; }
+    /* Darko: "consider increasing container width": the column is 64rem at most (filling a 1200px screen less its gutters), and a message's words keep a
+       reading measure of 46em inside it, so a wide screen gains room around the words, not longer lines */
+    html.c-full main.convo { display: flex; flex-direction: column; max-width: 64rem; margin: 0 auto; padding: clamp(1.4rem, 5vw, 3.5rem) 16px 5rem; box-sizing: border-box; }
+    html.c-full main.convo > * { max-width: none; width: 100%; margin-left: 0; margin-right: 0; }
+    /* what is about the whole town stands aside: the page's intro, the notices, the pinned room, a room link's note, the footer */
+    html.c-full main.convo > .c-head, html.c-full main.convo > [data-pinned], html.c-full main.convo > .c-held, html.c-full main.convo > [data-room-link-note],
+    html.c-full main.convo > .c-foot { display: none !important; }
+    /* the order: the way back, the bar, the room (live, or finished), then the box */
+    html.c-full main.convo > [data-full-nav] { order: 1; }
+    html.c-full main.convo > .c-updates { order: 2; }
+    html.c-full main.convo > [data-selected] { order: 3; }
+    html.c-full main.convo > .c-live { order: 3; }
+    html.c-full main.convo > .c-past { order: 4; }
+    html.c-full main.convo > .c-say { order: 5; margin-top: 2.6rem; }
+    html.c-full main.convo .c-rule, html.c-full main.convo .c-pager, html.c-full main.convo .c-empty { display: none; }
+    html.c-full main.convo > .c-live:not(:has(.c-thread, .c-loading)), html.c-full main.convo > .c-past:not(:has(.c-thread)) { display: none; }
+    /* in the room's card: the controls about the list (Pin, Open room, a link to this card) are not this tab's */
+    html.c-full .convo .c-thread .c-hold, html.c-full .convo .c-thread .c-room-page, html.c-full .convo .c-thread .c-perma { display: none; }
+    html.c-full .convo [data-live] > .c-thread, html.c-full .convo [data-closed] > .c-thread { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+    html.c-full .convo .c-thread-head .c-place { font-size: clamp(1.8rem, 5vw, 2.7rem); line-height: 1.15; letter-spacing: 0.005em; color: #f6e6c4; }
+    html.c-full .convo .c-thread-head .c-place-link { color: inherit; }
+    html.c-full .convo .c-thread > .c-meta { margin-top: 0.7rem; }
+    html.c-full .convo .c-thread > .c-people { margin: 0.8rem 0 2rem; font-size: 0.88rem; }
+    html.c-full .convo [data-live] .c-voices, html.c-full .convo [data-closed] .c-voices, html.c-full .convo [data-selected] .c-voices { max-height: none; overflow: visible; }
+    html.c-full .convo .c-voices .c-voice { padding-top: 1.1rem; padding-bottom: 1.1rem; }
+    html.c-full .convo .c-voices .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; max-width: 46em; }
+    /* the way back: "All conversations", and in a circle "The whole room" */
+    html.c-full .convo .c-full-nav { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; margin: 0 0 2rem; }
+    /* the two ways back are a finger's target (review F5 on site 677): at least 24px tall, 44px on a phone as the page's other controls; the line under the
+       words is the text's own, so it stays under them however tall the target */
+    html.c-full .convo .c-full-back, html.c-full .convo .c-full-up {
+      display: inline-flex; align-items: center; box-sizing: border-box; min-height: 1.5rem;
+      font: 0.74rem/1.4 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase;
+      color: rgba(232, 196, 139, 0.7); text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.3); text-underline-offset: 3px;
+    }
+    @media (max-width: 34rem) { html.c-full .convo .c-full-back, html.c-full .convo .c-full-up { min-height: 2.75rem; } }
+    html.c-full .convo .c-full-up { color: rgba(232, 196, 139, 0.9); }
+    html.c-full .convo .c-full-back:hover, html.c-full .convo .c-full-up:hover { color: var(--pm-gold-bright); }
+    /* a conversation the lists do not hold, shown by the one-conversation view's one read: the same title and figures, the page's own way back above it */
+    html.c-full.c-selecting main.convo > [data-full-nav] { display: flex !important; }
+    html.c-full .convo .c-selected { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+    html.c-full .convo .c-selected-back { display: none; }
+    html.c-full .convo [data-selected-place] { display: block; margin: 0 0 0.5rem; font-size: clamp(1.8rem, 5vw, 2.7rem); line-height: 1.15; color: #f6e6c4; }
+    html.c-full .convo .c-selected > .c-chip { margin: 0 0 0.4rem; }
+    html.c-full .convo [data-full-meta] { margin: 0.3rem 0 0; font-size: 0.8rem; }
+    html.c-full .convo .c-selected > .c-people { margin: 0.8rem 0 2rem; font-size: 0.88rem; }
+    html.c-full .convo [data-selected] [data-circles-host] { font-size: 1.06rem; line-height: 1.7; }
     .convo .c-held[hidden], .convo .c-held-note[hidden], .convo .c-updates[hidden] { display: none; }
     /* the line keeps the page's reading column, as the rooms do: auto sides, so global.css's `main > *` centres it in the shell's width (POS-1503) */
     .convo .c-updates { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; margin: 0 auto 1rem; color: #b9ad93; font-size: 0.9rem; }
@@ -2764,6 +3492,21 @@ for (const r of residentRoll as any[]) {
       color: rgba(246, 230, 196, 0.95); font-size: 0.86rem; line-height: 1.5;
     }
     .convo .c-say-reply-text { min-width: 0; overflow-wrap: anywhere; }
+    /* POS-1726 row 6: the line being answered, recognisable: face, name, their words on a line of their own; the way out on the right */
+    .convo .c-say-reply { flex-wrap: nowrap; align-items: flex-start; background: rgba(232, 196, 139, 0.05); }
+    .convo .c-say-reply-face { display: inline-flex; flex: none; padding-top: 0.1em; }
+    .convo .c-say-reply-face:empty { display: none; }
+    .convo .c-say-reply-text { flex: 1 1 auto; }
+    .convo .c-say-reply-lbl { font: 0.68rem/1 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(232, 196, 139, 0.7); }
+    .convo .c-say-reply-who { color: var(--pm-gold-bright); font-weight: 700; }
+    .convo .c-say-reply-said { display: block; margin-top: 0.2em; padding-left: 0.6em; border-left: 2px solid rgba(232, 196, 139, 0.35); color: #efe4cc; }
+    .convo .c-say-reply-clear { flex: none; white-space: nowrap; }
+    @media (max-width: 520px) {
+      .convo .c-say-reply { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5em; }
+      .convo .c-say-reply-face { grid-column: 1; }
+      .convo .c-say-reply-text { grid-column: 2; }
+      .convo .c-say-reply-clear { grid-column: 1 / -1; justify-self: end; }
+    }
     .convo .c-say-linked { font-style: normal; }
 
     /* UI-9 (CORE-122 points 3 and 7): whose shoulder the human speaks from, under "speaking as": the resident's small face, their name (a menu of the

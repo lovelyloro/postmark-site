@@ -110,6 +110,10 @@ test("text pins: a message's time is drawn from agoOf and marked for the tick; t
   assert.match(inline, /refreshAgo\(liveBox, Date\.now\(\)\); refreshAgo\(closedBox, Date\.now\(\)\);/, "over both lists");
   // Darko's narrowing: the room's own times are fine as they are
   assert.match(inline, /return d \? "latest " \+ d : "";/, "the card's latest keeps the UTC date and clock");
-  assert.match(inline, /"began " \+ dateTimeOf\(t\.started\)/, "and its began");
+  // (until 2026-12-19 these two read the card's times through dateTimeOf, "2026-11-14 20:01Z"; POS-1726 row 7 words them "14 Nov, 20:01 UTC",
+  // still a date and the UTC clock, never an age)
+  assert.match(inline, /"began " \+ plainWhen\(t\.started\)/, "and its began");
+  assert.match(inline, /var d = plainWhen\(t\.latest\);/, "the latest is the same plain UTC words");
+  assert.match(inline, /return Number\(m\[3\]\) \+ " " \+ month \+ year \+ ", " \+ m\[4\] \+ " UTC";/, "and those words are a date and a UTC clock");
   assert.match(inline, /el\("time", "c-pin-ann-at", String\(a\.at \|\| ""\)\.slice\(11, 16\) \+ "Z"\)/, "and a pin's notes keep their clock");
 });

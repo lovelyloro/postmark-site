@@ -160,7 +160,7 @@ const ROWS = `(() => {
     const names = [...who.querySelectorAll(".c-who")].map((n) => ({ text: n.textContent.trim(), box: box(n), rm: n.classList.contains("rm"), lines: (n.querySelector(".rm-name") ?? n).getClientRects().length }));
     return { key: li.getAttribute("data-key"), nested: !!li.closest(".c-kids"), row: box(li), card: box(card), said: { text: said.textContent, box: box(said), scroll: said.scrollWidth, client: said.clientWidth, em: parseFloat(getComputedStyle(said).fontSize),
         lineHeight: parseFloat(getComputedStyle(said).lineHeight) },
-      who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => a.textContent.trim()) },
+      who: box(who), names, ago: ago && box(ago), acts: acts && { box: box(acts), words: [...acts.querySelectorAll(".c-act")].map((a) => (a.getAttribute("aria-label") || a.textContent).trim().split(" ")[0]) },   // each by its name's first word (POS-1726: Open is an icon)
       beside: beside && { lead: beside.firstChild.textContent.trim(), name: beside.querySelector(".c-who")?.textContent.trim() ?? null, title: beside.querySelector(".c-who")?.getAttribute("title") ?? null,
         face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside"),
         // the lead's own lines ("· beside" must not break) and the resident's face against their name
