@@ -1637,6 +1637,35 @@ test("POS-1726 · EARLIER MESSAGES, THE READER MOVES ON: after earlier lines loa
   } finally { await p.close(); }
 });
 
+// Review F3 on site 677: a room that settles moves from "Happening now" to "Gone quiet", and its card there is a new one; the lines the reader loaded go with it
+test("POS-1726 · EARLIER MESSAGES OUTLIVE THE SETTLING: a room that moves from live to Gone quiet keeps the earlier lines the reader loaded, and its button's count", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], closed: [], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines");
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages");
+    // the room settles: the next answer carries it in the finished list, not the live one
+    state.live = [];
+    state.closed = [longRoom({ live: false })];
+    await p.poll();
+    await p.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"]') && !document.querySelector('[data-live] [data-thread="${ROOM}"]')`, "the room in Gone quiet");
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "the loaded lines, still there");
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 10 earlier messages", "the button's count is as it was");
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms)], "and nothing was read again");
+    // and when the room is on the page no more, its lines go: it comes back with only what its read carries
+    state.closed = [];
+    await p.poll();
+    await p.until(`!${CARD}`, "the room gone from the page");
+    state.closed = [longRoom({ live: false })];
+    await p.poll();
+    await p.until(`!!${CARD} && ${ROWS}.length === ${FLAT.length}`, "the room again, with only its newest lines");
+    assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 20 earlier messages");
+  } finally { await p.close(); }
+});
+
 // ONE READ PER ACT (POS-1726, Wright: "a single fling must not chain through the room"; the `?room=` reads are paced per address at the front door and must
 // stay as rare as they are). A fling is many wheel events with no pause; it reads once, however often it brings the top near. The next read needs a new act.
 const fling = (n, gapMs) => `(async () => { for (let i = 0; i < ${n}; i++) { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); await new Promise((ok) => setTimeout(ok, ${gapMs})); } return true; })()`;

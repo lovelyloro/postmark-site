@@ -1140,7 +1140,9 @@ for (const r of residentRoll as any[]) {
         rv.read(id, cursor).then(function (got) {
           st.inflight = false;
           st.spent = HAND.act;                                  // the act still going on as the answer lands is spent too: a fling reads once
-          if (EARLIER[id] !== st) return;                       // the room's card left the page meanwhile
+          if (EARLIER[id] !== st) return;                       // the room left the page meanwhile
+          card = roomCardNow(card, id);                         // the room's card may have been made again meanwhile (live to Gone quiet)
+          if (!card) return;
           if (!got) { st.none = true; drawEarlier(card, card.__t); return; }
           var hold = holdPlace(card);
           var rs = roomOf(card);
@@ -1161,11 +1163,20 @@ for (const r of residentRoll as any[]) {
           st.inflight = false;
           st.spent = HAND.act;
           if (EARLIER[id] !== st) return;
+          card = roomCardNow(card, id);
+          if (!card) return;
           st.failed = true;
           // the front door's "slow down" (429) is said as that; a bounce (503), no answer in time, the network: couldn't be read
           st.slowed = !!err && err.status === 429;
           drawEarlier(card, card.__t);
         });
+      }
+      // the card a room has on the page now: the one a read began from, or the one made for the room since (matched by its attribute, never a built selector)
+      function roomCardNow(card, id) {
+        if (card && card.isConnected) return card;
+        var all = document.querySelectorAll(".c-thread[data-thread]");
+        for (var i = 0; i < all.length; i++) if (all[i].getAttribute("data-thread") === id && all[i].__t) return all[i];
+        return null;
       }
       // where the reader is, kept while lines go in above it: in a card, its pane; in a room's own tab, the page
       // (the line the reader sees first stays exactly where it is on the screen: its offset from the top of the pane, or of the window, is put back)
@@ -1472,7 +1483,7 @@ for (const r of residentRoll as any[]) {
         if (paused && threads === null && (box === liveBox || box === closedBox)) { officeQuiet = true; syncUpdates(); return; }
         if (box === liveBox && threads !== null) officeQuiet = false;
         var lists = !!heldBox && (box === liveBox || box === closedBox) && threads !== null;
-        if (!lists) return paintBox(box, threads, emptyWords, followsNew);
+        if (!lists) { paintBox(box, threads, emptyWords, followsNew); if (box === closedBox && threads !== null) pruneEarlier(); return; }
         if (box === liveBox) lastLive = Array.isArray(threads) ? threads : [];
         if (updatesBar && updatesBar.hidden) updatesBar.hidden = false;
         if (paused) {
@@ -1483,6 +1494,7 @@ for (const r of residentRoll as any[]) {
         }
         paintBox(box, withoutHeld(threads), emptyWords, followsNew);
         paintHeld(box === closedBox);      // the finished list is painted last on an answer: then a pinned room in neither list has really left them
+        if (box === closedBox) pruneEarlier();   // and then a room with no card left has really left the page (its loaded earlier lines go)
       }
 
       function paintBox(box, threads, emptyWords, followsNew) {
@@ -1702,9 +1714,16 @@ for (const r of residentRoll as any[]) {
       }
 
       function dropCard(card) {
-        // POS-1726: the earlier lines loaded for a room are dropped with its card
-        if (typeof EARLIER === "object" && card.getAttribute) delete EARLIER[card.getAttribute("data-thread")];
+        // (POS-1726: a room's loaded earlier lines are NOT dropped with a card: the room may be drawn again at once, in the other list, as it settles from
+        // live to Gone quiet. pruneEarlier drops them once no card of the room is left after an answer is painted; review F3 on site 677)
         if (card.parentNode) card.parentNode.removeChild(card);
+      }
+      // the earlier lines loaded for a room are kept while any card of that room is on the page, in either list or the pinned box, and dropped when none is
+      function pruneEarlier() {
+        if (typeof EARLIER !== "object") return;
+        var on = {};
+        Array.prototype.forEach.call(document.querySelectorAll(".c-thread[data-thread]"), function (c) { on[c.getAttribute("data-thread")] = true; });
+        Object.keys(EARLIER).forEach(function (id) { if (!on[id]) delete EARLIER[id]; });
       }
 
       // the module script says the hook is there (it may land after the first paint): the rooms are redrawn from the lines they hold (a signed-in
