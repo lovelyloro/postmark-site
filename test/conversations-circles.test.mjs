@@ -1609,6 +1609,34 @@ test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near 
   } finally { await r.close(); }
 });
 
+// Review F1 on site 677: the load's own draw left a landing (the reader's place when the load fired) that the next poll spent, putting the reader back there
+test("POS-1726 · EARLIER MESSAGES, THE READER MOVES ON: after earlier lines load and the reader scrolls on, a quiet poll leaves them where they are", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    await p.styled();
+    const TOP = `Math.round(${PANE}.scrollTop)`;
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 120; return true; })()`);
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines, the reader's place held");
+    await new Promise((ok) => setTimeout(ok, 200));
+    const held = await p.evalJs(TOP);
+    assert.ok(held > 270, `control: the load held the reader's place, lower in a longer pane (scrollTop ${held})`);
+    // the reader scrolls on, up into the lines just loaded
+    await p.evalJs(`(() => { ${PANE}.scrollTop = ${held - 150}; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 200));
+    const moved = await p.evalJs(TOP);
+    assert.ok(Math.abs(moved - (held - 150)) <= 1, "control: the reader moved");
+    // a quiet poll (the same answer: nothing in the room moved)
+    await p.poll();
+    await new Promise((ok) => setTimeout(ok, 600));
+    assert.equal(await p.evalJs(TOP), moved, "the poll leaves the reader where they are, not where they were when the load fired");
+    assert.equal(await p.evalJs(`${ROWS}.length`), FLAT.length + 10, "and every line is still there");
+  } finally { await p.close(); }
+});
+
 // ONE READ PER ACT (POS-1726, Wright: "a single fling must not chain through the room"; the `?room=` reads are paced per address at the front door and must
 // stay as rare as they are). A fling is many wheel events with no pause; it reads once, however often it brings the top near. The next read needs a new act.
 const fling = (n, gapMs) => `(async () => { for (let i = 0; i < ${n}; i++) { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); await new Promise((ok) => setTimeout(ok, ${gapMs})); } return true; })()`;

@@ -1152,6 +1152,9 @@ for (const r of residentRoll as any[]) {
           var cov = rv.coverageOf(got.source);
           st.source = st.source === null || (st.source === "record" && cov !== "record") ? cov : st.source;
           drawRoom(card, card.__t, false);
+          // this draw is not a poll's: the reader's place is held here (hold, below), so the landing it left must not be spent by the next poll's
+          // restoreScroll, which would put the reader back where they were when the load fired (as redrawRoom clears it; review F1 on site 677)
+          if (rs) rs.land = null;
           drawEarlier(card, card.__t);
           hold();
         }, function (err) {
