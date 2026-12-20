@@ -70,7 +70,8 @@ test("a filtered result is newest first on the town's clock", () => {
 
 const built = (...segs) => existsSync(join(DIST, ...segs, "index.html"));
 const html = (...segs) => readFileSync(join(DIST, ...segs, "index.html"), "utf8");
-const cardKeys = (page) => [...page.matchAll(/<a class="pm-thread-card"[^>]*href="\/mail\/([^"/]+)\/"/g)].map((m) => m[1]);
+// each card's thread, by the card's own thread link (POS-1637: the card is an <article>, no longer itself the link; its "Open letter thread" is)
+const cardKeys = (page) => [...page.matchAll(/<a class="t-open"[^>]*href="\/mail\/([^"/]+)\/"/g)].map((m) => m[1]);
 
 /** Every page of a run, as built: [segments of page 1, page 2, …]. */
 function runPages(base, count) {
