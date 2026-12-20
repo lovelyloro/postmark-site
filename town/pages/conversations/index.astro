@@ -2746,7 +2746,7 @@ for (const r of residentRoll as any[]) {
     };
     document.dispatchEvent(new CustomEvent("pm:circles-ready"));
     // UI-9 (CORE-122 points 3, 5, 7 and 8): whose shoulder a human speaks from, said and sent; and why a reply outside the room was refused
-    import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
+    import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, replyRefused, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
     const HUMAN = "__human__";     // a select value no handle can collide with
     const MAX = 500;
 
@@ -2782,6 +2782,7 @@ for (const r of residentRoll as any[]) {
     // A Reply pressed in a circle hands over { id, handle, said }: the id is the one the OFFICE served on that line, the words are
     // theirs (text, cut for the row). `reply_to` rides the say only while a target is chosen, and is cleared once the say lands.
     let replyTarget = null;
+    let bounceOf = null;     // POS-1622: the reply target the refusal under Speak is about, or null
     const SAID_CUT = 80;
     function renderReply() {
       if (!replyEl) return;
@@ -2805,13 +2806,18 @@ for (const r of residentRoll as any[]) {
     // into, the box says "<name> isn't in this room." (the chosen resident) in place of the raw refusal, with the reply still chosen (speak, below).
     // The page keeps no copy of the office's earshot rules and asks nothing before the say.
     // a reply is answered once, or let go: the box goes home with the target (the inline script moves it, DOCK)
+    // POS-1622: a refusal of a reply belongs to that reply (`bounceOf`, set by showBounce below), so it goes when the reply goes: Stop replying, another
+    // Reply, or leaving the conversation. The unsent draft stays in the box.
     function clearReply() {
+      const was = replyTarget;
       replyTarget = null; renderReply();
+      if (was && bounceOf === was) clearBounce();
       document.dispatchEvent(new CustomEvent("pm:reply-cleared"));
     }
     document.addEventListener("pm:reply-target", (ev) => {
       const t = ev.detail;
       if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
+      if (bounceOf) clearBounce();          // the last reply's refusal is not this one's
       replyTarget = { id: t.id, handle: String(t.handle ?? ""), said: String(t.said ?? "") };
       renderReply();
       // UI-9 point 5: the inline script has moved the box in under the pressed line (DOCK); the caret follows it there, without moving the page
@@ -2972,7 +2978,8 @@ for (const r of residentRoll as any[]) {
     // the office, so both halves go in as text nodes.
     // POS-1726 row 5: a refusal is as plain as a success: "Not said." first, then the office's words (the <b>, verbatim, as ever), and when there is a
     // draft, that it is still in the box (it is: only a say that landed empties the box).
-    function showBounce(defect, hint) {
+    // `about` is the reply target a refusal was about (POS-1622, `bounceOf` above), or null for one about no reply.
+    function showBounce(defect, hint, about = null) {
       bounceEl.textContent = "";
       const verdict = document.createElement("strong");
       verdict.className = "c-say-verdict";
@@ -2990,9 +2997,10 @@ for (const r of residentRoll as any[]) {
       }
       bounceEl.hidden = false;
       heardEl.hidden = true;
+      bounceOf = about;
     }
 
-    function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; }
+    function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; bounceOf = null; }
 
     // What the town says back when a word lands: where it was heard, and by how
     // many. Nobody near is not a failure — the record still keeps it.
@@ -3051,6 +3059,10 @@ for (const r of residentRoll as any[]) {
       // reply_to is ADDITIVE: absent unless a Reply was chosen, and exactly the id the office served on that line
       // UI-9 point 3: a human's say ALWAYS carries `with`, the resident the box shows them beside (speak-beside.mjs § sayPayload); with none chosen
       // or disclosed yet there is nothing to send, and nothing is sent
+      // POS-1622: the reply this say answers, and the resident it is spoken from, as they are NOW: the answer is about these, whatever is chosen
+      // by the time it lands
+      const sentFor = replyTarget;
+      const speaker = as === HUMAN ? beside : as;
       const payload = sayPayload({ human: as === HUMAN, handle: as, beside, text, replyTo: replyTarget ? replyTarget.id : null });
       if (!payload) {
         showBounce("whose shoulder?", "choose which of your residents you are speaking beside — nothing was said.");
@@ -3079,8 +3091,14 @@ for (const r of residentRoll as any[]) {
       if (!res.ok || data.spoke === false) {
         // UI-9 point 8 (Jetto's call within CORE-122): a reply the office refuses as outside the room says why in the box's words, naming the resident
         // the say was spoken from; the reply stays chosen and nothing was said. Every other refusal is the office's own words, as always.
-        if (replyTarget && notInRoom(data)) showBounce(notHereWords(nameOf(as === HUMAN ? beside : as)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.");
-        else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "");
+        // POS-1622: a refusal OF THE REPLY (out of earshot, or its conversation closed: speak-beside.mjs § replyRefused) belongs to that reply. If
+        // the reply was cleared or replaced while the say was out, it is about no reply on the box now, so it is not painted under another (the
+        // draft is kept; nothing was said); otherwise it goes when its reply goes. Any other refusal is about the say, is shown as always, and
+        // belongs to no reply, so Stop replying neither takes nor owns it.
+        const ofReply = !!sentFor && replyRefused(data);
+        if (ofReply && replyTarget !== sentFor) return;
+        if (ofReply && notInRoom(data)) showBounce(notHereWords(nameOf(speaker)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.", sentFor);
+        else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
       textEl.value = "";

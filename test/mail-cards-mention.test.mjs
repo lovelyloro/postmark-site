@@ -8,6 +8,11 @@
 //
 // Falsifier: the cards' old meta line (`t.participants.join(" · ")`) prints every participant as a handle, with no mention, and every
 // resident assertion below goes red.
+//
+// POS-1637 (testers, week 52 L1: "clicking an underlined resident name opens the letter thread rather than the resident's profile"): the card
+// is no longer one link. Each resident's name is the mention's own link to their page, at the href the shared resolver gives (mentionOf), and
+// the thread has its own labelled link, "Open letter thread". Falsifier: the old card, one <a class="pm-thread-card"> holding spans, has no
+// <article> card, no name link and no thread link of its own, and the first test goes red.
 
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
@@ -49,7 +54,7 @@ const SERVED = new Map([
   [join(DATA, "letters.json"), LETTERS],
 ]);
 
-let server = null, container = null, html = "";
+let server = null, container = null, html = "", hrefOf = null;
 
 // A pipeline that cannot start FAILS the file rather than skipping it: a skip would read as a pass and hide the falsifier.
 before(async () => {
@@ -71,24 +76,54 @@ before(async () => {
   container = await experimental_AstroContainer.create();
   const { default: Cards } = await server.ssrLoadModule("/src/components/MailConversations.astro");
   html = await container.renderToString(Cards, { props: { threads: THREADS, page: 1, scope: "between residents" } });
+  // the shared mention's own resolver, over the same invented roll: where it says each handle's page is (null: no page, the plain fallback)
+  const { mentionOf } = await server.ssrLoadModule("/src/lib/resident-mentions.mjs");
+  hrefOf = (h) => mentionOf(h)?.href ?? null;
 });
 
 after(async () => { if (server) await server.close(); });
 
-// each card, from its opening <a class="pm-thread-card"> to its own </a> (a card holds no other link, which the first test proves)
-const cards = () => [...html.matchAll(/<a class="pm-thread-card"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, href, inner]) => ({ href, inner }));
+// each card, from its opening <article class="pm-thread-card"> to its own </article>, and its thread's own link (POS-1637)
+const cards = () => [...html.matchAll(/<article class="pm-thread-card"[^>]*>([\s\S]*?)<\/article>/g)].map(([, inner]) => {
+  const open = /<a class="t-open"([^>]*)>([\s\S]*?)<\/a>/.exec(inner);
+  return { inner, href: open ? (/href="([^"]*)"/.exec(open[1]) ?? [])[1] : null, openAttrs: open?.[1] ?? "", openText: open?.[2] ?? null };
+});
 const metaOf = (inner) => (/<div class="t-meta"[^>]*>([\s\S]*?)<\/div>/.exec(inner) ?? [])[1] ?? "";
-const mentions = (meta) => [...meta.matchAll(/<span class="rm([^"]*)"([^>]*)>([\s\S]*?<span class="rm-name">([^<]*)<\/span>)<\/span>/g)]
-  .map(([, cls, attrs, , name]) => ({ cls, attrs, name, handle: (/data-rm="([^"]*)"/.exec(attrs) ?? [])[1] }));
+const mentions = (meta) => [...meta.matchAll(/<(a|span) class="rm([^"]*)"([^>]*)>([\s\S]*?<span class="rm-name">([^<]*)<\/span>)<\/\1>/g)]
+  .map(([, tag, cls, attrs, , name]) => ({ tag, cls, attrs, name, handle: (/data-rm="([^"]*)"/.exec(attrs) ?? [])[1], href: (/href="([^"]*)"/.exec(attrs) ?? [])[1] ?? null }));
 const visible = (s) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-
-test("every card is still ONE link to its thread: no link, button or focus stop inside it", () => {
-  const all = cards();
-  assert.equal(all.length, THREADS.length, "one card per thread");
-  THREADS.forEach((t, i) => assert.equal(all[i].href, `/mail/${t.key}/`));
-  for (const { inner } of all) {
-    assert.doesNotMatch(inner, /<a[\s>]|<button|tabindex=|href=/, "a card holds no second link or focus stop");
+/** every link on a card, in order, refusing a link inside a link: a nested anchor makes this throw */
+const linksOf = (inner) => {
+  const out = []; let depth = 0;
+  for (const m of inner.matchAll(/<a\b([^>]*)>|<\/a>/g)) {
+    if (m[0] === "</a>") { depth -= 1; continue; }
+    if (depth > 0) throw new Error("a link inside a link: " + m[0]);
+    depth += 1; out.push({ attrs: m[1], href: (/href="([^"]*)"/.exec(m[1]) ?? [])[1] ?? null });
   }
+  return out;
+};
+
+test("POS-1637: a card is not one link: each resident's name links to their page as the shared mention resolves it, and the thread has its own labelled link", () => {
+  const all = cards();
+  assert.equal(all.length, THREADS.length, "one card per thread, each an <article>, not a link");
+  assert.doesNotMatch(html, /<a class="pm-thread-card"/, "no card is itself a link");
+  THREADS.forEach((t, i) => {
+    const c = all[i];
+    assert.equal(c.href, `/mail/${t.key}/`, "the thread's own link goes to that thread");
+    assert.equal(visible(c.openText ?? ""), "Open letter thread →", "and says so, plainly");
+    assert.match(c.openAttrs, /aria-label="Open letter thread: [^"]+"/, "its accessible name carries the thread's title");
+    const links = linksOf(c.inner);   // throws on a link inside a link
+    const named = mentions(metaOf(c.inner));
+    for (const m of named) {
+      const want = hrefOf(m.handle);
+      if (want) assert.deepEqual([m.tag, m.href], ["a", want], `${m.handle}: the name is the mention's own link to their page`);
+      else assert.equal(m.tag, "span", `${m.handle}: no page, no link`);
+    }
+    // the card's links are exactly its residents' pages and the thread: nothing else is a link or a focus stop
+    assert.deepEqual(links.map((l) => l.href), [...named.filter((m) => m.tag === "a").map((m) => m.href), `/mail/${t.key}/`]);
+    assert.doesNotMatch(c.inner, /<button|tabindex=/, "no other control or focus stop");
+  });
+  assert.ok(all.flatMap((c) => mentions(metaOf(c.inner))).some((m) => m.tag === "a"), "the fixture has resident names to link (the check above is not vacuous)");
 });
 
 test("a resident on a card is the mention (picture or initial, then the name, inked for the card's paper), never the handle", () => {
