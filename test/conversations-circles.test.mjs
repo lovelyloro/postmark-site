@@ -1660,9 +1660,12 @@ test("POS-1726 · EARLIER MESSAGES, ONE READ PER ACT: one fling of many wheel ev
     await p.evalJs(`(() => { ${PANE}.scrollTop = 0; return true; })()`);
     await new Promise((ok) => setTimeout(ok, 700));      // that scroll's event comes and goes: it is no act of the reader's
     assert.equal(reads(state).length, 1, "a scroll the page made reads nothing");
-    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: 400 })); return true; })()`);
+    // a wheel DOWN that really scrolls the pane down, still within reach of the top, fires a scroll event: it is not toward the top, so it reads nothing
+    // (review F2 on site 677: until then any scroll near the top read, and this step sent no scroll event, so it never reached that line)
+    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: 400 })); ${PANE}.scrollTop = 60; return true; })()`);
+    await p.until(`Math.round(${PANE}.scrollTop) === 60`, "the pane scrolled down");
     await new Promise((ok) => setTimeout(ok, 300));
-    assert.equal(reads(state).length, 1, "a wheel DOWN at the top reads nothing");
+    assert.equal(reads(state).length, 1, "a scroll DOWN near the top reads nothing");
     await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); return true; })()`);
     await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "the second earlier page");
     assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(EARLY[10].at_ms)], "a new act, ONE more read, of the cursor the last answer served");

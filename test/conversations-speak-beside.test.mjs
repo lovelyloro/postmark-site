@@ -928,6 +928,44 @@ test("POS-1726 · A ROOM'S TAB OPENS AT ITS NEWEST LINE (Darko: \"and start ever
   } finally { await p.close(); }
 });
 
+// Review F2 on site 677: in a room's tab the page scrolls; a scroll DOWN within reach of the top is not toward it and reads nothing, a scroll UP reads once
+test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES TOWARD THE TOP ONLY: the reader's scroll down near the top reads nothing; their scroll up reads once", async () => {
+  const { b, base } = await boot();
+  const many = Array.from({ length: 30 }, (_, k) => line(62001 + k, k % 2 ? "pica" : "moss-tern", `An invented line, ${k + 1} of 30, long enough to take a little room on the screen.`, 10 + k));
+  const first = LINES()[0].at_ms;
+  const early = Array.from({ length: 4 }, (_, k) => ({ handle: "pica", standing: "resident", said: `An invented earlier line, ${k + 1} of 4.`, at: new Date(first - (4 - k) * MIN).toISOString(), at_ms: first - (4 - k) * MIN, id: 60001 + k, circle: 60001 + k }));
+  const state = { live: [{ ...thread([...LINES(), ...many]), voice_count: 39, voices_earlier: { remaining: 4, before_ms: first, before: LINES()[0].at, note: "pass voices_before" } }] };
+  const office = makeOffice(state);
+  const voiceReads = [];
+  const withVoices = (method, path, body) => {
+    if (/[?&]room_voices=1/.test(path)) { voiceReads.push(path); return { status: 200, body: { now: 1, find: { room: { id: ROOM }, source: "record", voices: early, voices_page: { source: "record", total: 39, served: 4, complete: true, earlier: { remaining: 0, before_ms: null } } } } }; }
+    return office(method, path, body);
+  };
+  const mode = `document.documentElement.classList.add("c-full");`;
+  const styledEarly = `(() => { const put = () => { if (!document.head || document.getElementById("early-style")) return !!document.head; const s = document.createElement("style"); s.id = "early-style"; s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); return true; }; if (!put()) { const mo = new MutationObserver(() => { if (put()) mo.disconnect(); }); mo.observe(document, { childList: true, subtree: true }); } })();`;
+  const p = await openPage(b, base, { office: withVoices, hash: `?room=${encodeURIComponent(ROOM)}&full=1`, height: 700,
+    init: `${styledEarly} if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+  try {
+    await p.until(`${TAB_ROWS} === 35 && !!${CARD}.querySelector("[data-room-earlier-more]")`, "the room's lines and the button");
+    await p.until(`window.scrollY > 200`, "the tab at its newest line");
+    // the page itself goes to the top (no act of the reader's): nothing
+    await p.evalJs(`window.scrollTo(0, 0); true`);
+    await new Promise((ok) => setTimeout(ok, 700));
+    assert.deepEqual(voiceReads, [], "a scroll the page made reads nothing");
+    // the reader scrolls DOWN a little, still within reach of the top: a real scroll event, away from the top
+    // (a wheel bubbles, as a real one does)
+    await p.evalJs(`(() => { document.dispatchEvent(new WheelEvent("wheel", { deltaY: 400, bubbles: true })); window.scrollTo(0, 60); return true; })()`);
+    await p.until(`Math.round(window.scrollY) === 60`, "the page scrolled down");
+    await new Promise((ok) => setTimeout(ok, 400));
+    assert.deepEqual(voiceReads, [], "a scroll DOWN near the top reads nothing");
+    // and back UP, in a new act: one read
+    await new Promise((ok) => setTimeout(ok, 600));
+    await p.evalJs(`(() => { document.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true })); window.scrollTo(0, 0); return true; })()`);
+    await p.until(`${TAB_ROWS} === 39`, "the four earlier lines");
+    assert.equal(voiceReads.length, 1, "a scroll UP reads once");
+  } finally { await p.close(); }
+});
+
 test("POS-1726 row 2 (Fork A's default): each pinned notice folds to its title line; a press opens it; a poll keeps it open and redraws nothing", async () => {
   const { b, base } = await boot();
   const pinned = [
