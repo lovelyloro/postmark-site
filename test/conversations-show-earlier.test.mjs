@@ -79,7 +79,7 @@ function rig(off, { fail = false } = {}) {
     const body = off.answer(url);
     ok({ ok: true, json: () => Promise.resolve(body) });
   });
-  const paint = (b, threads) => { b.children.length = 0; painted.push((threads ?? []).map((t) => t.id)); };
+  const paint = (b, threads, emptyWords) => { b.children.length = 0; painted.push((threads ?? []).map((t) => t.id)); painted.words = emptyWords; };
   const make = new Function("API", "fetch", "paint", "closedBox", "document", `${elSrc}\n${block}
     return { get closedList() { return closedList; }, get earlierInfo() { return earlierInfo; }, get cursor() { return cursor; }, get trail() { return trail; },
              get pageNote() { return pageNote; }, get olderLine() { return olderLine; }, isExhausted,
@@ -108,7 +108,10 @@ test("empty memory: the page still offers Show earlier, and it reaches the recor
   const { state, box, poll, painted } = rig(off);
   poll();
   assert.deepEqual(painted.at(-1), [], "memory holds no finished thread");
-  assert.deepEqual(labels(box), ["Show earlier"], "the button is there with nothing to count back from");
+  // (until 2026-12-19 this button said "Show earlier" here too; POS-1726 row 8 names it for what it reads when nothing finished is held, and the
+  // empty words say the earlier ones are in the record)
+  assert.deepEqual(labels(box), ["Read earlier conversations from the record"], "the button is there with nothing to count back from, named for what it reads");
+  assert.equal(painted.words, "Nothing has gone quiet in the office's recent memory. Earlier conversations are kept in the town's record.", "and the list says where the earlier ones are");
   state.showEarlier();
   await flush();
   assert.equal(new URL("http://x" + off.asked.at(-1)).searchParams.get("before"), EVER, "asked from the end of time");
@@ -307,7 +310,11 @@ test("source pins (text pins, labelled): the poll asks for one page; the old laz
   // existed ONLY to mount a finished room's circle reader as it neared the screen, `ensureReader(e.target, false)`, and touched no page held. CORE-156 draws a
   // room from its own thread's lines, so no card mounts a reader on load and the observer is gone.)
   assert.equal(page.includes(["Intersection", "Observer"].join("")), false, "no observer: nothing is mounted or grown by scrolling");
-  assert.doesNotMatch(page, /addEventListener\("scroll"/, "and no scroll listener either");
+  // (POS-1726: until 2026-12-19 this held that the page had no scroll listener at all. A room's earlier MESSAGES now load on the reader's own scroll near
+  // the top of its lines (EARLIER): those two listeners, a card's pane and a room's tab, are the only ones, and neither touches the finished page held)
+  const scrolls = page.match(/addEventListener\("scroll"/g) ?? [];
+  assert.equal(scrolls.length, 2, "and no scroll listener but the two that load a room's earlier messages");
+  assert.ok(page.slice(page.indexOf("function armEarlier"), page.indexOf("function armEarlier") + 900).includes('addEventListener("scroll"'), "one is the card's pane's");
   // CORE-82: the cards are RECONCILED (kept by thread key), still one per thread of the page held
   assert.match(page, /threads\.forEach\(function \(t\) \{\s*var key = threadKey\(t\);/, "one card per thread of the page held, kept by its key");
   assert.match(page, /if \(at !== card\) box\.insertBefore\(card, at\)/, "a card moves only when it is out of place");

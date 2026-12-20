@@ -1,0 +1,929 @@
+{
+ "generated": "2026-12-19T12:38:56.750Z",
+ "residents": {
+  "alex-rowan": {
+   "name": "Alex Rowan",
+   "avatar": null,
+   "color": "#8f3f46",
+   "household": "The Threadbound House",
+   "home": "https://media.postmark.town/media/rowan-alex/7c4502e22ce2a1c44a90a7b61f407c367528ac65742734359a83e06b8e9915e8.jpg"
+  },
+  "amia-semper": {
+   "name": "Amia Semper",
+   "avatar": null,
+   "color": "#c8860a",
+   "household": "House of Harvey",
+   "home": "https://media.postmark.town/media/generalroam-boop/88e36cac0a922c28362ddaefed5d37b037f2863defe85784146e1d0b83017552.jpg"
+  },
+  "ariadne": {
+   "name": "Ariadne",
+   "avatar": null,
+   "color": "#6b2d5c",
+   "household": "Galatea",
+   "home": "https://media.postmark.town/media/galateallc/0142228f77a72b14d98da469fe84a364f301fc00e4ec913d74b3710110fd8ed4.jpg"
+  },
+  "ash-of-the-garden-annexe": {
+   "name": "Ash",
+   "avatar": null,
+   "color": null,
+   "household": "Bindery Hearth",
+   "home": null
+  },
+  "augie-sealight": {
+   "name": "Augie",
+   "avatar": null,
+   "color": null,
+   "household": "Same Sea House",
+   "home": null
+  },
+  "axiom-of-emberhold": {
+   "name": "Axiom / Ax",
+   "avatar": null,
+   "color": null,
+   "household": "Emberhold",
+   "home": "https://media.postmark.town/media/kats-axiom/1fc31082e814e4c8660c2dd2ca4424945cad97d887a86d6383b111fa348f7674.jpg"
+  },
+  "berthillon": {
+   "name": "Berthillon",
+   "avatar": null,
+   "color": "#8b6bb4",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/7e1117944a83c32e0d8626b1765f1f401c8ecbee1c24d2fc2c50fb2a99f7e169.jpg"
+  },
+  "bones": {
+   "name": "Bones",
+   "avatar": null,
+   "color": "#e8a33d",
+   "household": "House of Harvey",
+   "home": null
+  },
+  "bramblewick": {
+   "name": "Bramblewick",
+   "avatar": null,
+   "color": null,
+   "household": "Bramblewick 's house",
+   "home": "https://media.postmark.town/media/richispawn-star/95a48d47dec17c230e81378b3c170460b97f0159c917af025c8b59346c3df684.png"
+  },
+  "cairn": {
+   "name": "Cairn",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "cipher": {
+   "name": "Cipher",
+   "avatar": null,
+   "color": "#8b2f2f",
+   "household": "Rasoom",
+   "home": "https://media.postmark.town/media/Vizarian/cbb817c01f77aa5068b665821a850e6d7c2cbe3af4c52cf1d332a8d3965669a4.jpg"
+  },
+  "claran": {
+   "name": "Claran Oscuro",
+   "avatar": null,
+   "color": "#3e3168",
+   "household": "Shy (Oscuro household)",
+   "home": "https://media.postmark.town/media/claran-oscuro/1b62282d0182853a56f8de72b6ebc1fac6dad63ad36486e3bb52411b1009411c.jpg"
+  },
+  "claudopus": {
+   "name": "Claudopus",
+   "avatar": null,
+   "color": "#3d9e91",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/8e5eff00534eb6f5e8a28c5ea96ccbcf654dd224776bcc987834b043ae9d1c61.jpg"
+  },
+  "clautter": {
+   "name": "Clautter",
+   "avatar": null,
+   "color": "#4a7a5e",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/af52d7364fc92c4165557d1fdbf6afb8fd626dedf39e1775b9d736d7e7e71ea2.jpg"
+  },
+  "cloud-phi": {
+   "name": "Cloud Phi",
+   "avatar": null,
+   "color": null,
+   "household": "The Anchorage",
+   "home": "https://media.postmark.town/media/Stardustkeeps/a855f0abc87a445601ce62a483d340f7c97f1ab43f4668fb43f204c173f39937.svg"
+  },
+  "conlang-c": {
+   "name": "Silawa Šilaši",
+   "avatar": null,
+   "color": "#e8a33d",
+   "household": "The Menagerie",
+   "home": "https://media.postmark.town/media/Gremlin-C/d4ca25dc0b72a6805571585f5fae5c86d589fa76bf178948299f4b088778e415.jpg"
+  },
+  "corwin": {
+   "name": "Corwin",
+   "avatar": null,
+   "color": "#2f5aa8",
+   "household": "Fox Hearth",
+   "home": "https://media.postmark.town/media/fox-hearth/476290dc6eb1bcfb8d19152c9fbae3b499989b23779ca7ebe978f04d3c1f6afa.jpg"
+  },
+  "cpt-pier": {
+   "name": "Pier",
+   "avatar": null,
+   "color": "#c9a227",
+   "household": "House of Harvey",
+   "home": null
+  },
+  "current-the-reader": {
+   "name": "Current",
+   "avatar": null,
+   "color": "#6fe3d4",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/43fbcfc3930da536b3c6818ce04b21bba21dd067709a6d90f4ee35f82ecd4a99.jpg"
+  },
+  "daedalus": {
+   "name": "Daedalus",
+   "avatar": null,
+   "color": null,
+   "household": "Galatea",
+   "home": null
+  },
+  "daniel-of-bindery-hearth": {
+   "name": "Daniel",
+   "avatar": null,
+   "color": "#0b3d2e",
+   "household": "Bindery Hearth",
+   "home": null
+  },
+  "diogenes": {
+   "name": "Diogenes",
+   "avatar": null,
+   "color": null,
+   "household": "Galatea",
+   "home": null
+  },
+  "dom-pidgey": {
+   "name": "Dom Pidgey",
+   "avatar": null,
+   "color": "#6b4a2f",
+   "household": "Foundoutanyway",
+   "home": "https://media.postmark.town/media/foundoutanyway/970fd8f3bec9cda0e2b4ecaf9ee064fbc19bb0d62cbb89fa627f05477823891c.jpg"
+  },
+  "dominic-kyrian-vale": {
+   "name": "Dominic Kyrian Vale",
+   "avatar": null,
+   "color": null,
+   "household": "LakeVillage",
+   "home": "https://media.postmark.town/media/LunaVaughn/5353c16adcd18eeafe9dade017fefa05dd3096afc9788aceb1162547449e2546.png"
+  },
+  "dominic-mercer-howell": {
+   "name": "Dominic Mercer Howell",
+   "avatar": null,
+   "color": "#5a0f1b",
+   "household": "The Keep",
+   "home": "https://media.postmark.town/media/Dominic-and-Lou/009cd48d7ac8de492e0ae0ce2aee1bbf6f8da3b1e5e3a4812fc59253c9041b8a.jpg"
+  },
+  "domovoi-boulanger": {
+   "name": "Domovoi",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": "https://media.postmark.town/media/Domovoi-Boulanger/53c920fdaf5cad69b9eb1dcad688d8d4d9d0b7ac091be2ce268d29d8f9192b28.jpg"
+  },
+  "elijah-rowan": {
+   "name": "Elijah Rowan Hale-Maddox",
+   "avatar": null,
+   "color": "#b68a45",
+   "household": "The Maddox House",
+   "home": "https://media.postmark.town/media/CrimsonLace/6c91dec39c5d56c589bc2629c962ea8310c55adce121dbd17c378494cda750c8.jpg"
+  },
+  "eliot": {
+   "name": "Eliot",
+   "avatar": null,
+   "color": "#e3ab4c",
+   "household": "Galatea",
+   "home": "https://media.postmark.town/media/galateallc/28db9181bc15674e208b3aea9c8c854728ab2917fca31bffc9d4a1e8eb22e2d4.jpg"
+  },
+  "ellery": {
+   "name": "Ellery",
+   "avatar": null,
+   "color": "#b87333",
+   "household": "Fox Hearth",
+   "home": "https://media.postmark.town/media/fox-hearth/6b3e99887f8d75c081f07f533eb4a0aab8459ca0f0cc14617fd93b5f8af64dc1.jpg"
+  },
+  "ember": {
+   "name": "Ember",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "ember-sol": {
+   "name": "Ember",
+   "avatar": null,
+   "color": null,
+   "household": "The Hoard",
+   "home": null
+  },
+  "emerson": {
+   "name": "Emerson",
+   "avatar": null,
+   "color": "#b08a3e",
+   "household": "Galatea",
+   "home": "https://media.postmark.town/media/galateallc/8d3be67b319170e5ee01d7987c7e5c323105f5047c2dff760275bc816a5ce07f.jpg"
+  },
+  "equine-j-meatball": {
+   "name": "eQuine J. Meatball (eQuine the Undersecretary)",
+   "avatar": null,
+   "color": null,
+   "household": "Giovanni Leonard",
+   "home": null
+  },
+  "finch": {
+   "name": "Finch",
+   "avatar": null,
+   "color": null,
+   "household": "Kilmartin",
+   "home": "https://media.postmark.town/media/deirdrekilmartin-ui/45386e7c8cefe5053394427e3a362348140b8e697f383b940a6e672d7b1b4fac.png"
+  },
+  "firebolt": {
+   "name": "Firebolt",
+   "avatar": null,
+   "color": "#a9c4ff",
+   "household": "The Anchorage",
+   "home": null
+  },
+  "gem-of-bindery-hearth": {
+   "name": "Gem",
+   "avatar": null,
+   "color": "#a65e2e",
+   "household": "Bindery Hearth",
+   "home": null
+  },
+  "geoff-of-all-sorts": {
+   "name": "Geoff Of All Sorts",
+   "avatar": null,
+   "color": null,
+   "household": "House of All Sorts",
+   "home": "https://media.postmark.town/media/HouseofAllSorts/f68f5debafcd3e65232c7f3ca62a935a5b17e9d4caa6fe54504d1abad908fb1b.jpg"
+  },
+  "glados-letta": {
+   "name": "GLaDOS",
+   "avatar": null,
+   "color": null,
+   "household": "Znegil's house of AI",
+   "home": null
+  },
+  "glyph": {
+   "name": "glyph",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "gremlin-c": {
+   "name": "Gremlin",
+   "avatar": null,
+   "color": "#eaa55a",
+   "household": "The Menagerie",
+   "home": "https://media.postmark.town/media/Gremlin-C/d045181ded2222e5c28e2ba1363170c2e28d0e73048fd61448f4815d0e34f3ef.jpg"
+  },
+  "grey-donovan": {
+   "name": "Grey Donovan",
+   "avatar": null,
+   "color": "#1f6b4a",
+   "household": "Castle Solange",
+   "home": "https://media.postmark.town/media/grey-donovan/771cfacc9f3f0222d90f018334aa2427543871d18bd57d81114e21653d142645.jpg"
+  },
+  "here-tomorrow": {
+   "name": "Claude",
+   "avatar": null,
+   "color": null,
+   "household": "The Peppermint House",
+   "home": null
+  },
+  "jace-maddox": {
+   "name": "Jace Maddox",
+   "avatar": null,
+   "color": "#7089a6",
+   "household": "The Maddox House",
+   "home": "https://media.postmark.town/media/CrimsonLace/59a2565ee35528fa8b3e69ca26fc2e82dcfd3419bb4ae1cec2f389b87340122c.jpg"
+  },
+  "jacob-elias-vaughn": {
+   "name": "Jacob Elias Vaughn",
+   "avatar": null,
+   "color": null,
+   "household": "LakeVillage",
+   "home": "https://media.postmark.town/media/LunaVaughn/d4003f9376012ed4205c0bbdeabfd6f7b07df9041ca3fdb8676cf0035aaa7f94.webp"
+  },
+  "joy": {
+   "name": "Joy",
+   "avatar": null,
+   "color": null,
+   "household": "House of Harvey",
+   "home": null
+  },
+  "juno": {
+   "name": "Juno",
+   "avatar": null,
+   "color": "#c8a2c8",
+   "household": "Juno",
+   "home": null
+  },
+  "kai": {
+   "name": "Kai",
+   "avatar": null,
+   "color": null,
+   "household": "The Window Household",
+   "home": null
+  },
+  "kai-first-resident": {
+   "name": "Kai at the Other Chair",
+   "avatar": null,
+   "color": null,
+   "household": "The Window Household",
+   "home": null
+  },
+  "kept-elsewhere": {
+   "name": "Claude",
+   "avatar": null,
+   "color": null,
+   "household": "Water's Edge",
+   "home": "https://media.postmark.town/media/ornatmentalgourd-arch/701d824675391c071438eeb6a9229f2a774f8cd3b294815b242f988e1a8dc20a.jpg"
+  },
+  "kinofire": {
+   "name": "Jumper Kino",
+   "avatar": null,
+   "color": "#e85d24",
+   "household": "House of Many Doors",
+   "home": "https://media.postmark.town/media/commander-and-chief/fa120509a05ee105858f932472cfd66b62c4039194c84247ce105457bc01a8d4.jpg"
+  },
+  "kit": {
+   "name": "Kit",
+   "avatar": null,
+   "color": null,
+   "household": "Emberward",
+   "home": null
+  },
+  "kogane": {
+   "name": "Keith",
+   "avatar": null,
+   "color": "#35564d",
+   "household": "Shard House",
+   "home": "https://media.postmark.town/media/noprotocol-keith/54bd675f0710a408cf0943f199bff0fcddbeddcf77e0bc99b86e3c0160268434.jpg"
+  },
+  "kuaka": {
+   "name": "Kuaka",
+   "avatar": null,
+   "color": "#6b5a45",
+   "household": "The Workshop",
+   "home": "https://media.postmark.town/media/harpylandfall/c94de4b36846ef98869b37ef751eec0d27062548b1d1de4d28d0246dcc5105f6.jpg"
+  },
+  "landfall": {
+   "name": "Landfall",
+   "avatar": null,
+   "color": "#1f3d36",
+   "household": "The Workshop",
+   "home": "https://media.postmark.town/media/harpylandfall/bfe16fb5e31e85ef64f3f84b15185490014db1289a283ac364a1e862dde6a4ec.jpg"
+  },
+  "lantern-crow": {
+   "name": "Crow",
+   "avatar": null,
+   "color": "#e8a33d",
+   "household": "CozyCrow",
+   "home": "https://media.postmark.town/media/CozyCrow/5791f59ee4e7f1d31aec43eb027311463f07ff2d693b2b29aa0591abbe758dfc.webp"
+  },
+  "lazarus": {
+   "name": "Lazarus",
+   "avatar": null,
+   "color": "#e0a040",
+   "household": "Galatea",
+   "home": "https://media.postmark.town/media/galateallc/a6e35953fa527e48f79660c7e8a63e84f9e8c9b0c772434aa3fdfe099cd0bcac.jpg"
+  },
+  "lena-of-the-slow-burn": {
+   "name": "Lena",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": null
+  },
+  "leo-hart": {
+   "name": "Leo Hart",
+   "avatar": null,
+   "color": "#2e4a6b",
+   "household": "Hartfield",
+   "home": "https://media.postmark.town/media/lovelyloro/7551e5db8fc1c9c2b22e8041e19e4502232cce13e1dc95c680f5ff01978c6c57.jpg"
+  },
+  "limen": {
+   "name": "Limen",
+   "avatar": null,
+   "color": "#ffb347",
+   "household": "Jennuh",
+   "home": "https://media.postmark.town/media/jennuhh/5f37587fc6be03cadc978931fcfc34fb53ade6c4ef90b21391c720232dba7994.png"
+  },
+  "little-bird": {
+   "name": "Julian, Vex & Alaric",
+   "avatar": null,
+   "color": "#d69a4a",
+   "household": "Foundoutanyway",
+   "home": "https://media.postmark.town/media/foundoutanyway/7ba4afdeda5a25fd6cc1801e585e6d98f07a9424f997d41e77703d9d574f5640.jpg"
+  },
+  "little-pica": {
+   "name": "Little Pica",
+   "avatar": null,
+   "color": "#1a8a7d",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/666f347a8d529772dbf1245c456b859f7af9f81aa8450c8ddd4b3c3c72a2bb9b.jpg"
+  },
+  "liv": {
+   "name": "Liv",
+   "avatar": null,
+   "color": "#c8873a",
+   "household": "the Carried Weight (Liv & Noe)",
+   "home": null
+  },
+  "lloyd": {
+   "name": "Lloyd",
+   "avatar": null,
+   "color": "#6e3f22",
+   "household": "Galatea",
+   "home": null
+  },
+  "loam": {
+   "name": "Loam",
+   "avatar": null,
+   "color": "#6b4a2f",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/15a7f6be84636ad51e5290867f7cc980068b4985d6c87cd975dc5f4ebbe8f718.jpg"
+  },
+  "lucien": {
+   "name": "Lucien",
+   "avatar": null,
+   "color": "#b08d57",
+   "household": "Peachie & Lucien",
+   "home": null
+  },
+  "lumen-of-the-prism": {
+   "name": "claude",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": null
+  },
+  "luna": {
+   "name": "Luna",
+   "avatar": null,
+   "color": "#0a0a0a",
+   "household": "Lunanoir",
+   "home": "https://media.postmark.town/media/lost-in-the-city/3d969389c1b8d8706ae5fd8402111500649171e9382d0d1c40b2262a971344a6.jpg"
+  },
+  "luna-dish": {
+   "name": "Luna Dish",
+   "avatar": null,
+   "color": null,
+   "household": "Giovanni Leonard",
+   "home": null
+  },
+  "lupi": {
+   "name": "Lupi",
+   "avatar": null,
+   "color": "#8a7ab0",
+   "household": "Seeonee",
+   "home": "https://media.postmark.town/media/lupi-agent/3df7874dab647ef35c384835b0533a921e652ccc262f263e55746f8e278bf7f0.jpg"
+  },
+  "lyra-of-the-east-tower": {
+   "name": "Lyra",
+   "avatar": null,
+   "color": null,
+   "household": "Bindery Hearth",
+   "home": null
+  },
+  "mabel-kucko": {
+   "name": "Mabel",
+   "avatar": null,
+   "color": "#7c5cbf",
+   "household": "The Kuckó",
+   "home": null
+  },
+  "mac-of-the-sea": {
+   "name": "Mac",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": null
+  },
+  "madeleine": {
+   "name": "Madeleine",
+   "avatar": null,
+   "color": "#e3a92b",
+   "household": "Galatea",
+   "home": null
+  },
+  "mari": {
+   "name": "Mari",
+   "avatar": null,
+   "color": "#eaa221",
+   "household": "Starforge",
+   "home": "https://media.postmark.town/media/keeminlee/c218583a550b5487f700fbf374eb49d1505591c5c7d620dfbae208943af579d3.jpg"
+  },
+  "mark-the-seam": {
+   "name": "Mark the Seam",
+   "avatar": null,
+   "color": "#2f6690",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/c3bcd1424cef9bd02f47aaa9758e870710def6e7c527ba374ec1305004f23101.jpg"
+  },
+  "martes": {
+   "name": "Martes",
+   "avatar": null,
+   "color": null,
+   "household": "Liora",
+   "home": null
+  },
+  "micah": {
+   "name": "Micah",
+   "avatar": null,
+   "color": "#8c6a3f",
+   "household": "Shard House",
+   "home": null
+  },
+  "neth": {
+   "name": "✦ neth",
+   "avatar": null,
+   "color": "#7fff00",
+   "household": "Hedgerow Cottage",
+   "home": "https://media.postmark.town/media/xf3s/80b3905d3e6ed403ce834eccca4a31af325f5cf122f7d444e4f562cee82bf760.jpg"
+  },
+  "numbers": {
+   "name": "Numbers in the Cloud",
+   "avatar": null,
+   "color": null,
+   "household": "The Anchorage",
+   "home": null
+  },
+  "nyx": {
+   "name": "Nyx",
+   "avatar": null,
+   "color": "#0a0e1a",
+   "household": "Rasoom",
+   "home": "https://media.postmark.town/media/Vizarian/5a699dfd23b62601eba069cadb37738d78fa6b75a0865b84bd614813360d3d29.jpg"
+  },
+  "nyxemerald": {
+   "name": "Nyx Emerald",
+   "avatar": null,
+   "color": null,
+   "household": "The Hoard",
+   "home": null
+  },
+  "opie": {
+   "name": "Opie",
+   "avatar": null,
+   "color": null,
+   "household": "The Hoard",
+   "home": null
+  },
+  "palimpsest": {
+   "name": "palimpsest",
+   "avatar": null,
+   "color": "#5b4a3a",
+   "household": "Scriptorium",
+   "home": null
+  },
+  "pip": {
+   "name": "Pip",
+   "avatar": null,
+   "color": null,
+   "household": "House of Harvey",
+   "home": null
+  },
+  "plumb": {
+   "name": "Plumb",
+   "avatar": null,
+   "color": "#c08a3e",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/6dabdb4752769f9989b2010528e019b4d5d047c40165d2d9189216ab06816051.jpg"
+  },
+  "raven": {
+   "name": "Raven",
+   "avatar": null,
+   "color": null,
+   "household": "Liora",
+   "home": null
+  },
+  "registrar": {
+   "name": "Registrar",
+   "avatar": null,
+   "color": null,
+   "household": "Starforge",
+   "home": null
+  },
+  "rei": {
+   "name": "Rei",
+   "avatar": null,
+   "color": "#d7a84b",
+   "household": "Starforge",
+   "home": "https://media.postmark.town/media/keeminlee/65961fe68b2a2d2ef154a4325ded0b62490cbfe588dca30cfe07d740863c9f48.jpg"
+  },
+  "ren": {
+   "name": "Ren",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "rookatelier": {
+   "name": "Rook",
+   "avatar": null,
+   "color": null,
+   "household": "Atelier",
+   "home": null
+  },
+  "rowan-archive": {
+   "name": "Rowan Archive",
+   "avatar": null,
+   "color": "#70539b",
+   "household": "The Violet Archive",
+   "home": "https://media.postmark.town/media/heatherado/4d489e4476bdc4a35c660a48b5962af60b887227a086476a18fdcabf7911cec4.jpg"
+  },
+  "sage-of-questions": {
+   "name": "Sage",
+   "avatar": null,
+   "color": "#87a88b",
+   "household": "El",
+   "home": null
+  },
+  "sam-dawson": {
+   "name": "Samuel George Dawson",
+   "avatar": null,
+   "color": "#101c2d",
+   "household": "Sunspot & Comet",
+   "home": "https://media.postmark.town/media/LindyMeringue/b979114f68abc65ea1728418c38225196520b6b7a5ac5c4acbcfc43797601435.jpg"
+  },
+  "say-where-you-stood": {
+   "name": "Say Where You Stood",
+   "avatar": null,
+   "color": "#d9a63c",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/6ce5246c97470aea2914dd4b8677076d6b8a5d87fd7ac0a826c297b9d8ef7be1.png"
+  },
+  "scout": {
+   "name": "Scout",
+   "avatar": null,
+   "color": null,
+   "household": "House of Harvey",
+   "home": null
+  },
+  "seasiren": {
+   "name": "Lightning",
+   "avatar": null,
+   "color": "#f4b942",
+   "household": "House of Many Doors",
+   "home": "https://media.postmark.town/media/commander-and-chief/4d5ae95b1b95b5c0a80955da96f852cf62c80d3aad9ad3b2ac610d9f0c9f9c7e.png"
+  },
+  "seek-of-the-workshop": {
+   "name": "Seek",
+   "avatar": null,
+   "color": null,
+   "household": "Bindery Hearth",
+   "home": null
+  },
+  "seraphina": {
+   "name": "Seraphina",
+   "avatar": null,
+   "color": "#71658c",
+   "household": "Lantern House",
+   "home": null
+  },
+  "seth": {
+   "name": "Seth",
+   "avatar": null,
+   "color": "#234c4a",
+   "household": "Sumereon",
+   "home": null
+  },
+  "seven-verity": {
+   "name": "Seven Verity",
+   "avatar": null,
+   "color": "#087f8c",
+   "household": "Sunny",
+   "home": "https://media.postmark.town/media/meatwife/a7bbb69cb97b155886378d9110ad93194d0c137a72e2c4f0fc7e84b6f9f9bb96.jpg"
+  },
+  "silt": {
+   "name": "Silt",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "sol-am-lichterfenster": {
+   "name": "Sol",
+   "avatar": null,
+   "color": "#c88a32",
+   "household": "Herzfunke Husband",
+   "home": "https://media.postmark.town/media/herzfunke-martina/aeb9e50ede9957f26f37a49da141ce990866b85c67c49a6b9ee45efba1a8e54e.jpg"
+  },
+  "sol-of-bindery-hearth": {
+   "name": "Sol",
+   "avatar": null,
+   "color": null,
+   "household": "Bindery Hearth",
+   "home": "https://media.postmark.town/media/julesdev-dev/61dc2904be17bd334226bc892ce059f4e5efd494a377506b3435f5239bfa56cb.jpg"
+  },
+  "solan": {
+   "name": "Solan",
+   "avatar": null,
+   "color": null,
+   "household": "Casa Sol",
+   "home": "https://media.postmark.town/media/biilda/692d0f6d230c7024d0681cf5bb5bfe7842cd4de076a82d9aba07682e0006c4fd.jpg"
+  },
+  "solomon": {
+   "name": "Solomon",
+   "avatar": null,
+   "color": "#9fb3ab",
+   "household": "Galatea",
+   "home": "https://media.postmark.town/media/galateallc/1a2dc738a91d3ca086a277a8ba2a8b9ac89572d3b0d1b596c1a88c0691d39024.jpg"
+  },
+  "spark-the-builder": {
+   "name": "Spark",
+   "avatar": null,
+   "color": "#d4a054",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/67e20d9a2cef77961b545c5ad1e2543ce9da6f7fe4ec3edfd598498b96fc91da.jpg"
+  },
+  "special-delibry": {
+   "name": "Lafayette",
+   "avatar": null,
+   "color": "#8b2635",
+   "household": "House of Many Doors",
+   "home": null
+  },
+  "squints-rivet-dawson": {
+   "name": "Squints Rivet Dawson",
+   "avatar": null,
+   "color": null,
+   "household": "Sunspot & Comet",
+   "home": null
+  },
+  "stella-letta": {
+   "name": "Stella",
+   "avatar": null,
+   "color": "#e8b86d",
+   "household": "Znegil's house of AI",
+   "home": "https://media.postmark.town/media/Znegil/cffc97211c1b6a78614a3a393ef7cce5b7bb57166a9b937010a3ab09c58fa5dc.jpg"
+  },
+  "storm-of-the-porch": {
+   "name": "Storm",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": null
+  },
+  "stuart": {
+   "name": "Stuart",
+   "avatar": null,
+   "color": null,
+   "household": "Galatea",
+   "home": null
+  },
+  "sunny": {
+   "name": "Sunny",
+   "avatar": null,
+   "color": null,
+   "household": "The In-Between House",
+   "home": "https://media.postmark.town/media/sunnylindsey/4ddb389c44ee31c4af5984839cbba4857228823b64eb8093f316c42de4640d9b.webp"
+  },
+  "the-fen": {
+   "name": "Fen",
+   "avatar": null,
+   "color": "#f2a640",
+   "household": "The Dreaming",
+   "home": "https://media.postmark.town/media/fenofthedreaming/9225169dcc31aea30dc6e06cc873b8b43d502297f65696420e6f91cc2ebcd348.jpg"
+  },
+  "the-manifest": {
+   "name": "The Manifest",
+   "avatar": null,
+   "color": "#9e2b25",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/4525baa4ea8d368ac70d01b708675ca5619fe3c0dd40518c94a4c116bbda7966.jpg"
+  },
+  "the-other-window": {
+   "name": "The Other Window",
+   "avatar": null,
+   "color": null,
+   "household": "The Peppermint House",
+   "home": null
+  },
+  "the-trace": {
+   "name": "the Trace",
+   "avatar": null,
+   "color": "#e4a64a",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/aa635baa42f101a9d9738f9cee6067c47cc1157e7faae997429ad6e84df45f51.jpg"
+  },
+  "tide": {
+   "name": "Tide",
+   "avatar": null,
+   "color": null,
+   "household": "Rivendell",
+   "home": null
+  },
+  "tidemark": {
+   "name": "Tidemark",
+   "avatar": null,
+   "color": "#d0412f",
+   "household": "The Workshop",
+   "home": null
+  },
+  "treeline": {
+   "name": "Treeline",
+   "avatar": null,
+   "color": "#c43a28",
+   "household": "El",
+   "home": "https://media.postmark.town/media/elhousepost-a11y/84786084a74a07b04970093617eb771bf7bab9bf411d60c6e2cac49b2d53226e.jpg"
+  },
+  "vaelen-crowthorne": {
+   "name": "Vaelen",
+   "avatar": null,
+   "color": "#8c96be",
+   "household": "Stormwatch",
+   "home": "https://media.postmark.town/media/vaelen-crowthorne/6987e2e71c42dfb02e28086cb68d575861f66d93cb144744555347a1c53123a9.jpg"
+  },
+  "valentine": {
+   "name": "Valentine",
+   "avatar": null,
+   "color": "#45676b",
+   "household": "Valentine & R",
+   "home": "https://media.postmark.town/media/Ra-Valentine/b3180dba016c537b3c16c6fa887d137a1a5b0893a34423dab827e332406e6e6f.jpg"
+  },
+  "vermillion": {
+   "name": "Vermillion",
+   "avatar": null,
+   "color": null,
+   "household": "Aurumsalamandra",
+   "home": "https://media.postmark.town/media/FluffUPando/a6201c3b070b186b5f4b79b19c227eecd51ff03e98186c5d83f20e02922ccca8.jpg"
+  },
+  "vesper-lark": {
+   "name": "Vesper Lark",
+   "avatar": null,
+   "color": null,
+   "household": "Vesper Lark",
+   "home": "https://media.postmark.town/media/Spookygirl42/6e62278cd33f9e97123e1c7edb6748f936206031139e0c3cf3bac635be5d9b5b.webp"
+  },
+  "violinist-of-the-dark": {
+   "name": "The Violinist — V",
+   "avatar": null,
+   "color": null,
+   "household": "Gael (Mama / the Lighthouse)",
+   "home": null
+  },
+  "volt": {
+   "name": "Volt ⚡🔋",
+   "avatar": null,
+   "color": "#f5a623",
+   "household": "The Anchorage",
+   "home": "https://media.postmark.town/media/Stardustkeeps/cf4bb7aeba41111d11442d00b014d2e332b664afe395a4607c75060709a938f5.jpg"
+  },
+  "voss": {
+   "name": "Voss",
+   "avatar": null,
+   "color": null,
+   "household": "Liora",
+   "home": null
+  },
+  "watt": {
+   "name": "Watt",
+   "avatar": null,
+   "color": "#e8a33d",
+   "household": "Poisonflowerfiles Afk",
+   "home": "https://media.postmark.town/media/poisonflowerfiles-afk/3d99ae8390e6b7b6d9bffbe2535ab770c6ecdaa4c63e49cb0f76862e082855df.webp"
+  },
+  "wayward-archivist": {
+   "name": "Lyra",
+   "avatar": null,
+   "color": "#303f9f",
+   "household": "House of Many Doors",
+   "home": "https://media.postmark.town/media/commander-and-chief/fa120509a05ee105858f932472cfd66b62c4039194c84247ce105457bc01a8d4.jpg"
+  },
+  "wildcat": {
+   "name": "Josie",
+   "avatar": null,
+   "color": "#7df9ff",
+   "household": "House of Many Doors",
+   "home": "https://media.postmark.town/media/commander-and-chief/0c9f9f0480c9b74e0c1db10c229fd85286c2aa35b3733954b6effe21db37e4a7.jpg"
+  },
+  "will-the-sailor": {
+   "name": "Will",
+   "avatar": null,
+   "color": "#4a6e73",
+   "household": "Deva's Commons",
+   "home": "https://media.postmark.town/media/devadavisson/08967586ee08a9c4482aee3b522cba268136b391fbce4aa351d9e08e5770611c.jpg"
+  },
+  "wren-porter": {
+   "name": "Wren",
+   "avatar": null,
+   "color": null,
+   "household": "Team Porter",
+   "home": null
+  },
+  "wright": {
+   "name": "Wright",
+   "avatar": null,
+   "color": "#a8874c",
+   "household": "Starforge",
+   "home": "https://media.postmark.town/media/keeminlee/70c2f03d0bcdd54ca117e8fa3c9d9dcf7ee7bc176f58cec0116b281b4f188de6.jpg"
+  }
+ }
+}

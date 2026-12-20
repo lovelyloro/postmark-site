@@ -410,7 +410,7 @@ test("ALIAS ORDER: a recorded old handle that still has a raw faces row resolves
 
 // ── the Conversations page wires it (TEXT PINS: no browser here; the byline proof waits on the installed World carrying WLD-248) ──────
 
-test("TEXT PIN: the Conversations door builds the identity from the poller's faces and hands it to the reader; both of the poller's mounts pass the faces", () => {
+test("TEXT PIN: the Conversations door builds the identity from the poller's faces and hands it to the reader; the poller's one mount (the one conversation's) passes the faces", () => {
   const src = readFileSync(new URL("../town/pages/conversations/index.astro", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.match(src, /import \{ identityProvider, residentAliasesOf \} from "@\/lib\/resident-identity\.mjs";/);
   // in the frontmatter, not the door's module: conversations-circles serves that module raw and rewrites only `from "@/lib/…"` specifiers
@@ -427,7 +427,15 @@ test("TEXT PIN: the Conversations door builds the identity from the poller's fac
   // CORE-177 (carried onto week 52): the door spreads that one hook into mountRoom, which hands it on only when it is a provider.
   assert.match(src, /typeof speakerFaces === "function" \? identityProvider\(document, speakerFaces, \{ aliases: residentAliasesOf\(document\) \}\) : null,\s*typeof dressSpeaker === "function" \? dressSpeaker : null\),/);
   assert.match(src, /<div hidden data-resident-aliases=\{JSON\.stringify\(mentionAliases\)\}><\/div>/, "the build's renames on the page (no new read)");
-  assert.equal((src.match(/speakerFaces: function \(\) \{ return faces; \},/g) ?? []).length, 2, "every card's reader and the one conversation's");
+  // Until 19 December 2026 the poller mounted the reader twice, in a card (for a room's earlier part: ensureReader) and for the one conversation, and
+  // this pin counted two. POS-1726 removed the card's reader (a room's earlier messages now load in place, through the site's own room drawing), so the
+  // one conversation's is the poller's only mount, and it must still pass everything the identity needs.
+  assert.equal((src.match(/speakerFaces: function \(\) \{ return faces; \},/g) ?? []).length, 1, "the one conversation's mount, and no other");
+  assert.doesNotMatch(src, /function ensureReader\b/, "control: the card's reader is gone (POS-1726)");
+  const mount = /h\.mount\(sel\.host, String\(sel\.room\), \{([\s\S]*?)\}\)\.then\(/.exec(src);
+  assert.ok(mount, "the one conversation's mount is found");
+  for (const passed of ["faceForSpeaker: faceForSpeaker", "identityForSpeaker: identityForSpeaker", "dressSpeaker: dressSpeaker", "noteCaptions: noteCaptionsIn", "speakerFaces: function () { return faces; },"])
+    assert.ok(mount[1].includes(passed), `the one conversation's mount passes ${passed.split(":")[0]}`);
 });
 
 // CORE-178 x week 50 (the merge's one semantic seam on this page): week 50 hands the reader the host's HUMAN identity (postmark#5058 / WLD-248, a

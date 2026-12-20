@@ -3,6 +3,7 @@ import { defineConfig } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 import worldEngineIsland from './town/scripts/world-engine-island.mjs';
 import hearthCsp from './town/scripts/hearth-csp.mjs';
+import { conversationsFixturesFor, conversationsFixturesPlugin } from './town/scripts/conversations-fixtures.mjs';
 
 // The TOWN build — the Postmark pages served at the postmark.town ROOT.
 //
@@ -38,6 +39,11 @@ import hearthCsp from './town/scripts/hearth-csp.mjs';
 const PREVIEW_BASE = process.env.PREVIEW_BASE || '';
 const DEV = process.argv.includes('dev');
 
+// CONVERSATIONS FIXTURES (dev only): `npm run dev:conversations` sets POSTMARK_CONV_FIXTURES, and the Conversations page then reads saved files in place of
+// the office (no network, no sign-in). conversationsFixturesFor answers null unless this is `astro dev`, so a build or preview never has the plugin, and
+// the dev proxy below is dropped while it is on so nothing can reach postmark.town. See town/scripts/conversations-fixtures.mjs.
+const CONV_FIXTURES = conversationsFixturesFor({ dev: DEV });
+
 export default defineConfig({
   site: 'https://postmark.town',
   ...(PREVIEW_BASE ? { build: { assetsPrefix: PREVIEW_BASE } } : {}),
@@ -57,7 +63,8 @@ export default defineConfig({
   // link /stamps/#board. The entries that stood here (/archive/, /board/,
   // /stamps/guide/) are rows of that table now, with their reasons beside them.
   vite: {
-    ...(DEV ? {
+    ...(CONV_FIXTURES ? { plugins: [conversationsFixturesPlugin({ root: fileURLToPath(new URL('.', import.meta.url)), scenario: CONV_FIXTURES })] } : {}),
+    ...(DEV && !CONV_FIXTURES ? {
       server: {
         proxy: {
           '/api': {

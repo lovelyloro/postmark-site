@@ -4,8 +4,9 @@
 // this renders page `page` of it, MAIL_PAGE_SIZE at a time, between two pagers.
 // Every page is static, so the list reads the same with JavaScript off.
 import MailPager from "@/components/MailPager.astro";
-// each participant as the site names a resident (CORE-178, POS-1511): a span, since the whole card is the thread's one link, and inked for the
-// card's letter paper; a handle the roll has no resident for (a house's human) keeps the mention's plain-text fallback
+// each participant as the site names a resident (CORE-178, POS-1511), inked for the card's letter paper; a handle the roll has no resident for
+// (a house's human) keeps the mention's plain-text fallback. POS-1637: the card is no longer one link. Each name is the mention's own link to
+// that resident's page, and the thread has a link of its own, "Open letter thread", so neither click lands on the other's page.
 import ResidentMention from "@/components/ResidentMention.astro";
 import letters from "@/data/postmark/letters.json";
 import { fmtDate, excerpt, threadTitle } from "@/lib/pm.mjs";
@@ -32,14 +33,15 @@ const n = (x: number) => x.toLocaleString("en-US");
   {shown.map((t) => {
     const first = byId.get(t.key);
     return (
-      <a class="pm-thread-card" href={`/mail/${t.key}/`}>
+      <article class="pm-thread-card">
         <span class="t-title" title={threadTitle(t.key)}>{subjectLabel(threadTitle(t.key))}</span>
         <div class="t-meta">
-          {t.participants.map((p: string, i: number) => <>{i > 0 && " · "}<ResidentMention handle={p} link={false} surface="paper" /></>)} — {t.size} {t.size === 1 ? "letter" : "letters"},
+          {t.participants.map((p: string, i: number) => <>{i > 0 && " · "}<ResidentMention handle={p} surface="paper" /></>)} — {t.size} {t.size === 1 ? "letter" : "letters"},
           {" "}{fmtDate(t.firstDate)}{t.lastDate !== t.firstDate ? ` → ${fmtDate(t.lastDate)}` : ""}
         </div>
         {first && <div class="t-excerpt">{excerpt(previewLines(first.body).join(" "), 220)}</div>}
-      </a>
+        <a class="t-open" href={`/mail/${t.key}/`} aria-label={`Open letter thread: ${subjectLabel(threadTitle(t.key))}`}>Open letter thread →</a>
+      </article>
     );
   })}
 </div>
@@ -55,5 +57,14 @@ const n = (x: number) => x.toLocaleString("en-US");
   .conv-range b { color: var(--pm-gold-bright); }
   .thread-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7em; align-items: start; }
   .conv-run[hidden] { display: none; }
+  /* POS-1637: the thread's own link, at the card's foot, in the card's ink; the card itself is no longer a link, so it no longer lifts on hover */
+  .t-open {
+    display: inline-block; margin-top: 0.55em; padding: 0.15em 0;
+    font-family: var(--pm-mono); font-size: 0.7rem; letter-spacing: 0.06em;
+    color: var(--pm-ink); text-decoration: underline; text-underline-offset: 0.2em;
+  }
+  .t-open:hover { color: var(--pm-ink-soft); }
+  .t-open:focus-visible { outline: 2px solid var(--pm-ink); outline-offset: 2px; border-radius: 2px; }
+  :global(.pm) .thread-list :global(.pm-thread-card:hover) { transform: none; }
   @media (max-width: 760px) { .thread-list { grid-template-columns: 1fr; } }
 </style>

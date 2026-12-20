@@ -220,6 +220,23 @@ test("UI-9's seams: a host that gives bylineAfter, lineSig, beforeDraw and after
   assert.equal(plain.roomSig(thread(lines("ink-wren"))), plain.roomSig(thread(lines("moss-tern"))), "control: a host without lineSig compares as before");
 });
 
+test("POS-1726 · openIcon: a host that gives it has a line's Open drawn as its icon, the name and the place kept, the title led by the word; a host that gives none (the event pages) draws the word exactly as before", () => {
+  const opens = (over) => {
+    const doc = makeDoc();
+    const { drawing } = hostOf(doc, over);
+    const { c, list } = card(doc);
+    c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+    return list.querySelectorAll("a").filter((a) => a.hasAttribute("data-circle-open")).map((a) => ({ text: a.textContent, cls: a.className, label: a.getAttribute("aria-label"), title: a.title, href: a.href, icon: a.children.map((k) => k.getAttribute("data-icon")).join() }));
+  };
+  const plain = opens({}), drawn = opens({ openIcon: () => { const s = makeDoc().createElement("svg"); s.setAttribute("data-icon", "newtab"); s.setAttribute("aria-hidden", "true"); return s; } });
+  assert.ok(plain.length > 0, "control: the room has lines that open a circle");
+  for (const o of plain) assert.deepEqual([o.text, o.cls, o.title, o.icon], ["Open", "c-act", "this conversation on its own: a link you can share", ""], "a host without openIcon: the word, as before");
+  assert.deepEqual(drawn.map((o) => [o.text, o.cls, o.icon, o.title]), plain.map(() => ["", "c-act c-act-icon", "newtab", "Open: this conversation on its own: a link you can share"]), "the icon in place of the word, the title led by it");
+  assert.deepEqual(drawn.map((o) => [o.label, o.href]), plain.map((o) => [o.label, o.href]), "the name (aria-label) and where it goes are the same");
+  assert.ok(drawn.every((o) => /^Open .+'s conversation on its own$/.test(o.label)));
+  assert.deepEqual(opens({ openIcon: () => null }), plain, "an openIcon that gives nothing: the word");
+});
+
 test("keys and controlled ids are unique: across two cards and across two hosts on one page", () => {
   const doc = makeDoc();
   const a = hostOf(doc), b = hostOf(doc);
