@@ -181,8 +181,9 @@ const MOVED = {
   "town/pages/replay/index.astro": [/<ResidentMention handle=\{g\.who\} cls="r-who" \/>/],
   "town/pages/mail/[thread].astro": [/<ResidentMentionModel model=\{mentionAt\(i\)\} \/>/],
   "town/pages/mail/with/[pair].astro": [/<ResidentMentionModel model=\{mentions\.a\} \/>/, /<ResidentMentionModel model=\{mentions\.b\} \/>/],
-  // POS-1511: The Mail's letter-thread cards (/mail/, its pages, the office's), a span inside the card's one link, on the card's letter paper
-  "src/components/MailConversations.astro": [/<ResidentMention handle=\{p\} link=\{false\} surface="paper" \/>/],
+  // POS-1511: The Mail's letter-thread cards (/mail/, its pages, the office's), on the card's letter paper; POS-1637: the card is no longer one
+  // link, so each name is the mention's own link to the resident's page, and the thread has its own link beside them
+  "src/components/MailConversations.astro": [/<ResidentMention handle=\{p\} surface="paper" \/>/, /<a class="t-open" href=\{`\/mail\/\$\{t\.key\}\/`\}/],
   // the ruling of 17:38Z: cards and chips take the name's styling beside their own portrait (b), the ticker and labels the whole mention
   "src/components/HouseRail.astro": [/<ResidentMention handle=\{f\.handle\} face=\{f\} link=\{false\} noFace cls="pm-chip-name" \/>/, /--pm-chip-color: \$\{inkOn\(f\.accent, "night"\) \?\? NEUTRAL\}/],
   // CORE-178 FIX (Facet): the directory tile's big picture is the household's HOME art, not the resident's portrait, so the name wears its face
