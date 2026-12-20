@@ -18,7 +18,8 @@
 //   · Point 3's "otherwise to the office's disclosed pick": the only disclosure of that pick is the listen, so with no Act As choice there is no
 //     pre-pick. The menu opens on "choose a resident" and Speak waits (the named fallback; a presence-free read of the pick is an Office follow-up).
 //   · Point 8: the office judges a reply's room. When it refuses one as outside the room the say would be spoken into (src/circles.mjs §
-//     resolveReplyTo: "say N is not in the room you are speaking into"), the box says "<name> isn't in this room." in place of the raw refusal.
+//     resolveReplyTo: "say N is not in a conversation you can hear from where you stand", once "say N is not in the room you are speaking
+//     into"), the box says "<name> isn't in this room." in place of the raw refusal.
 //     The page keeps no copy of the office's earshot rules.
 //
 // Pure: no DOM, no fetch. The page's module script holds the box and asks the office; test/speak-beside.test.mjs runs every function here whole.
@@ -95,9 +96,26 @@ export function sayPayload({ human = false, handle = null, beside = null, text =
   return { handle: String(handle ?? ""), text, ...reply };
 }
 
-/** Is this the office's refusal of a reply aimed outside the room the say would be spoken into? (src/circles.mjs § resolveReplyTo, its words.) */
+/**
+ * Is this the office's refusal of a reply aimed outside the room the say would be spoken into? (src/circles.mjs § resolveReplyTo, its words.)
+ * POS-1622: since rooms stopped fusing, the office says it as "say N is not in a conversation you can hear from where you stand" (resolveReplyTo
+ * on train/2026-w52, `reply_to` by id); the older "say N is not in the room you are speaking into" is still read, for an office that serves it.
+ * A say whose conversation has CLOSED ("say N is in a conversation that has closed", circles.mjs § closedRoomRefusal) is not this: walking
+ * into the room would not help, so it keeps the office's own words.
+ */
 export function notInRoom(answer) {
-  return !!answer && typeof answer.defect === "string" && /^say \d+ is not in the room you are speaking into$/.test(answer.defect.trim());
+  return !!answer && typeof answer.defect === "string"
+    && /^say \d+ is not in (the room you are speaking into|a conversation you can hear from where you stand)$/.test(answer.defect.trim());
+}
+
+/**
+ * Is this the office's refusal OF THE REPLY itself, about the say `reply_to` named (POS-1622)? The out-of-earshot refusal (notInRoom) and the
+ * closed conversation's ("say N is in a conversation that has closed", src/circles.mjs § closedRoomRefusal), by their own words: the office's
+ * bounce carries no field naming its cause. Such a refusal belongs to the reply it was about. Any other refusal (a rate limit, a fault, an
+ * answer that isn't the office's JSON) is about the say, not the reply, and is never attached to one.
+ */
+export function replyRefused(answer) {
+  return notInRoom(answer) || (!!answer && typeof answer.defect === "string" && /^say \d+ is in a conversation that has closed$/.test(answer.defect.trim()));
 }
 
 /** Point 8's words, when the chosen resident is not where the say was said. */

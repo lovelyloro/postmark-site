@@ -202,7 +202,9 @@ test("BACK AND FORWARD: a circle opened inside a room's view, Back to the room, 
   assert.equal(w.api.selected.rid, ALIAS);
   assert.match(page, /window\.addEventListener\("popstate", function \(\) \{ syncSelected\(\); \}\);/, "the page follows a history move that changes only the query");
   // (week 52's POS-1429 also drops a room link's pending ask and its note on every fragment move, before the sync)
-  assert.match(page, /window\.addEventListener\("hashchange", function \(\) \{ roomLinkSeq\+\+; roomNote\(""\); syncSelected\(\); anchored = false; tick\(\); \}\);/, "and still every fragment move");
+  // (POS-1726: until 2026-12-19 this asserted a bare `tick();`; in a room's full-page tab a fragment move is the tab's filter moving, drawn from what the
+  // lists hold, so it asks nothing there; on the main page it asks as before)
+  assert.match(page, /window\.addEventListener\("hashchange", function \(\) \{ roomLinkSeq\+\+; roomNote\(""\); syncSelected\(\); anchored = false; if \(!FULL\) tick\(\); \}\);/, "and still every fragment move");
 });
 
 // ── the page's door (module script), run over fakes: what the reader is given to read with ──

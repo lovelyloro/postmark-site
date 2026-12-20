@@ -161,7 +161,12 @@ for (const [label, width] of [["desktop 1280", 1280], ["phone 390", 390]]) {
     const p = await openPage({ width });
     try {
       await p.until(`document.querySelectorAll("[data-pinned] .c-pin").length === 4 && document.querySelector("[data-say-form]")?.hidden === false && document.querySelectorAll(".c-thread").length >= 2`, "the pins, the form and the threads to paint");
+      // POS-1726 row 2 (Fork A): notices now fold to their title line, which is shorter than the open notices this test was written for. The order is
+      // measured with every notice opened by the reader, the long case (until 2026-12-19 they were always open); folded, they must be shorter still.
+      const folded = (await p.evalJs(LAYOUT)).pins.height;
+      await p.evalJs(`document.querySelectorAll("[data-pinned] details.c-pin").forEach((d) => { d.open = true; }); true`);
       const L = await p.evalJs(LAYOUT);
+      assert.ok(folded < L.pins.height, `folded, the notices take less room (${Math.round(folded)} px) than open (${Math.round(L.pins.height)} px)`);
       assert.equal(L.pinCards, 4);
       assert.equal(L.forms, 1, "one speaking form on the page (not duplicated)");
       assert.ok(L.pins.shown && L.form.shown && L.live.shown);

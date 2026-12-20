@@ -111,6 +111,8 @@ export function showInPane(list, row) {
  * @param {() => boolean} host.pinNext                                      true while the reader's own say is landing
  * @param {(detail: {id: any, handle: string, said: string}) => void} host.onReply   a Reply press: the say the office served on that line
  * @param {(line: object, id: string) => string|null} [host.circleHref]     optional: where a line's "Open" goes (null: no Open); default `#circle-<id>`
+ * @param {(line: object, id: string) => Element|null} [host.openIcon]     optional (POS-1726): an aria-hidden icon drawn in place of the word "Open"; the link
+ *                                                                          keeps its aria-label, and its title leads with "Open: ". Without it, the word.
  * @param {(line: object) => string|null} [host.captionOf]                 optional (postmark#5058): the chosen name a line carries for a house's human; it is
  *                                                                          handed to `personLink(handle, caption)` and `humanOf(handle, caption)`, and is part of
  *                                                                          what a redraw compares. Without it a line's name is drawn from its handle alone.
@@ -252,6 +254,14 @@ export function createRoomDrawing(host) {
       o.setAttribute("data-key", "open-" + node.key);
       o.setAttribute("aria-label", "Open " + (humanOf(handle, caption) || handle) + "'s conversation on its own");
       o.title = "this conversation on its own: a link you can share";
+      // a host that gives `openIcon` (POS-1726, the Conversations page) has the word drawn as its icon; the name above stays, and the title leads with the word
+      var icon = typeof host.openIcon === "function" ? host.openIcon(v, node.id) : null;
+      if (icon) {
+        o.textContent = "";
+        o.classList.add("c-act-icon");
+        o.appendChild(icon);
+        o.title = "Open: " + o.title;
+      }
       acts.appendChild(o);
     }
     if (acts.childNodes.length) li.appendChild(acts);

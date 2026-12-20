@@ -421,7 +421,7 @@ test("CONTINUATION: earlier lines read from memory make a record pane say so; a 
 
 // ── (7) the Conversations page and the event page's binding ──
 
-test("CONVERSATIONS UNCHANGED: without circleHref the drawing's Open is the page's own #circle-<id>, and that page hands none", () => {
+test("without circleHref the drawing's Open is the page's own #circle-<id>; the Conversations page hands one, to its full-page tab (POS-1726)", () => {
   const doc = makeDoc();
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
   const d = createRoomDrawing({ doc, el, faceNode: () => el("span", "c-face"), personLink: (h) => el("a", "c-who", h), humanOf: () => null, dateTimeOf: () => "", canReply: () => false, facesKey: () => null, pinNext: () => false, onReply: () => {} });
@@ -430,7 +430,10 @@ test("CONVERSATIONS UNCHANGED: without circleHref the drawing's Open is the page
   assert.deepEqual(card.querySelectorAll("[data-circle-open]").map((a) => a.href), ["#circle-101", "#circle-102", "#circle-103"], "the default is what it always was");
   const make = CONVO.slice(CONVO.indexOf("rooms = make({"), CONVO.indexOf("return rooms;", CONVO.indexOf("rooms = make({")));
   assert.ok(make.length > 0);
-  assert.equal(/circleHref/.test(make), false, "the Conversations page hands no circleHref");
+  // (until 2026-12-19 this asserted the Conversations page handed none; Darko, 2026-12-19: "both Open Room and Open should A) open in a new tab, and B)
+  // that tab should be solely dedicated to showing that conversation")
+  assert.match(make, /circleHref: function \(line, id\) \{ return typeof circlePageHref === "function" \? circlePageHref\(id\)/, "the Conversations page hands a circleHref, to its full-page tab");
+  assert.match(CONVO, /function circlePageHref\(id\) \{ return "\/conversations\/\?full=1#circle-" \+ encodeURIComponent\(String\(id\)\); \}/);
 });
 
 test("PIN the event page draws a room through room-voices.mjs on its first open, and says a failed read with the retry", () => {

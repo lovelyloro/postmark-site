@@ -116,7 +116,7 @@ test("text pins: a message's words are never clamped or cut; the room's drawing 
   const code = (s) => s.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
   assert.ok(code(drawSrc).length > 2000 && code(drawSrc).length < drawSrc.length, "control: the strip took comments and left code");
   assert.equal(/\bfetch\s*\(|XMLHttpRequest/.test(code(drawSrc)), false, "drawing, opening and folding a room make no request of their own");
-  assert.equal((code(drawSrc).match(/ensureReader\(/g) ?? []).length, 1, "the World's reader is reached from ONE place in the room's drawing: the long room's 'earlier' press");
+  assert.equal((code(drawSrc).match(/ensureReader\(/g) ?? []).length, 0, "the World's reader is reached from no place in the room's drawing (POS-1726: until 2026-12-19 a long room's 'earlier' press mounted it)");
   assert.equal(/ensureReader\(|fetch\s*\(/.test(code(MODULE_SRC)), false, "and that place is the page's, never the shared drawing's");
   for (const gone of [["wire", "Readers"], ["Intersection", "Observer"], ["fill", "Voices"], ["show", "Flat"]]) {
     assert.equal(page.includes(gone.join("")), false, `${gone.join("")} is gone (every card mounted the reader with it until CORE-156)`);
