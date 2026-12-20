@@ -1666,6 +1666,39 @@ test("POS-1726 · EARLIER MESSAGES OUTLIVE THE SETTLING: a room that moves from 
   } finally { await p.close(); }
 });
 
+// Review F4 on site 677: an "act" was any key or press anywhere, so typing in a field could make one, and a scroll event the page made later could spend it
+test("POS-1726 · EARLIER MESSAGES, ONLY THE READER'S SCROLLING: a key typed in a field is no act, and a scroll event long after the reader's own input reads nothing", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [longRoom()], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`!!${MORE}`, "the button");
+    await p.styled();
+    // a real scroll up spends an act on the first earlier page
+    await p.evalJs(fling(5, 40));
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "the first earlier page");
+    assert.equal(reads(state).length, 1, "control: the reader's scroll read once");
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 400; return true; })()`);   // (the fling left the pane at its top; a scroll to the top must move it)
+    await new Promise((ok) => setTimeout(ok, 700));
+    // the reader types in a field (the speaking box, or any), and a scroll event near the top comes at once (as a paint's would): typing is no act
+    await p.evalJs(`(() => { const f = document.createElement("textarea"); f.id = "typing-here"; document.body.appendChild(f); f.focus(); f.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })); ${PANE}.scrollTop = 0; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 600));
+    assert.equal(reads(state).length, 1, "a key typed in a field is no act of scrolling");
+    // the reader's hand on the pane (a new act), then nothing for a while; a scroll event the page makes long after reads nothing
+    await p.evalJs(`(() => { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 })); ${PANE}.scrollTop = 400; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 1600));
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 0; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 600));
+    assert.equal(reads(state).length, 1, "a scroll event long after the reader's own input reads nothing");
+    // control: the reader's own scroll up now reads
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 400; return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 100));
+    await p.evalJs(fling(3, 40));
+    await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "the second earlier page, on the reader's own scroll");
+    assert.equal(reads(state).length, 2);
+  } finally { await p.close(); }
+});
+
 // ONE READ PER ACT (POS-1726, Wright: "a single fling must not chain through the room"; the `?room=` reads are paced per address at the front door and must
 // stay as rare as they are). A fling is many wheel events with no pause; it reads once, however often it brings the top near. The next read needs a new act.
 const fling = (n, gapMs) => `(async () => { for (let i = 0; i < ${n}; i++) { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); await new Promise((ok) => setTimeout(ok, ${gapMs})); } return true; })()`;

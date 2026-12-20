@@ -1063,14 +1063,24 @@ for (const r of residentRoll as any[]) {
       // address at the front door and must stay as rare as they are (THE VERSION ASK, below). So a scroll loads once per act: an act is a touch or a pointer
       // put down, or a wheel or key that comes after the reader's hand has been still for STILL_MS. A read spends the act it was made in, and the act going
       // on when its answer lands; the next read needs a new act (or a press, which is its own). A fling of many wheel events is one act, and reads once.
+      // WHAT COUNTS AS THE READER'S HAND (review F4 on site 677): not a key typed in a field (the speaking box) and not a press on a form control, which are
+      // not scrolling; and a scroll EVENT reads only when the reader's own input came within RECENT_MS before it (handRecent), so a scroll the page makes
+      // later (a poll's restore) cannot spend an act the reader made for something else. Their upward wheel, drag or key near the top reads by itself.
       var HAND = { act: 0, last: 0 };
-      var STILL_MS = 500;
+      var STILL_MS = 500, RECENT_MS = 1200;
+      function inField(t) { return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")); }
+      function onControl(t) { return !!(t && t.closest && t.closest("input, textarea, select, button, label, [contenteditable]")); }
+      function handRecent() { return Date.now() - HAND.last <= RECENT_MS; }
       ["wheel", "keydown"].forEach(function (e) {
-        window.addEventListener(e, function () { var now = Date.now(); if (now - HAND.last >= STILL_MS) HAND.act++; HAND.last = now; }, { passive: true, capture: true });
+        window.addEventListener(e, function (ev) {
+          if (ev.type === "keydown" && inField(ev.target)) return;
+          var now = Date.now(); if (now - HAND.last >= STILL_MS) HAND.act++; HAND.last = now;
+        }, { passive: true, capture: true });
       });
       ["touchstart", "pointerdown"].forEach(function (e) {
-        window.addEventListener(e, function () { HAND.act++; HAND.last = Date.now(); }, { passive: true, capture: true });
+        window.addEventListener(e, function (ev) { if (onControl(ev.target)) return; HAND.act++; HAND.last = Date.now(); }, { passive: true, capture: true });
       });
+      window.addEventListener("touchmove", function () { HAND.last = Date.now(); }, { passive: true, capture: true });   // a drag is the same act, going on
       var EARLIER = {};                 // room id -> { lines, before, remaining, total, source, inflight, failed, slowed, spent, none }
       var NEAR_TOP_PX = 160;
       function lineKey(v) { var k = v ? sayKey(v.id) : null; return k !== null ? "s" + k : "p" + String(v && v.at_ms != null ? v.at_ms : v && v.at) + "-" + String(v && v.handle); }
@@ -1222,7 +1232,7 @@ for (const r of residentRoll as any[]) {
         ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
           list.addEventListener(e, function (ev) { armed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) near(); }, { passive: true });
         });
-        list.addEventListener("scroll", function () { var top = list.scrollTop, fell = top < lastTop; lastTop = top; if (fell) near(); }, { passive: true });
+        list.addEventListener("scroll", function () { var top = list.scrollTop, fell = top < lastTop; lastTop = top; if (fell && handRecent()) near(); }, { passive: true });
       }
       if (document.documentElement.classList.contains("c-full")) {
         var pageArmed = false, lastY = window.scrollY;
@@ -1235,7 +1245,7 @@ for (const r of residentRoll as any[]) {
         ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
           window.addEventListener(e, function (ev) { pageArmed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) pageNear(); }, { passive: true });
         });
-        window.addEventListener("scroll", function () { var y = window.scrollY, fell = y < lastY; lastY = y; if (fell) pageNear(); }, { passive: true });
+        window.addEventListener("scroll", function () { var y = window.scrollY, fell = y < lastY; lastY = y; if (fell && handRecent()) pageNear(); }, { passive: true });
       }
 
       // A kept card moves only its numbers: place, live chip, counts, last, people. Nothing a reader is standing on is rebuilt.
