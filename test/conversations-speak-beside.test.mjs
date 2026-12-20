@@ -755,7 +755,7 @@ test("POS-1726, Darko: 'Open Room and Open … open in a new tab': on the main p
   try {
     await p.until(`!!${CARD}?.querySelector("[data-room-page]") && !!${CARD}.querySelector("a[data-circle-open]")`, "the links on the card");
     const L = await p.evalJs(`(() => { const a = ${CARD}.querySelector("[data-room-page]"); return { tag: a.tagName, href: a.getAttribute("href"), target: a.target, rel: a.rel, name: a.getAttribute("aria-label"), icon: a.querySelector("svg[data-icon]")?.getAttribute("data-icon") ?? null, next: a.nextElementSibling && a.nextElementSibling.matches("[data-pin]") }; })()`);
-    assert.deepEqual(L, { tag: "A", href: `/conversations/?room=${encodeURIComponent(ROOM)}&full=1`, target: "_blank", rel: "noopener", name: "Open room", icon: "newtab", next: true }, "the room's tab, in a new tab, right before Pin");
+    assert.deepEqual(L, { tag: "A", href: `/conversations/?room=${encodeURIComponent(ROOM)}&full=1`, target: "_blank", rel: "noopener", name: "Open room, in a new tab", icon: "newtab", next: true }, "the room's tab, in a new tab (its name says so), right before Pin");
     const opens = await p.evalJs(`[...${CARD}.querySelectorAll("a[data-circle-open]")].map((a) => [a.getAttribute("href"), a.target])`);
     assert.ok(opens.length >= 2);
     assert.deepEqual(opens, opens.map(([h]) => [h, "_blank"]), "every Open opens a new tab");
@@ -792,9 +792,10 @@ test("POS-1726 · ICONS (Darko: \"can we use icons for Open Room, Pin, and Open?
       await p.styled();
       assert.equal(await p.evalJs(`innerWidth`), width, "control: the page is as wide as the device");
       const I = await p.evalJs(ICONS);
-      assert.deepEqual([I.room.name, I.room.icon, I.room.words, I.room.title, I.room.hidden], ["Open room", "newtab", "", "Open room", "true"], `at ${width}: Open room`);
+      // (review F5 on site 677: a link that opens a new tab says so in its name, not only in its title)
+      assert.deepEqual([I.room.name, I.room.icon, I.room.words, I.room.title, I.room.hidden], ["Open room, in a new tab", "newtab", "", "Open room", "true"], `at ${width}: Open room`);
       assert.deepEqual([I.pin.name, I.pin.icon, I.pin.words, I.pin.title, I.pin.pressed], ["Pin", "pin", "", "Pin", "false"], `at ${width}: Pin, in outline`);
-      assert.deepEqual([/^Open .+'s conversation on its own$/.test(I.open.name), I.open.icon, I.open.words, I.open.title], [true, "newtab", "", "Open"], `at ${width}: a line's Open, a new tab's shape (it opens one)`);
+      assert.deepEqual([/^Open .+'s conversation on its own, in a new tab$/.test(I.open.name), I.open.icon, I.open.words, I.open.title], [true, "newtab", "", "Open"], `at ${width}: a line's Open, a new tab's shape (it opens one)`);
       // before the icons (measured in this harness at 1000px): Open room 136x32, Pin 60x32, a line's Open 37x26. Pin keeps its size and Open room takes it
       // (its words were the width); a line's Open is no smaller; on a phone, at least 44px each way
       for (const [what, [w, h], [dw, dh]] of [["Open room", I.room.size, [60, 32]], ["Pin", I.pin.size, [60, 32]], ["a line's Open", I.open.size, [37, 26]]]) {
@@ -815,9 +816,30 @@ test("POS-1726 · ICONS (Darko: \"can we use icons for Open Room, Pin, and Open?
   const t = await openTab(b, base, { live: [thread()] });
   try {
     await t.until(`!!${CARD}?.querySelector("a[data-circle-open]")`, "the tab's lines");
-    const o = await t.evalJs(`(() => { const a = ${CARD}.querySelector("a[data-circle-open]"); return [a.querySelector("svg[data-icon]")?.getAttribute("data-icon"), a.target, /^Open /.test(a.getAttribute("aria-label"))]; })()`);
-    assert.deepEqual(o, ["open", "", true], "in the tab: the open-here shape, no new tab, the same name");
+    const o = await t.evalJs(`(() => { const a = ${CARD}.querySelector("a[data-circle-open]"); return [a.querySelector("svg[data-icon]")?.getAttribute("data-icon"), a.target, /^Open .+'s conversation on its own$/.test(a.getAttribute("aria-label"))]; })()`);
+    assert.deepEqual(o, ["open", "", true], "in the tab: the open-here shape, no new tab, and a name that does not say one");
   } finally { await t.close(); }
+});
+
+// review F5 on site 677: the two ways back in a room's tab were 18px tall; a finger's target is at least 24px, and 44px on a phone as the page's other controls
+test("POS-1726 · A ROOM'S TAB, ITS WAYS BACK are a finger's target: at least 24px tall at a desk, 44px on a phone", async () => {
+  const { b, base } = await boot();
+  const mode = `document.documentElement.classList.add("c-full");`;
+  const device = `document.addEventListener("DOMContentLoaded", () => { const m = document.createElement("meta"); m.name = "viewport"; m.content = "width=device-width, initial-scale=1"; document.head.appendChild(m); });`;
+  for (const [width, least] of [[1000, 24], [390, 44]]) {
+    const office = makeOffice({ live: [thread()] });
+    const withRoom = (method, path, body) => (path.startsWith("/world/conversations?room=") ? { status: 200, body: FULL_ROOM_ANSWER() } : office(method, path, body));
+    const p = await openPage(b, base, { office: withRoom, hash: `?room=${encodeURIComponent(ROOM)}&full=1#circle-61001`, width,
+      init: `${device} if (document.documentElement) { ${mode} } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); ${mode} } }); mo.observe(document, { childList: true }); }` });
+    try {
+      await p.until(`document.querySelectorAll("[data-full-nav] a").length === 2`, "both ways back (the tab is on one circle)");
+      await p.styled();
+      await p.until(`innerWidth === ${width}`, "control: the page as wide as the device");
+      await new Promise((ok) => setTimeout(ok, 150));
+      const sizes = await p.evalJs(`[...document.querySelectorAll("[data-full-nav] a")].map((a) => [a.textContent, Math.round(a.getBoundingClientRect().height)])`);
+      for (const [words, h] of sizes) assert.ok(h >= least, `at ${width}: "${words}" is ${h}px tall, under ${least}`);
+    } finally { await p.close(); }
+  }
 });
 
 test("POS-1726 · A ROOM'S TAB ON A ROOM THE LIST HOLDS: the page itself, scoped to that room: its card alone, the bar and the box, updated from the poll, and no ?room= read", async () => {

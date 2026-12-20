@@ -699,6 +699,15 @@ for (const r of residentRoll as any[]) {
       function roomPageHref(t) { return "/conversations/?room=" + encodeURIComponent(String(t.id)) + "&full=1"; }
       function circlePageHref(id) { return "/conversations/?full=1#circle-" + encodeURIComponent(String(id)); }
       function newTab(a) { a.target = "_blank"; a.rel = "noopener"; return a; }
+      var NEW_TAB_WORDS = ", in a new tab";
+      // a link's accessible name says whether it opens a new tab (WCAG 3.2.5; review F5 on site 677): added once, or taken off where it opens in place
+      function sayNewTab(a, on) {
+        var n = a.getAttribute("aria-label");
+        if (n === null) return;
+        var bare = n.slice(-NEW_TAB_WORDS.length) === NEW_TAB_WORDS ? n.slice(0, -NEW_TAB_WORDS.length) : n;
+        var want = on ? bare + NEW_TAB_WORDS : bare;
+        if (n !== want) a.setAttribute("aria-label", want);
+      }
       // THE CONTROLS' ICONS (POS-1726; Darko: "can we use icons for Open Room, Pin, and Open?"). Drawn here pixel by pixel, in the grammar of the site's own
       // chip icons (src/lib/pixel-icons.mjs: a 16x16 grid, `#` the line and `+` the fill at 0.42, both `currentColor`, crisp edges at 16px), which has no pin
       // and no new tab. A new tab is a page with an arrow leaving it (Open room, and a line's Open on this page); "open here" is four corners round a small
@@ -739,7 +748,7 @@ for (const r of residentRoll as any[]) {
         var a = el("a", "c-room-page c-icon-btn");
         a.href = roomPageHref(t);
         a.setAttribute("data-room-page", "");
-        a.setAttribute("aria-label", ROOM_PAGE_WORDS);
+        a.setAttribute("aria-label", ROOM_PAGE_WORDS + NEW_TAB_WORDS);       // it opens a new tab, and its name says so (review F5 on site 677)
         a.title = ROOM_PAGE_WORDS + ": this conversation on a page of its own, in a new tab";
         a.appendChild(pixIcon("newtab"));
         return newTab(a);
@@ -957,9 +966,10 @@ for (const r of residentRoll as any[]) {
             var card = !inFull && list.closest ? list.closest("[data-thread]") : null, rid = card && card.__t && card.__t.id ? String(card.__t.id) : null;
             Array.prototype.forEach.call(list.querySelectorAll("a[data-circle-open]"), function (a) {
               var cid = encodeURIComponent(a.getAttribute("data-circle-open"));
-              if (inFull) { a.removeAttribute("target"); a.removeAttribute("rel"); a.setAttribute("href", location.pathname + location.search + "#circle-" + cid); return; }
+              if (inFull) { a.removeAttribute("target"); a.removeAttribute("rel"); a.setAttribute("href", location.pathname + location.search + "#circle-" + cid); if (typeof sayNewTab === "function") sayNewTab(a, false); return; }
               if (rid) a.setAttribute("href", "/conversations/?room=" + encodeURIComponent(rid) + "&full=1#circle-" + cid);
               if (typeof newTab === "function") newTab(a);
+              if (typeof sayNewTab === "function") sayNewTab(a, true);
             });
           },
           // POS-1726: where a line's "Open" goes: its circle in this page's full-page mode
@@ -3380,10 +3390,14 @@ for (const r of residentRoll as any[]) {
     html.c-full .convo .c-voices .c-said { font-size: 1.14rem; line-height: 1.72; color: #efe6d2; max-width: 46em; }
     /* the way back: "All conversations", and in a circle "The whole room" */
     html.c-full .convo .c-full-nav { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; margin: 0 0 2rem; }
+    /* the two ways back are a finger's target (review F5 on site 677): at least 24px tall, 44px on a phone as the page's other controls; the line under the
+       words is the text's own, so it stays under them however tall the target */
     html.c-full .convo .c-full-back, html.c-full .convo .c-full-up {
-      font: 0.74rem/1.4 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase; text-decoration: none;
-      color: rgba(232, 196, 139, 0.7); border-bottom: 1px solid rgba(232, 196, 139, 0.3);
+      display: inline-flex; align-items: center; box-sizing: border-box; min-height: 1.5rem;
+      font: 0.74rem/1.4 var(--pm-mono); letter-spacing: 0.12em; text-transform: uppercase;
+      color: rgba(232, 196, 139, 0.7); text-decoration: underline; text-decoration-color: rgba(232, 196, 139, 0.3); text-underline-offset: 3px;
     }
+    @media (max-width: 34rem) { html.c-full .convo .c-full-back, html.c-full .convo .c-full-up { min-height: 2.75rem; } }
     html.c-full .convo .c-full-up { color: rgba(232, 196, 139, 0.9); }
     html.c-full .convo .c-full-back:hover, html.c-full .convo .c-full-up:hover { color: var(--pm-gold-bright); }
     /* a conversation the lists do not hold, shown by the one-conversation view's one read: the same title and figures, the page's own way back above it */
