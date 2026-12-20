@@ -1103,6 +1103,8 @@ for (const r of residentRoll as any[]) {
         var seen = {}, all = [];
         st.lines.concat(t.voices || []).forEach(function (v, i) { var k = lineKey(v); if (!seen[k]) { seen[k] = true; all.push({ v: v, i: i }); } });
         all.sort(function (a, b) { return lineMs(a.v) - lineMs(b.v) || a.i - b.i; });
+        // (kept as it is, on purpose: in a room the reader has read back in, every line it says while the page is open is kept here too, and each change
+        // redraws them all; a tab left open on a busy room grows, and that is accepted for now; review F6 on site 677)
         st.lines = all.map(function (x) { return x.v; });
         var c = {};
         for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) c[k] = t[k];
@@ -1210,7 +1212,9 @@ for (const r of residentRoll as any[]) {
         if (!seen) return function () {};
         var key = seen.getAttribute("data-key"), off = seen.getBoundingClientRect().top - top;
         return function () {
-          var again = list.querySelector('.c-voice[data-key="' + key + '"]');
+          // found by its attribute, never by a selector built from the key: a line with no id is keyed by its speaker's handle, which is office text
+          // (review F6 on site 677)
+          var again = keyed(list, key);
           if (!again) return;
           var moved = again.getBoundingClientRect().top - (page ? 0 : list.getBoundingClientRect().top) - off;
           if (page) window.scrollBy(0, moved); else list.scrollTop += moved;
@@ -1882,7 +1886,7 @@ for (const r of residentRoll as any[]) {
         sel.answer = null;
         h.mount(sel.host, String(sel.room), {
           circle: sel.cid, faceForSpeaker: faceForSpeaker, identityForSpeaker: identityForSpeaker, dressSpeaker: dressSpeaker, noteCaptions: noteCaptionsIn,
-          speakerFaces: function () { return faces; },   // CORE-178: the same identity every card's reader wears
+          speakerFaces: function () { return faces; },   // CORE-178: the same identity the rooms' lines wear (the page's one reader mount since POS-1726)
           onState: function (st) { if (selected === sel) { sel.step = st; sel.card.classList.toggle("is-room-step", st === "room"); offerSelected(sel); } },
           onNavigate: function (n) { followSelected(sel, n); },
           primed: primed,

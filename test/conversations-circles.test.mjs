@@ -1699,6 +1699,27 @@ test("POS-1726 · EARLIER MESSAGES, ONLY THE READER'S SCROLLING: a key typed in 
   } finally { await p.close(); }
 });
 
+// Review F6 on site 677: the reader's place was found again by a selector built from a line's key; a line with no id is keyed by its speaker's handle
+test("POS-1726 · EARLIER MESSAGES HOLD THE PLACE ON ANY LINE: the reader's line is found by its key as an attribute, so a line with no id whose handle carries a quote is held too", async () => {
+  const { b, base } = await boot(false);
+  const odd = voicesOf().map((v, i) => { if (i) return v; const { id, circle, ...rest } = v; return { ...rest, handle: 'o"brien' }; });
+  const state = { live: [longRoom({ voices: odd })], roomVoices: (before) => earlyPage(before) };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 700 });
+  try {
+    await p.until(`${ROWS}.length === ${FLAT.length} && !!${MORE}`, "the room and the button");
+    await p.styled();
+    await p.evalJs(`(() => { ${PANE}.scrollTop = 0; return true; })()`);
+    const ODD = `${ROWS}.find((r) => (r.getAttribute("data-key") || "").endsWith('-o"brien'))`;
+    assert.equal(await p.evalJs(`!!${ODD}`), true, "control: the line with no id is drawn, keyed by its handle");
+    const AT = `(Math.round(${ODD}.getBoundingClientRect().top - ${PANE}.getBoundingClientRect().top) || 0)`;
+    const firstAt = await p.evalJs(AT);
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "ten earlier lines, in front");
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(await p.evalJs(AT), firstAt, "the reader's line has not moved on the screen");
+  } finally { await p.close(); }
+});
+
 // ONE READ PER ACT (POS-1726, Wright: "a single fling must not chain through the room"; the `?room=` reads are paced per address at the front door and must
 // stay as rare as they are). A fling is many wheel events with no pause; it reads once, however often it brings the top near. The next read needs a new act.
 const fling = (n, gapMs) => `(async () => { for (let i = 0; i < ${n}; i++) { ${PANE}.dispatchEvent(new WheelEvent("wheel", { deltaY: -400 })); ${PANE}.scrollTop = 0; ${PANE}.dispatchEvent(new Event("scroll")); await new Promise((ok) => setTimeout(ok, ${gapMs})); } return true; })()`;
