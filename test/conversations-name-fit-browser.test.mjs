@@ -165,7 +165,11 @@ const ROWS = `(() => {
         face: !!beside.querySelector(":scope > .c-face"), handle: beside.getAttribute("data-beside"),
         // the lead's own lines ("· beside" must not break) and the resident's face against their name
         leadLines: (() => { const rg = document.createRange(); rg.selectNodeContents(beside.firstChild); return new Set([...rg.getClientRects()].map((q) => Math.round(q.top))).size; })(),
-        faceBox: beside.querySelector(":scope > .c-face") && box(beside.querySelector(":scope > .c-face")), nameBox: beside.querySelector(".c-who") && box(beside.querySelector(".c-who")) },
+        faceBox: beside.querySelector(":scope > .c-face") && box(beside.querySelector(":scope > .c-face")), nameBox: beside.querySelector(".c-who") && box(beside.querySelector(".c-who")),
+        // POS-1548: the first line the beside name's text is drawn on (on a phone the name runs on under the caption and wraps back to its edge, so the
+        // face is beside the name's first letters, not left of its whole box; a desk keeps the name's column and is held to its box, as before)
+        nameFirst: (() => { const n = beside.querySelector(".c-who"); if (!n) return null; const rg = document.createRange(); rg.selectNodeContents(n.querySelector(".rm-name") ?? n);
+          const q = [...rg.getClientRects()].find((x) => x.width > 0); return q ? { left: q.left, right: q.right, top: q.top, bottom: q.bottom } : null; })() },
       // the speaker's face against the speaker's name (the face rides beside the name, never on a line of its own)
       speakerFace: who.querySelector(":scope > .c-face") && box(who.querySelector(":scope > .c-face")), speakerName: who.querySelector(":scope > .c-who") && box(who.querySelector(":scope > .c-who")),
       // POS-1666: without circles a reply says whom it answers under its name ("↩ to …"), in the names' cell
@@ -234,7 +238,9 @@ for (const [label, width, height, mobile, view] of [["1440", 1440, 900, false, "
         assert.ok(beside(r.speakerFace, r.speakerName), `${why}: the speaker's face is not beside the speaker's name`);
         if (r.beside) {
           assert.equal(r.beside.leadLines, 1, `${why}: "· beside" is broken across lines`);
-          assert.ok(beside(r.beside.faceBox, r.beside.nameBox), `${why}: the beside resident's face is not beside their name`);
+          // (POS-1548: on a phone beside the name's first letters, the name running on under the caption; at a desk beside its column, as ever)
+          assert.ok(mobile ? beside(r.beside.faceBox, r.beside.nameFirst) : beside(r.beside.faceBox, r.beside.nameBox), `${why}: the beside resident's face is not beside ${mobile ? "the first letters of " : ""}their name`);
+          assert.ok(inside(r.beside.nameBox, r.who), `${why}: the beside name runs out of the names' cell`);
         }
         // the time on the message's first line, at the row's right; Reply and Open under the words
         assert.ok(r.ago, `${why}: no time`);
