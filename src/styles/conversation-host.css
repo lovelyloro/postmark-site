@@ -217,15 +217,22 @@
 .convo .c-voice.is-new { background: rgba(232, 196, 139, 0.09); box-shadow: inset 3px 0 0 var(--pm-gold); border-radius: 4px; padding: 0.5em 0.5em 0.45em 0.75em; }
 .convo .c-voice.is-new > .c-ago::before { content: "new · "; color: var(--pm-gold-bright); }
 @media (max-width: 34rem) {
-  .convo .c-voice { grid-template-columns: minmax(7rem, 1fr) auto; }
+  /* POS-1548 (testers, week 53's N3 on a phone: long names "occupy excessive vertical space and sometimes split within words"): the names are given
+     the line, not a column beside the time. The row wraps: a short byline keeps its time beside it on the first line; a long one takes the whole
+     line, its time under it at the right, still above the words (until POS-1548 the names were a minmax(7rem, 1fr) column beside the time) */
+  .convo .c-voice { display: flex; flex-wrap: wrap; }
+  .convo .c-voice > .c-voice-who { order: 1; flex: 1 1 auto; }
+  .convo .c-voice > .c-ago { order: 2; margin-left: auto; }
   .convo .c-voice-who { min-width: 0; }
   /* UI-42: a long speaker name wraps inside its own column, and the age ("new · 59 minutes ago") may wrap in its own, so neither pushes the other off the
      row or squeezes it to a letter a line; both stay on the message's first lines */
   .convo .c-voice-who > .c-who:where(:not(.rm)) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .convo .c-voice > .c-ago { white-space: normal; text-align: right; }
-  .convo .c-said, .convo .c-acts, .convo .c-loose { grid-column: 1 / -1; }
-  /* the time sits beside the name, on the message's first line (until CORE-156 it fell under the words) */
-  .convo .c-voice > .c-ago { grid-column: 2; grid-row: 1; }
+  /* the words and what a reader can do with them take whole lines under the names and the time (until CORE-156 the time fell under the words) */
+  .convo .c-voice > .c-said, .convo .c-voice > .c-acts, .convo .c-voice > .c-loose { order: 3; flex: 1 0 100%; }
+  /* a reply's name beside its face shares the face's line, wrapping there, rather than drop under the face as a whole line of its own (POS-1666's
+     "↩ to …" row wraps, and a long name's one-line width is wider than the rest of that line) */
+  .convo .c-voice-who:has(> .c-reply-to):not(:has(> .c-beside)) > .c-who { flex: 1 1 0; min-width: 0; max-width: max-content; }
   .convo .c-kids { margin-left: 0.25rem; padding-left: 0.6rem; }
   .convo .c-kids[data-circle] { margin-left: 0; padding-left: 1.55rem; }
   .convo .c-ring-row { width: 1.4rem; }

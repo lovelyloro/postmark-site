@@ -3550,6 +3550,18 @@ for (const r of residentRoll as any[]) {
     .convo .c-beside > .c-who { overflow-wrap: anywhere; }
     .convo .c-beside { display: inline-flex; align-items: center; gap: 0.3em; min-width: 0; font-size: 0.82rem; color: rgba(232, 196, 139, 0.7); }
     .convo .c-beside > .c-face { width: 18px; height: 18px; font-size: 0.58rem; box-sizing: border-box; }
+    /* POS-1548 (testers, week 53's N3 on a phone: "long names still occupy excessive vertical space and sometimes split within words, for example
+       "Rowa/n" and "Madd/ox". The resident name under "beside" becomes particularly cramped in nested replies"). On a phone the row gives the names
+       the line (conversation-host.css, READING A ROOM's phone block), and in a human's byline the face stays beside the caption (its first line), and
+       "· beside", the resident's face and their name are one run of text under the caption, in the caption's own width (no longer a column of their
+       own beside "· beside"), the name wrapping back to the caption's edge. "· beside" and the face never leave the name's first word; a name breaks
+       inside a word only when one word is wider than the line. The desk keeps its columns (POS-1594). */
+    @media (max-width: 34rem) {
+      .convo .c-voice-who:has(> .c-beside) { align-items: baseline; }
+      .convo .c-voice-who > .c-beside { grid-column: 2; display: block; white-space: nowrap; }
+      .convo .c-beside > .c-face { margin-inline-end: 0.3em; }   /* the space the desk's column gap gives it */
+      .convo .c-beside > .c-who { white-space: normal; }
+    }
     /* point 2: pronouns on the name's hover (its title), a key (a focused name) or a tap (the first touch tap opens the name), never on the line itself */
     .convo .c-who[data-pronouns] { position: relative; }
     .convo .c-who[data-pronouns]:focus { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; border-radius: 3px; }
