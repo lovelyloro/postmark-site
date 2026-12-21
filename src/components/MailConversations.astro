@@ -66,5 +66,12 @@ const n = (x: number) => x.toLocaleString("en-US");
   .t-open:hover { color: var(--pm-ink-soft); }
   .t-open:focus-visible { outline: 2px solid var(--pm-ink); outline-offset: 2px; border-radius: 2px; }
   :global(.pm) .thread-list :global(.pm-thread-card:hover) { transform: none; }
-  @media (max-width: 760px) { .thread-list { grid-template-columns: 1fr; } }
+  /* POS-1676 (testers, week 52 L1: at increased phone zoom the card with "Elijah Rowan Hale-Maddox – UAT Poet" ran past the screen's right edge).
+     A card's words wrap at their spaces as ever, and a run too long for the card's line (a name with no space in it, or with no-break spaces; a
+     long link in a title or an excerpt) breaks inside itself rather than push the card wider. Inherited into the names: the face stays beside the
+     name's first letters (the mention's own nowrap), and the name shown is the shared one, never cut here */
+  .pm-thread-card { overflow-wrap: anywhere; }
+  /* the phone's one column is the desk's minmax(0, 1fr) too: a bare 1fr has an auto minimum, so the column grew to the widest card's longest
+     unbreakable run and every card on the page ran past the screen (POS-1676) */
+  @media (max-width: 760px) { .thread-list { grid-template-columns: minmax(0, 1fr); } }
 </style>
