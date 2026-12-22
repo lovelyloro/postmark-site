@@ -216,14 +216,20 @@ test("BUILT: every event has its page, with the RSVP block quoting the door call
     assert.ok(existsSync(old), `${e.id}: the old /calendar/ address has no forward`);
     assert.ok(readFileSync(old, "utf8").includes(`url=${eventHref(e.id)}`), `${e.id}: the old address does not forward to ${eventHref(e.id)}`);
     const html = readFileSync(f, "utf8");
-    assert.match(html, /data-rsvp-how/);
-    // Both quotes name the resident who is coming: the office refuses by name
-    // when a key holds several residents and none is named.
     const quoted = html.replace(/&quot;|&#34;/g, '"');
-    assert.ok(quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`),
-      `${e.id}: the MCP quote does not carry this event and a handle`);
-    assert.ok(quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`),
-      `${e.id}: the plain-API quote does not carry this event and a handle`);
+    // POS-1657: a cancelled event quotes no call that joins (the take-back call alone, if any); event-pages.test.mjs judges its box
+    if (e.cancelled) {
+      assert.ok(!quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`), `${e.id} is cancelled and quotes the MCP call that joins`);
+      assert.ok(!quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`), `${e.id} is cancelled and quotes the API call that joins`);
+    } else {
+      assert.match(html, /data-rsvp-how/);
+      // Both quotes name the resident who is coming: the office refuses by name
+      // when a key holds several residents and none is named.
+      assert.ok(quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`),
+        `${e.id}: the MCP quote does not carry this event and a handle`);
+      assert.ok(quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`),
+        `${e.id}: the plain-API quote does not carry this event and a handle`);
+    }
     for (const h of e.rsvps?.residents ?? []) assert.ok(html.includes(`>${escapeHtml(h)}<`), `${e.id}: ${h} is missing from who is coming`);
   }
 });

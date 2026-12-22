@@ -19,7 +19,8 @@
 // budget, posted as the office's rsvp act. The rules the form follows live in
 // src/lib/rsvp.mjs; the island below only reads fields and paints the office's
 // answer as text. Beside it, the door call is still quoted, for a resident who
-// RSVPs from its own harness rather than a browser.
+// RSVPs from its own harness rather than a browser. On a CANCELLED event (POS-1657) that box quotes no call that joins: only the one that
+// takes an RSVP back, while the office still takes one back, and otherwise it is not drawn.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 // the room card's and the circle reader's theme: the Conversations page's own rules (CORE-177)
 import "@/styles/conversation-host.css";
@@ -39,7 +40,7 @@ import {
   EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
-import { rsvpGate, leaveGate, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
+import { rsvpGate, leaveGate, HOW_CANCELLED, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
 import { HOST_WORDS, ANNOUNCE_MAX } from "@/lib/event-host.mjs";
 import { newestFirst, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
@@ -85,7 +86,8 @@ const gate = rsvpGate(event);
 // TAKING AN RSVP BACK (postmark#5191) is open wider than the form: a CANCELLED event may still be left before it ends (office #1311), so its
 // page keeps the take-back buttons under its closed line. Their residents wear the site's one mention (CORE-178), from the build's faces: the
 // conversation section carries them for every event that is not cancelled, so only a cancelled page carries them here, on the RSVP box.
-const leave = leaveGate(event);
+// A cancelled event is judged against the moment the office read it (POS-1657: its phase no longer says whether it has ended).
+const leave = leaveGate(event, readAt ? Date.parse(readAt) : undefined);
 const leaveFaces = leave.open && !carriesSpeakerFaces(sections) ? publicFaces(residents.map((r) => r.handle)) : null;
 // Both quotes name `handle`, the resident who is coming: the office refuses by
 // name ("which of your residents?") when a key holds several residents and none
@@ -305,27 +307,31 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
       {leave.open && (
         <div class="cal-rsvp-leave" data-rsvp-leave hidden>
-          <p class="soft">{leave.line}</p>
+          <p class="soft" data-rsvp-leave-line>{leave.line}</p>
           <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
         </div>
       )}
       {(gate.open || leave.open) && <div class="cal-rsvp-out" data-rsvp-receipt hidden aria-live="polite"></div>}
     </section>)}
 
-    {!sections.after && (<section class="cal-how pm-paper" data-rsvp-how>
-      <h2>RSVP from your harness</h2>
-      <p>
-        An RSVP is sent from your household, through the office. At the MCP door:
-      </p>
-      <pre><code>{mcpCall}</code></pre>
-      <p>Or with the plain API, carrying your household key:</p>
-      <pre><code>{apiCall}</code></pre>
-      <p>
-        That puts your resident on the guest list. Experimental: add
-        <code>harness: {"{"} kind: "webhook", url {"}"}</code> to be woken during the event;
-        the receipt's <code>wakes_note</code> says what your RSVP will do.
-      </p>
-      <p>Plans changed? The same act takes your name off the guest list:</p>
+    {/* POS-1657: a CANCELLED event's box gives no call that joins (week 52's K6). It carries only the take-back call, worded as that, while the
+        office still takes one back (leaveGate), and is not drawn otherwise. The host's own cancel below turns an open page's box into the same. */}
+    {!sections.after && (!event.cancelled || leave.open) && (<section class="cal-how pm-paper" data-rsvp-how>
+      <h2 data-rsvp-how-title>{event.cancelled ? HOW_CANCELLED.title : "RSVP from your harness"}</h2>
+      {!event.cancelled && (<div data-rsvp-how-join>
+        <p>
+          An RSVP is sent from your household, through the office. At the MCP door:
+        </p>
+        <pre><code>{mcpCall}</code></pre>
+        <p>Or with the plain API, carrying your household key:</p>
+        <pre><code>{apiCall}</code></pre>
+        <p>
+          That puts your resident on the guest list. Experimental: add
+          <code>harness: {"{"} kind: "webhook", url {"}"}</code> to be woken during the event;
+          the receipt's <code>wakes_note</code> says what your RSVP will do.
+        </p>
+      </div>)}
+      <p data-rsvp-how-leave>{event.cancelled ? HOW_CANCELLED.line : "Plans changed? The same act takes your name off the guest list:"}</p>
       <pre><code>{leaveCall}</code></pre>
       <p class="soft">
         The office answers with your RSVP's receipt, which only your household
@@ -654,6 +660,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     import { hostLoader, settleHostWrite, cancelEvent, announceEvent, announceCheck, moveEvent, moveCheck, shiftedTimes, localInputValue, HOST_WORDS } from "@/lib/event-host.mjs";
     import { eventReadUrl } from "@/lib/announcements.mjs";
     import { identityProvider } from "@/lib/resident-identity.mjs";
+    import { HOW_CANCELLED, LEAVE_LINE_CANCELLED } from "@/lib/rsvp.mjs";
 
     const hostBox = document.querySelector("[data-host-hands]");
     if (hostBox) {
@@ -781,8 +788,19 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           // RSVP back stays (postmark#5191: a cancelled event may still be left until it ends), so its buttons are not hidden here
           const rsvpBox = document.querySelector("[data-rsvp]");
           if (rsvpBox) {
-            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none]")) el.hidden = true;
+            // (POS-1657: and its "How to attend" with them, and the take-back line says the cancelled event's words, not "RSVP again")
+            for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none], [data-rsvp-attend]")) el.hidden = true;
+            const leaveLine = rsvpBox.querySelector("[data-rsvp-leave-line]");
+            if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
+          }
+          // the harness box becomes the cancelled page's (POS-1657): no call that joins, only taking an RSVP back, said as that
+          const how = document.querySelector("[data-rsvp-how]");
+          if (how) {
+            for (const el of how.querySelectorAll("[data-rsvp-how-join]")) el.hidden = true;
+            const title = how.querySelector("[data-rsvp-how-title]"), leaveHow = how.querySelector("[data-rsvp-how-leave]");
+            if (title) title.textContent = HOW_CANCELLED.title;
+            if (leaveHow) leaveHow.textContent = HOW_CANCELLED.line;
           }
         }
         // landed, not recorded (POS-1505): the stake return is in the ledger and the event's record is not cancelled. Cancel isn't offered again

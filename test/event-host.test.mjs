@@ -271,7 +271,10 @@ test("FACET · the page loads the host's sign-in through hostLoader, resets on e
 test("FACET · 'Keep it' hands keyboard focus back to 'Cancel this event'; a cancel keeps the take-back buttons", () => {
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.match(island, /\[data-host-no\]"\)\?\.addEventListener\("click", \(\) => \{ confirmBox\.hidden = true; cancelBtn\.hidden = false; cancelBtn\.focus\(\); \}\)/);
-  assert.match(island, /querySelectorAll\("\[data-rsvp-form\], \[data-rsvp-out\], \[data-rsvp-none\]"\)/);
+  // (POS-1657 adds "How to attend" to what a cancel hides; the take-back block is still not among them)
+  const hidden = /querySelectorAll\("(\[data-rsvp-form\], \[data-rsvp-out\], \[data-rsvp-none\], \[data-rsvp-attend\])"\)/.exec(island);
+  assert.ok(hidden, "a cancel hides the form, the sign-in, the no-resident line and How to attend");
+  assert.doesNotMatch(hidden[1], /data-rsvp-leave/, "and keeps the take-back buttons");
 });
 
 // WEEK 52 (the house carry of #559 onto train/2026-w52): where the section's own words name the host, the host wears the site's one resident
