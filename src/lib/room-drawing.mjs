@@ -426,5 +426,32 @@ export function createRoomDrawing(host) {
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
 
-  return { roomOf: roomOf, roomSig: roomSig, drawRoom: drawRoom, roomPress: roomPress, keyed: keyed, showInPane: showInPane, sayKey: sayKey, viewNow: viewNow };
+  // POS-1762 (testers, week 53's P1: "Show My Line should expand the relevant replies, navigate to the submitted message and highlight it"): one line
+  // this room holds, made present where it sits. With circles a reply inside a folded circle is not drawn at all, so its circle (every level of it, as
+  // the one replies button holds it) is opened exactly as a press on that button opens it, its unseen replies marked new, and the room drawn again with
+  // the pane where it was. A line already drawn is left as it is. Answers the line's row, or null when this room does not hold it. It scrolls to
+  // nothing: the host brings the row into view and marks it.
+  function revealLine(card, key) {
+    var st = card.__room, list = card.querySelector(".c-voices");
+    if (!st || !st.shape || !list || !card.__t || key == null) return null;
+    var node = null;
+    st.shape.nodes.forEach(function (n) { if (n.key === key) node = n; });
+    if (!node) return null;
+    var row = keyed(list, key);
+    if (row) return row;
+    var top = topOf(node);
+    if (viewNow() === VIEWS.flat || st.open[top.key]) return null;     // drawn in these already: a line the pane holds no row for is not this room's
+    st.open[top.key] = true;
+    eachUnder(top, function (c) {
+      if (st.seen[c.key]) return;
+      st.seen[c.key] = true; st.lit[c.key] = true;
+    });
+    var at = list.scrollTop;
+    drawRoom(card, card.__t, true);
+    st.land = null;
+    list.scrollTop = at;
+    return keyed(list, key);
+  }
+
+  return { roomOf: roomOf, roomSig: roomSig, drawRoom: drawRoom, roomPress: roomPress, revealLine: revealLine, keyed: keyed, showInPane: showInPane, sayKey: sayKey, viewNow: viewNow };
 }
