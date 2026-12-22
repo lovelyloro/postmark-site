@@ -1215,11 +1215,15 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       await p.until(`document.querySelector("[data-host-receipt]")?.dataset.kind === "recorded"`, "the cancel recorded");
       assert.deepEqual(await p.evalJs(joinParts), [], "the cancel hid every join part");
 
-      // (1) a sign-in read lands after the cancel: the island's next turn draws the take-back again, and no join part
+      // what each turn shows that invites joining, read at each step and judged together at the end, so a run where they come back shows every
+      // step's (and its frame), not only the first
+      const joins = {};
+      const look = async (step) => { joins[step] = { parts: await p.evalJs(joinParts), words: joinsIn(await p.evalJs(SEEN), COMING) }; if (SHOTS) await p.shot(join(SHOTS, `lens-${step}-${width}.png`)); };
+
+      // (1) a sign-in read lands after the cancel: the island's next turn draws the take-back again
       await p.evalJs(`document.querySelector("[data-rsvp-leave-btns]").replaceChildren(); ${lens}`);
       await p.until(`${buttons}.some((t) => t.includes(${JSON.stringify(L_GUEST)}))`, "the sign-in read's turn, painted");
-      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a sign-in read after the cancel shows no join part");
-      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
+      await look("sign-in-read");
       const mine = await p.evalJs(buttons);
       assert.ok(mine.length === 1 && /^Take back /.test(mine[0]) && mine[0].includes(L_GUEST) && !mine[0].includes(L_OTHER), `the household's own guest can still take their RSVP back, and nobody else (${JSON.stringify(mine)})`);
 
@@ -1229,24 +1233,24 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       assert.equal(out?.underPointerInside, true, "the header's sign-out is there to press");
       await p.press("[data-auth-signout]");
       await p.until(`!localStorage.getItem("pm.oauth.token") && ${shown(`document.querySelector("[data-auth-signin]")`)} && ${buttons}.length === 0`, "signed out");
-      if (SHOTS) await p.shot(join(SHOTS, `lens-signed-out-${width}.png`));
-      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a sign-out after the cancel shows no 'Sign in with GitHub to RSVP' or 'Join here'");
-      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
+      await look("signed-out");
 
-      // (3) another household signs in (its read lands as the layout's does): only its own guest's take-back, and still no join part
+      // (3) another household signs in (its read lands as the layout's does): only its own guest's take-back
       state.me = [L_OTHER];
       await p.evalJs(`localStorage.setItem("pm.oauth.token", ${JSON.stringify(JSON.stringify({ access_token: C_TOKEN, expires_in: 3600 }))}); ${lens}`);
       await p.until(`${buttons}.length > 0`, "the new sign-in's turn, painted");
+      await look("new-sign-in");
       const theirs = await p.evalJs(buttons);
       assert.ok(theirs.length === 1 && /^Take back /.test(theirs[0]) && theirs[0].includes(L_OTHER) && !theirs[0].includes(L_GUEST), `only the new household's own guest, never the last sign-in's (${JSON.stringify(theirs)})`);
-      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a new sign-in after the cancel shows no join part");
-      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
       const at = await p.evalJs(whereIs("[data-rsvp-leave-btns] button"));
       receipt(`press-take-back-after-lens-${width}.json`, at);
       await p.press("[data-rsvp-leave-btns] button");
       await p.until(`[...document.querySelectorAll("[data-rsvp-receipt]")].some((r) => !r.hidden && r.textContent.includes(${JSON.stringify(RSVP.WITHDRAWN_TITLE)}))`, "the take-back's receipt");
-      if (SHOTS) await p.shot(join(SHOTS, `lens-other-guest-${width}.png`));
+      if (SHOTS) await p.shot(join(SHOTS, `lens-taken-back-${width}.png`));
       assert.deepEqual(sent, [{ do: "cancel-event", args: { event: COMING, handle: "readerkeeper-test" } }, { do: "rsvp", args: { event: COMING, handle: L_OTHER, withdraw: true } }], "the cancel, then only the new household's own take-back");
+      // CAN FAIL (at a518b28b): the form after the sign-in reads, "Sign in with GitHub to RSVP" and "Join here" after the sign-out
+      const none = { parts: [], words: [] };
+      assert.deepEqual(joins, { "sign-in-read": none, "signed-out": none, "new-sign-in": none }, "no turn after the cancel shows a join part, word or call");
     } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
   });
 }
