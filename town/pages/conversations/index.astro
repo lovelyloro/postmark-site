@@ -1325,6 +1325,19 @@ for (const r of residentRoll as any[]) {
         var id = ev && ev.detail && ev.detail.id != null ? String(ev.detail.id) : "";
         if (/^\d{1,18}$/.test(id)) { mineIds[id] = true; markMine(document); }
       });
+      // POS-1762 (testers, week 53's P1: "Show My Line should expand the relevant replies, navigate to the submitted message and highlight it"): the box's
+      // "Show my line" asks for your line before it looks for it (pm:show-mine, answered at once). A reply inside a folded circle has no row until its
+      // circle opens, so each room that holds the line opens that circle (the shared drawing's revealLine, as a press on its replies button opens it);
+      // the box then brings the row into view and marks it. Only your own says, by the id the office gave them; a line already drawn is left as it is.
+      document.addEventListener("pm:show-mine", function (ev) {
+        var id = ev && ev.detail && ev.detail.id != null ? String(ev.detail.id) : "";
+        var r = roomDrawing();
+        if (!/^\d{1,18}$/.test(id) || !mineIds[id] || !r || typeof r.revealLine !== "function") return;
+        Array.prototype.forEach.call(document.querySelectorAll("[data-thread]"), function (card) {
+          var st = card.__room, node = st && st.shape && Object.prototype.hasOwnProperty.call(st.shape.byId, id) ? st.shape.byId[id] : null;
+          if (node) r.revealLine(card, node.key);
+        });
+      });
 
       function atBottom(list) {
         return list.scrollHeight - list.scrollTop - list.clientHeight <= PIN_SLACK_PX;
@@ -2818,6 +2831,7 @@ for (const r of residentRoll as any[]) {
       const t = ev.detail;
       if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
       if (bounceOf) clearBounce();          // the last reply's refusal is not this one's
+      clearHeard();                         // POS-1762: nor is the last say's "Said."
       replyTarget = { id: t.id, handle: String(t.handle ?? ""), said: String(t.said ?? "") };
       renderReply();
       // UI-9 point 5: the inline script has moved the box in under the pressed line (DOCK); the caret follows it there, without moving the page
@@ -3001,6 +3015,15 @@ for (const r of residentRoll as any[]) {
     }
 
     function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; bounceOf = null; }
+    // POS-1762 (testers, week 53: "The green "Said. Heard..." confirmation from an earlier submitted message was still visible while composing the new,
+    // unsent draft"): the confirmation is about words already said, so it goes, with the office's note on that say, when new words begin: typing in the
+    // box, or choosing a line to reply to. The words in the box are never touched, and a say that lands shows its own.
+    function clearHeard() {
+      if (heardEl.hidden && linkedEl.hidden) return;
+      heardEl.hidden = true; heardEl.textContent = "";
+      linkedEl.hidden = true; linkedEl.textContent = "";
+    }
+    textEl?.addEventListener("input", clearHeard);
 
     // What the town says back when a word lands: where it was heard, and by how
     // many. Nobody near is not a failure — the record still keeps it.
@@ -3036,7 +3059,9 @@ for (const r of residentRoll as any[]) {
       clearBounce();
     }
     // your own line, marked by the inline script (markMine) once the room has drawn it: brought into view, its pane scrolled to it
+    // POS-1762: asked for first (pm:show-mine), so a reply inside a folded circle is drawn, its circle opened, before it is looked for
     function showMine(id) {
+      document.dispatchEvent(new CustomEvent("pm:show-mine", { detail: { id } }));
       const rows = [...document.querySelectorAll('.c-voice.is-mine[data-say="' + id + '"]')].filter((r) => r.getClientRects().length);
       const row = rows[0];
       if (!row) return;
