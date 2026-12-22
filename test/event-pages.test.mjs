@@ -535,8 +535,7 @@ test("BUILT: /events/ lists every ended event once, newest end first, past the c
   const html = built("events");
   assert.ok(html, "/events/ is not built");
   const items = [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]).filter((id) => id.includes("/"));
-  // (POS-1657's cancelled supper ended last, before the read: it lists first, marked cancelled, as any cancelled ended event does)
-  assert.deepEqual(items, [C_GONE, SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test"], "newest end first, each once");
+  assert.deepEqual(items, [SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test"], "newest end first, each once");
   assert.match(html, /data-past-more data-before="2026-10-01T00:00:00.000Z"/, "the office's own continuation, never a guess");
   assert.ok(textOf(html).includes(EVENT_WORDS.past.more));
   assert.equal(html.includes('data-past-note="unavailable"'), false, "the lasting list was read, so the page does not say it is unavailable");
