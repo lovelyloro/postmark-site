@@ -14,12 +14,11 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 import { libFile } from "./helpers/lib-serve.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -59,67 +58,8 @@ function serve() {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-// ── a minimal, bounded CDP client (the repo's browser tests' own) ──
-
-function findChrome() {
-  const named = [process.env.CHROME_BIN, ...["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].map((n) => {
-    const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" });
-    return r.status === 0 ? r.stdout.trim() : null;
-  })].filter(Boolean);
-  if (named.length) return named[0];
-  try {
-    const cache = join(homedir(), ".cache", "ms-playwright");
-    for (const d of readdirSync(cache).filter((n) => n.startsWith("chromium-")).sort().reverse()) {
-      const bin = join(cache, d, "chrome-linux64", "chrome");
-      if (existsSync(bin)) return bin;
-    }
-  } catch { /* none */ }
-  return null;
-}
-
-async function launch(chrome, { startMs = 20_000 } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), "ui9-convo-profile-"));
-  const child = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-sync", "--disable-extensions", "--hide-scrollbars",
-    "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  child.unref();
-  const reap = () => {
-    if (child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } } }
-    try { child.stderr.destroy(); } catch { /* gone */ }
-    rmSync(profile, { recursive: true, force: true });
-  };
-  let ws;
-  try {
-    const wsUrl = await new Promise((ok, no) => {
-      let buf = "";
-      const t = setTimeout(() => no(new Error(`no DevTools url within ${startMs / 1000} s`)), startMs);
-      child.stderr.on("data", (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(t); ok(m[1]); } });
-      child.on("exit", (c) => { clearTimeout(t); no(new Error(`the browser exited early (${c})`)); });
-    });
-    ws = new WebSocket(wsUrl);
-    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  } catch (e) { try { ws?.close(); } catch { /* gone */ } reap(); throw e; }
-  let id = 0;
-  const pending = new Map(), listeners = [];
-  ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else listeners.forEach((l) => l(m));
-  };
-  const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
-    const i = ++id;
-    pending.set(i, (m) => (m.error ? no(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
-    ws.send(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }));
-    setTimeout(() => { if (pending.delete(i)) no(new Error(`${method}: no answer in 30 s`)); }, 30_000);
-  });
-  return {
-    send, listeners,
-    close: () => {
-      try { ws.close(); } catch { /* gone */ }
-      try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
-      try { child.stderr.destroy(); } catch { /* gone */ }
-      try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left in the temp dir */ }
-    },
-  };
-}
+// ── the browser: the repo's shared CDP helper (test/helpers/chrome.mjs: findChrome, launch), whose close kills the child's process group and waits
+// for it to be reaped before it lets go; this file awaits that close (POS-1762: its own copy of the client signalled the group and walked away) ──
 
 async function openPage(b, base, { hash = "", office, actAs = null, width = 1000, height = 900, init = "" } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
@@ -237,7 +177,7 @@ async function boot() {
   if (!server) { const s = await serve(); server = { s, base: `http://127.0.0.1:${s.address().port}` }; }
   return { b: browser, base: server.base };
 }
-after(async () => { browser?.close(); if (server) { server.s.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.s.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
+after(async () => { await browser?.close(); if (server) { server.s.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.s.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
 
 const SAY = `(() => { const f = document.querySelector("[data-say-form]"); return !!f && !f.hidden; })()`;
 const CARD = `document.querySelector('[data-thread="${ROOM}"]')`;
@@ -1255,6 +1195,12 @@ async function shot1762(p, name) {
   const { data } = await p.S("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(process.env.POS1762_SHOTS, `${name}.png`), Buffer.from(data, "base64"));
 }
+// the harness page carries no meta viewport, so a phone would lay it out 980 px wide and scale it down; the site's own (its layouts': width=device-width,
+// initial-scale=1) is put in, and the page's width checked, so 390 is a phone's 390
+const atWidth = async (p, width) => {
+  await p.evalJs(`(() => { const m = document.createElement("meta"); m.name = "viewport"; m.content = "width=device-width, initial-scale=1"; document.head.prepend(m); return true; })()`);
+  await p.until(`document.documentElement.clientWidth === ${width} && innerWidth === ${width}`, `the page laid out ${width} wide`);
+};
 const landInRoom = (state) => { state.onSaid = (body, id) => { state.live = [thread([...DEEP_LINES(), line(id, body.handle, body.text, 7 + state.said.length, body.reply_to != null ? { reply_to: body.reply_to } : {})])]; }; };
 
 for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
@@ -1264,8 +1210,9 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
     landInRoom(state);
     const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
     try {
-      await p.styled();
       await p.until(SAY, "the speak box");
+      await p.styled();                    // once the page is there (styling about:blank's head throws)
+      await atWidth(p, width);
       await p.until(`!!${FOLD}`, "the room's replies button");
       await press(p, FOLD, how, "the replies button");
       await p.until(`!!${ROW(61006)}?.querySelector("[data-reply]")`, "Reply on the third level");
@@ -1299,8 +1246,9 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
     landInRoom(state);
     const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
     try {
-      await p.styled();
       await p.until(SAY, "the speak box");
+      await p.styled();                    // once the page is there (styling about:blank's head throws)
+      await atWidth(p, width);
       await press(p, `document.querySelector("[data-say-text]")`, how, "the box");
       await p.S("Input.insertText", { text: "a first line that lands" });
       await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
