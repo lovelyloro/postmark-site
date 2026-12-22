@@ -33,25 +33,27 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TRAIN = /^train\/(\d{4})-w(\d{1,2})([a-z]?)$/;
+// BOTH FORMS (POS-1574; Darko, 2026-12-22: "Switch now, as ruled: `train/y1-w31`, with every tool
+// reading both forms"). From the train that opens on 27 December 2026 a week's train is named by the
+// town's age, train/y1-w31, and every ISO-form train is older than every town-age one
+// (tools/week-names.mjs). So once train/y1-w31 is on origin, dev follows it and a push to the
+// frozen train/2026-w54 leaves dev alone.
+import { compareWeekNames, parseWeekName } from "./week-names.mjs";
 
-/** { year, week, suffix } for a week's train name, or null for any other branch. */
+/** { year, week, suffix, form } for a week's train name in either form, or null for any other branch. */
 export function parseTrain(name) {
-  const m = TRAIN.exec(String(name ?? ""));
-  return m ? { year: Number(m[1]), week: Number(m[2]), suffix: m[3] } : null;
+  if (/^refs\//.test(String(name ?? ""))) return null;
+  const p = parseWeekName(name, { letter: true });
+  return p && p.kind === "train" && p.k == null ? { year: p.year, week: p.week, suffix: p.suffix, form: p.form } : null;
 }
-
-const trainOrder = (a, b) => a.year - b.year || a.week - b.week || (a.suffix < b.suffix ? -1 : a.suffix > b.suffix ? 1 : 0);
 
 /** The newest week's train among branch names, or null when none is named like one. */
 export function newestTrain(names) {
   let best = null;
-  let bestName = null;
   for (const name of names ?? []) {
-    const t = parseTrain(name);
-    if (t && (!best || trainOrder(t, best) > 0)) { best = t; bestName = name; }
+    if (parseTrain(name) && (best === null || compareWeekNames(name, best) > 0)) best = name;
   }
-  return bestName;
+  return best;
 }
 
 export const isOpenTrain = (branch, names) => newestTrain(names) === branch;
