@@ -47,7 +47,7 @@ function serve({ withReader }) {
     const path = decodeURIComponent((req.url || "/").split("?")[0]);
     const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
     if (path === "/world-engine/residents-meta.json" && RESIDENTS_META) { setTimeout(() => send(200, "application/json", JSON.stringify(RESIDENTS_META)), RESIDENTS_META_DELAY_MS); return; }
-    if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
+    if (path === "/conversations/") { pageLoads++; return send(200, "text/html; charset=utf-8", HARNESS); }
     // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
     const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && withReader && HAS_READER) return send(200, "text/javascript", readFileSync(READER_FILE));
@@ -57,7 +57,13 @@ function serve({ withReader }) {
 }
 
 
-async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900 } = {}) {
+// POS-1716: how many times the page itself has been loaded from this server, across the run (a test reads the difference)
+let pageLoads = 0;
+// `clearPin` (POS-1716): the pin an earlier test left for this origin is cleared BEFORE the page's first script, once per tab (a later reload in the same
+// tab keeps whatever pin the test made since, as a reader's would). It replaces clearing it with a reload: that reload was a second navigation of the page,
+// and the harness's next evaluation (`styled()`'s document.head.appendChild) could land on a document caught mid-navigation, with no head
+// (Site #672's run 50377057687, attempt 3: "Cannot read properties of null (reading 'appendChild')").
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, clearPin = false } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -66,6 +72,7 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 })); window.__pwned = 0;` });
   // CORE-156: a visitor is really signed out. The pages of one run share a browser profile, so a token an earlier signed-in page left for this origin is removed.
   else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
+  if (clearPin) await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { if (location.pathname === "/conversations/" && !sessionStorage.getItem("pos1716.pin-cleared")) { localStorage.removeItem("pm.conversations.pinned"); sessionStorage.setItem("pos1716.pin-cleared", "1"); } } catch (e) { /* about:blank has none */ }` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   const calls = [];
   const listener = (m) => {
@@ -154,14 +161,57 @@ const settle = () => new Promise((r) => setTimeout(r, 350));
 async function pinnedPage(width, height) {
   const { b, base } = await boot();
   const st = town();
-  const p = await openPage(b, base, { office: office(st), width, height });
-  // the tests of one run share a browser profile: a pin an earlier test left for this origin is cleared, so each starts with none
+  // the tests of one run share a browser profile: a pin an earlier test left for this origin is cleared, so each starts with none (before the page's
+  // first script, with no reload: POS-1716)
+  const p = await openPage(b, base, { office: office(st), width, height, clearPin: true });
   await p.until(`document.readyState === "complete"`, "the page");
-  await p.evalJs(`localStorage.removeItem("pm.conversations.pinned"); location.reload(); true`);
   await p.until(READY, "three live rooms");
   await p.styled(); await settle();
   return { p, st };
 }
+
+// POS-1716's regression. Site #672's CI (run 50377057687, attempt 3) failed "MANTIS · PAUSE on a phone" in this setup, in `styled()`:
+// "Cannot read properties of null (reading 'appendChild')", the harness's document.head on a document caught mid-navigation. The setup's only
+// navigation after the first was its own reload, made to clear a pin an earlier test left; its "three live rooms" wait could also come true on the page
+// it had asked to reload. The setup now clears that pin before the page's first script, so there is no second navigation for an evaluation to meet.
+// CAN FAIL: a setup that reloads loads the page twice, and this test reads every load the server answered.
+test("POS-1716 · pinnedPage loads the page ONCE (no reload for an evaluation to land in) and still starts with no pin, styled, on the page it loaded", async () => {
+  const { b, base } = await boot();
+  // an earlier test's page leaves a pin for this origin, as a pinned room would
+  const prev = await openPage(b, base, { office: office(town()), width: 390, height: 844 });
+  try {
+    await prev.until(`document.readyState === "complete"`, "an earlier page");
+    await prev.evalJs(`localStorage.setItem("pm.conversations.pinned", "t-mill"); true`);
+  } finally { await prev.close(); }
+  const before = pageLoads;
+  const { p } = await pinnedPage(390, 844);
+  try {
+    assert.equal(pageLoads - before, 1, "the page was loaded once: no reload");
+    assert.equal(await p.evalJs(`performance.getEntriesByType("navigation")[0]?.type ?? null`), "navigate", "the page it loaded, not a reload of it");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), null, "the earlier test's pin is cleared");
+    assert.equal(await p.evalJs(`[...document.querySelectorAll("style")].some((s) => s.textContent === ${JSON.stringify(STYLE)})`), true, "and the page's stylesheet is on it");
+    // a reload the test makes later in the same tab keeps a pin made since (only the first load clears), as the tests that reload to check a pin rely on
+    await p.evalJs(`localStorage.setItem("pm.conversations.pinned", "t-quay"); window.__beforeReload = 1; location.reload(); true`);
+    await p.until(`!window.__beforeReload && document.readyState === "complete"`, "the reloaded page");
+    assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), "t-quay", "a later reload in the same tab keeps the pin");
+  } finally { await p.close(); }
+});
+
+// POS-1716's review (Finding 1 on #682): the same race sat at this file's other reloads, whose waits ("two live rooms", "the Lantern Inn pinned") were
+// already true on the document being reloaded. Locally Chrome replaces that document within ~10 ms, so a browser run can't catch it on demand; this reads
+// the file instead. Every in-page reload marks the old document, and the wait after it needs the mark gone (a reload that fails to happen then times out).
+// CAN FAIL: a `location.reload()` evaluated without the mark, or followed by a wait that doesn't require the mark gone.
+test("POS-1716 · every reload in this file waits for the NEW document (the old one is marked, and the wait needs the mark gone)", () => {
+  const lines = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
+  const reload = new RegExp("evalJs\\(`[^`]*location\\.reload\\(\\)");
+  const sites = lines.flatMap((l, i) => (reload.test(l) ? [i] : []));
+  assert.ok(sites.length >= 3, `this file's reloads are found (${sites.length}): the regression's own, "a reader who comes back" and "a reload keeps it"`);
+  const unmarked = sites.filter((i) => {
+    const wait = lines.slice(i + 1, i + 4).find((l) => l.includes("p.until("));
+    return !lines[i].includes("window.__beforeReload = 1") || !wait?.includes("!window.__beforeReload");
+  }).map((i) => `line ${i + 1}: ${lines[i].trim()}`);
+  assert.deepEqual(unmarked, [], "each reload marks the old document and its wait needs the mark gone");
+});
 
 for (const [label, width, height] of [["a laptop", 1280, 900], ["a phone", 390, 844]]) {
   test(`MANTIS · on ${label}: a pinned room stays under the reader while its OWN room and every other room speak (the card, the line, the scroll)`, async () => {
@@ -229,8 +279,10 @@ test("MANTIS · settlement: the pin follows its room into the record and says so
     assert.equal((await p.evalJs(AT("t-mill"))).mark, "the same node", "the last of the room this page read is still on screen to finish reading");
     assert.equal(await p.evalJs(`localStorage.getItem("pm.conversations.pinned")`), null, "and the pin is forgotten in this browser");
     // a reader who comes back finds no empty pin
-    await p.evalJs(`location.reload(); true`);
-    await p.until(`document.querySelectorAll("[data-live] .c-thread").length === 2`, "the page again");
+    // (POS-1716: the old document is marked, and the wait needs the mark gone, so "two live rooms" can't come true on the page being reloaded)
+    await p.evalJs(`window.__beforeReload = 1; location.reload(); true`);
+    await p.until(`!window.__beforeReload && document.readyState === "complete" && document.querySelectorAll("[data-live] .c-thread").length === 2`, "the page again");
+    assert.equal(await p.evalJs(`performance.getEntriesByType("navigation")[0]?.type ?? null`), "reload", "the reloaded page, not the one before it");
     await settle();
     assert.equal(await p.evalJs(`document.querySelector("[data-held-section]").hidden`), true, "no pinned box: never a pin pointing at nothing");
     // Unpin from the gone state clears the box (checked on a fresh page below)
@@ -255,8 +307,11 @@ test("MANTIS · the pin is the reader's: one at a time, kept across a reload whi
     assert.equal(back.mark, "the same node", "the Mill Steps went home as the same card, not a rebuilt one");
     assert.equal(back.scroll, home.scroll, "with the reader's place in it");
     // a reload keeps it (this browser only: nothing is sent to the office)
-    await p.evalJs(`location.reload(); true`);
-    await p.until(`!!document.querySelector('[data-held] [data-thread="t-inn"] .c-voice')`, "the pin after a reload");
+    // (POS-1716: the Lantern Inn is already drawn pinned on the old document, so the wait needs that document's mark gone, or `styled()` below could
+    // meet a document mid-navigation and "a reload keeps it" could pass with no reload)
+    await p.evalJs(`window.__beforeReload = 1; location.reload(); true`);
+    await p.until(`!window.__beforeReload && document.readyState === "complete" && !!document.querySelector('[data-held] [data-thread="t-inn"] .c-voice')`, "the pin after a reload");
+    assert.equal(await p.evalJs(`performance.getEntriesByType("navigation")[0]?.type ?? null`), "reload", "the pin is read on the reloaded page, not the one before it");
     assert.equal(p.calls.filter((c) => c.method !== "GET").length, 0, "pinning asked the office for nothing and told it nothing");
     // Unpin: back in its place in the office's order, the box hidden
     await p.styled(); await settle();
@@ -458,10 +513,9 @@ test("MANTIS · a pin follows its room from the newest answer while the reader b
   const st = town();
   // an older page of finished rooms, behind "Show earlier"
   st.archive = [{ id: "t-old", place: "the Old Pier", voices: [{ id: st.nextId(), handle: "ash-a", standing: "the-town/resident", said: "the Old Pier: an old finished room.", at_ms: Date.parse("2026-12-06T07:00:00.000Z") }] }];
-  const p = await openPage(b, base, { office: office(st), width: 1280, height: 900 });
+  const p = await openPage(b, base, { office: office(st), width: 1280, height: 900, clearPin: true });     // (POS-1716: cleared before its first script, no reload)
   try {
     await p.until(`document.readyState === "complete"`, "the page");
-    await p.evalJs(`localStorage.removeItem("pm.conversations.pinned"); location.reload(); true`);
     await p.until(READY, "three live rooms");
     await p.styled(); await settle();
     await p.evalJs(`${PIN("t-mill")}.click(); true`);
