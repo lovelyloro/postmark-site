@@ -1232,3 +1232,104 @@ test("POS-1622: a refusal about the SAY, not the reply, still shows after Clear 
     NO_PRESENCE(state, "refusals about the say");
   } finally { await p.close(); }
 });
+
+// ── POS-1762: Show my line reveals a reply inside a folded circle; a new draft does not keep the last "Said." ────────────────────────────────────
+// CrimsonLace, week 53's P1 on Testing: "Submit a reply within an existing thread. Collapse the replies containing that message. Click Show My Line.
+// Nothing visibly happens. … Expected: Show My Line should expand the relevant replies, navigate to the submitted message and highlight it." And
+// their later P2 update: "The green "Said. Heard..." confirmation from an earlier submitted message was still visible while composing the new, unsent
+// draft." The room here is LINES with one more level (61006 answers 61004, which answers 61001), so the reader's reply sits three levels down; the
+// office below lands it in the room as it answers. Every press is REAL input at the control's centre (press above): a CDP mouse click at 1440, a
+// touch tap at 390; words are typed as CDP text input into the focused box (Input.insertText). Nothing here is focused by script.
+// POS1762_SHOTS (a directory) saves the deciding frames, before the assertions that judge them.
+// the tester folded a circle, so the page is opened with circles chosen (the page's one view choice, kept in this browser; without circles is its first view)
+const CIRCLES = `localStorage.setItem("pm.conversations.view", "circles");`;
+const DEEP_LINES = () => [...LINES(), line(61006, "moss-tern", "And a third level, under Moss Tern's answer.", 6, { reply_to: 61004 })];
+const FOLD = `${CARD}.querySelector('button.c-fold[data-fold="s61001"]')`;
+const HEARD = `(() => { const e = document.querySelector("[data-say-heard]"); return { shown: !e.hidden, text: e.textContent }; })()`;
+// a row on screen: inside its pane's box and inside the viewport, at least its first line
+const ON_SCREEN = (id) => `(() => { const r = ${ROW(id)}; if (!r) return false; const a = r.getBoundingClientRect(), p = r.closest(".c-voices").getBoundingClientRect();
+  const top = Math.max(a.top, p.top, 0), bottom = Math.min(a.bottom, p.bottom, innerHeight); return bottom - top >= Math.min(24, a.height); })()`;
+async function shot1762(p, name) {
+  if (!process.env.POS1762_SHOTS) return;
+  await new Promise((r) => setTimeout(r, 400));
+  const { data } = await p.S("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(process.env.POS1762_SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+}
+const landInRoom = (state) => { state.onSaid = (body, id) => { state.live = [thread([...DEEP_LINES(), line(id, body.handle, body.text, 7 + state.said.length, body.reply_to != null ? { reply_to: body.reply_to } : {})])]; }; };
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-1762 (${how}, ${width} wide): Show my line opens the folded circle that holds your reply three levels down, lands on it and marks it`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    landInRoom(state);
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    try {
+      await p.styled();
+      await p.until(SAY, "the speak box");
+      await p.until(`!!${FOLD}`, "the room's replies button");
+      await press(p, FOLD, how, "the replies button");
+      await p.until(`!!${ROW(61006)}?.querySelector("[data-reply]")`, "Reply on the third level");
+      await press(p, `${ROW(61006)}.querySelector("[data-reply]")`, how, "Reply on the third level");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await p.S("Input.insertText", { text: "my reply, three levels down" });
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown`, "the success");
+      assert.equal(state.said.at(-1).reply_to, 61006, "the say answered the third level");
+      const MINE = 61100 + state.said.length;
+      await p.until(`!!${ROW(MINE)}?.classList.contains("is-mine")`, "your reply, landed in the room and marked as yours");
+      assert.equal(await p.evalJs(`${ROW(MINE)}.closest(".c-kids").parentElement.closest(".c-kids").parentElement.closest(".c-kids") !== null`), true, "it sits three levels down");
+      // the tester's steps: fold the replies holding it (a real press), then Show my line (a real press)
+      await press(p, FOLD, how, "the replies button, folding the circle");
+      await p.until(`!${ROW(MINE)} && ${FOLD}.getAttribute("aria-expanded") === "false"`, "the circle folded: your reply has no row");
+      await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line");
+      await shot1762(p, `show-my-line-${width}`);
+      await p.until(`!!${ROW(MINE)}`, "SHOW MY LINE DREW YOUR REPLY: its folded circle opened", 4000);
+      assert.equal(await p.evalJs(`${FOLD}.getAttribute("aria-expanded")`), "true", "the circle holding it is open, as its replies button opens it");
+      await p.until(ON_SCREEN(MINE), "your reply on screen, inside its pane", 4000);
+      assert.deepEqual(await p.evalJs(`[...${ROW(MINE)}.classList].filter((c) => /^is-mine/.test(c)).sort()`), ["is-mine", "is-mine-flash"], "marked as yours, and highlighted");
+      assert.equal(await p.evalJs(`document.querySelectorAll(".c-voice.is-mine").length`), 1, "only your line is marked");
+      // the rest of the circle is drawn as a press on its button draws it: every line, in order
+      assert.deepEqual(await p.evalJs(`[...${CARD}.querySelectorAll(".c-voice[data-say]")].map((r) => Number(r.getAttribute("data-say")))`), [61001, 61002, 61003, 61004, 61006, MINE, 61005]);
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 (${how}, ${width} wide): a new draft does not keep the last "Said."; Stop replying keeps the draft; a new say says "Said." again, and a Reply lets the last one go`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    landInRoom(state);
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    try {
+      await p.styled();
+      await p.until(SAY, "the speak box");
+      await press(p, `document.querySelector("[data-say-text]")`, how, "the box");
+      await p.S("Input.insertText", { text: "a first line that lands" });
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown && /^Said\\. /.test(${HEARD}.text)`, "the first success");
+      // new words begin: the last say's confirmation goes, and the words are the reader's, untouched
+      await press(p, `document.querySelector("[data-say-text]")`, how, "the box again");
+      await p.S("Input.insertText", { text: "new words, not sent" });
+      await shot1762(p, `new-draft-${width}`);
+      assert.deepEqual(await p.evalJs(HEARD), { shown: false, text: "" }, "THE LAST SAY'S 'Said.' IS GONE once new words begin");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "new words, not sent", "and the new words are in the box, as typed");
+      assert.equal(state.said.length, 1, "nothing more was sent");
+      // Stop replying, as the tester passed it: the draft stays and the target goes
+      await press(p, FOLD, how, "the replies button");
+      await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+      await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await press(p, `document.querySelector("[data-say-reply-clear]")`, how, "Stop replying");
+      await p.until(`document.querySelector("[data-say-reply]").hidden`, "the target cleared");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "new words, not sent", "Stop replying keeps the draft, word for word");
+      // a genuinely new say still says so
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown && /^Said\\. /.test(${HEARD}.text)`, "the second success");
+      assert.equal(state.said.length, 2);
+      assert.equal(state.said[1].text, "new words, not sent", "the words said are the words typed");
+      // and choosing a line to reply to starts new words too: the last "Said." goes
+      await p.until(`!!${ROW(61002)}?.querySelector("[data-reply]")`, "Reply on a line");
+      await press(p, `${ROW(61002)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the new reply target");
+      assert.deepEqual(await p.evalJs(HEARD), { shown: false, text: "" }, "THE LAST SAY'S 'Said.' IS GONE once a reply is begun");
+    } finally { await p.close(); }
+  });
+}
