@@ -343,14 +343,28 @@ test("FACET 2 · taking an RSVP back stays open on a cancelled event until it en
   assert.equal(leaveGate(null).open, false);
 });
 
+// POS-1657. Office POS-1655 (in release/2026-w52) serves a cancelled event as `phase: "cancelled"`; the office still takes an RSVP back until
+// `ends` (events-store.mjs withdrawRsvp). CAN FAIL: a gate that reads only OPEN_PHASES closes every cancelled event in the new shape.
+test("POS-1657 · a cancelled event read as phase 'cancelled' can be left until it ends, judged at the office's read, never after", () => {
+  const leaveGate = need("leaveGate");
+  const at = Date.parse("2026-12-22T12:00:00Z");
+  const cancelled = (ends) => ({ phase: "cancelled", cancelled: true, starts: "2026-12-22T11:00:00Z", ends });
+  assert.deepEqual(leaveGate(cancelled("2026-12-22T14:00:00Z"), at), { open: true, line: R.LEAVE_LINE_CANCELLED }, "still to end: open, with the cancelled event's line");
+  assert.equal(leaveGate(cancelled("2026-12-22T12:00:00Z"), at).open, false, "ending at the read: closed, as the office refuses");
+  assert.equal(leaveGate(cancelled("2026-12-22T10:00:00Z"), at).open, false, "ended: closed");
+  assert.equal(leaveGate(cancelled(undefined), at).open, false, "no end to judge by: closed, never assumed open");
+  assert.equal(leaveGate({ phase: "cancelled", cancelled: false, ends: "2026-12-22T14:00:00Z" }, at).open, false, "the phase alone opens nothing");
+  assert.equal(rsvpGate(cancelled("2026-12-22T14:00:00Z")).open, false, "and the form stays closed");
+});
+
 test("FACET 2 · the page draws the take-back block outside the open gate, by leaveGate, with the receipt beside it", () => {
-  const box = PAGE.slice(PAGE.indexOf("data-rsvp data-event={event.id}"), PAGE.indexOf('{!sections.after && (<section class="cal-how'));
+  const box = PAGE.slice(PAGE.indexOf("data-rsvp data-event={event.id}"), PAGE.indexOf('<section class="cal-how'));
   const closed = box.indexOf("<p data-rsvp-closed>{gate.line}</p>");
   const leaveAt = box.indexOf("data-rsvp-leave hidden");
   assert.ok(closed > 0 && leaveAt > closed, "the block comes after the open/closed branch, not inside `gate.open`");
   assert.match(box, /\{leave\.open && \(/);
   assert.match(box, /\{\(gate\.open \|\| leave\.open\) && <div class="cal-rsvp-out" data-rsvp-receipt/);
-  assert.match(PAGE, /const leave = leaveGate\(event\);/);
+  assert.match(PAGE, /const leave = leaveGate\(event, readAt \? Date\.parse\(readAt\) : undefined\);/, "judged at the office's read (POS-1657)");
   const island = RSVP_ISLAND;
   assert.match(island, /if \(box && \(form \|\| leaveBox\)\)/, "the island runs on a cancelled page that has buttons and no form");
   assert.match(island, /if \(!form \|\| c\.mode === "none"\) return;/, "with no form, the loader still shows the buttons; fill() has nothing to fill");
@@ -438,7 +452,7 @@ test("FACET 2nd · a cancelled event's take-back line promises no RSVP the offic
   assert.match(gone.line, /cancelled/);
   assert.match(gone.line, /can't take a new one/);
   assert.equal(leaveGate({ phase: "ended", cancelled: true }).line, "");
-  assert.match(PAGE, /<p class="soft">\{leave\.line\}<\/p>/);
+  assert.match(PAGE, /<p class="soft" data-rsvp-leave-line>\{leave\.line\}<\/p>/);
 });
 
 test("the take-back buttons are styled: the island draws them, so the scoped sheet reaches them through :global()", () => {

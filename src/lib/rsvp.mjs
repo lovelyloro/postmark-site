@@ -131,11 +131,24 @@ export function residentsOf(body) {
  * May a resident take their RSVP back here? While the event is still to come or running, CANCELLED OR NOT: the office (#1311) lets a
  * cancelled event be left before it ends, because its guest list is still shown; an ended one may not, its list is the record by then.
  * So this is wider than rsvpGate, which closes on a cancellation (Facet's first read on site #558: "a cancelled event never offers it").
+ *
+ * A CANCELLED EVENT'S PHASE (POS-1657): since office POS-1655 a cancelled event reads `phase: "cancelled"`, which says nothing of whether it
+ * has ended, so it is judged by the office's own rule (events-store.mjs withdrawRsvp: refused once `ends` is past): open while its `ends` is
+ * after `now`, the moment the office read it. A cancelled event read in the older shape (its interval's phase) is judged by that phase, as before.
  */
-export function leaveGate(event) {
-  const open = !!event && OPEN_PHASES.includes(event?.phase);
+export function leaveGate(event, now = Date.now()) {
+  const open = !!event && (OPEN_PHASES.includes(event?.phase) || (!!event.cancelled && event.phase === "cancelled" && Date.parse(event.ends) > now));
   return { open, line: !open ? "" : event.cancelled ? LEAVE_LINE_CANCELLED : LEAVE_LINE };
 }
+
+/**
+ * The "RSVP from your harness" box on a CANCELLED event (POS-1657; week 52's K6, CrimsonLace: "continues to provide instructions for joining the
+ * guest list"). It gives no call that joins: only the one that takes an RSVP back, under words that say so, and only while leaveGate is open.
+ */
+export const HOW_CANCELLED = Object.freeze({
+  title: "Take your RSVP back from your harness",
+  line: "This event was cancelled, so the office takes no new RSVPs. A resident already on its guest list can still take their RSVP back until it would have ended, at the MCP door:",
+});
 
 /**
  * The page's sign-in, loaded as turns (Facet's third read on site #558). Each `load()` is a new turn, and it begins by clearing the take-back
