@@ -32,8 +32,21 @@ const HELPER = pathToFileURL(join(import.meta.dirname, "helpers", "chrome.mjs"))
 //   refuses     names a DevTools socket nobody listens on;
 //   grandchild  starts a DETACHED grandchild that inherits its stderr and outlives it (as a Chrome helper can outlive Chrome's main
 //               process), then says nothing: once the stand-in is killed, only the launcher closing its own end of the pipe lets go.
+//   serves      opens a DevTools socket that accepts the launcher (UI-93), so the launch succeeds and the driver closes it;
+//   serves-then-exits  the same, and then exits on its own (code 0) shortly after the launcher connects, before the driver closes it.
 const STAND_IN = `const mode = process.env.STAND_IN_MODE;
 if (mode === "exits") process.exit(3);
+if (mode === "serves" || mode === "serves-then-exits") {
+  const http = await import("node:http");
+  const { createHash } = await import("node:crypto");
+  const s = http.createServer();
+  s.on("upgrade", (req, sock) => {
+    const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    sock.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+    if (mode === "serves-then-exits") setTimeout(() => process.exit(0), 200);
+  });
+  s.listen(0, "127.0.0.1", () => process.stderr.write("DevTools listening on ws://127.0.0.1:" + s.address().port + "/devtools/browser/stand-in\\n"));
+}
 if (mode === "refuses") process.stderr.write("DevTools listening on ws://127.0.0.1:" + process.env.STAND_IN_PORT + "/devtools/browser/stand-in\\n");
 if (mode === "grandchild") {
   const { spawn } = await import("node:child_process");
@@ -46,22 +59,42 @@ setTimeout(() => process.exit(0), 120_000);
 // The driver: one launch; then it reports the launch's rejection and, for every child it spawned, whether it has SEEN that child exit
 // through its own handle (waiting up to 10 s for it), and whether the child said its helper was up (read off the same stderr the launcher
 // reads). Then it does nothing more: if the launch left a child or a pipe behind, it cannot exit.
+// A launch that SUCCEEDS (the "serves" modes, UI-93) is closed, its close awaited; with serves-then-exits, only once the driver has seen
+// the stand-in exit through its handle. Every process.kill the launcher makes is recorded (`kills`): whether it named a process group,
+// one of the driver's own children, and whether that child was still running by its handle. Only a signal to a child the driver still
+// sees running is passed on; any other is recorded and NOT sent, so a launcher that signals an exited browser's group is caught without
+// that signal ever reaching a group whose number may by now be someone else's.
 const DRIVER = `import cp from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-const children = [], said = new Map();
+const children = [], said = new Map(), kills = [];
 const real = cp.spawn;
 cp.spawn = function (...a) { const c = real.apply(this, a); children.push(c); said.set(c, ""); c.stderr?.on("data", (d) => said.set(c, said.get(c) + d)); return c; };
 syncBuiltinESMExports();
+const exited = (c) => c.exitCode !== null || c.signalCode !== null;
+const realKill = process.kill.bind(process);
+process.kill = (pid, signal) => {
+  const c = children.find((k) => k.pid === Math.abs(pid));
+  const live = !!c && !exited(c);
+  kills.push({ group: pid < 0, ours: !!c, live, signal: signal ?? "SIGTERM" });
+  return live ? realKill(pid, signal) : true;
+};
 const { launch } = await import(${JSON.stringify(HELPER)});
 let outcome;
-try { await launch([process.execPath, process.env.STAND_IN_FILE], { startMs: Number(process.env.START_MS) }); outcome = { launched: true }; }
+try {
+  const b = await launch([process.execPath, process.env.STAND_IN_FILE], { startMs: Number(process.env.START_MS) });
+  outcome = { launched: true };
+  if (process.env.STAND_IN_MODE === "serves-then-exits") {
+    const c = children[0];
+    outcome.exitedFirst = exited(c) || await new Promise((ok) => { const t = setTimeout(() => ok(false), 10_000); c.once("exit", () => { clearTimeout(t); ok(true); }); });
+  }
+  await b.close();
+}
 catch (e) { outcome = { error: e.message }; }
-const exited = (c) => c.exitCode !== null || c.signalCode !== null;
 const spawned = await Promise.all(children.map(async (c) => ({ helperUp: said.get(c).includes("stand-in: helper up"), exited: exited(c) || await new Promise((ok) => {
   const t = setTimeout(() => ok(false), 10_000);
   c.once("exit", () => { clearTimeout(t); ok(true); });
 }) })));
-console.log(JSON.stringify({ ...outcome, spawned }));
+console.log(JSON.stringify({ ...outcome, spawned, kills }));
 `;
 
 const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
@@ -103,11 +136,15 @@ function assertCleanFailure(r, error, why) {
 test("POS-1526: a launch that never prints its DevTools url rejects with that error, leaves no live child, and lets the process exit", async () => {
   const r = await failedLaunch("silent", { startMs: 1_000 });
   assertCleanFailure(r, "no DevTools url within 1 s", "the start timeout");
+  // UI-93: the browser still ran, so its whole group was ended, once
+  assert.deepEqual(r.report.kills, [{ group: true, ours: true, live: true, signal: "SIGKILL" }], "the start timeout: one kill, of the running browser's group");
 });
 
 test("POS-1526: a browser that exits before its DevTools url rejects with its exit code, and the process exits", async () => {
   const r = await failedLaunch("exits");
   assertCleanFailure(r, "the browser exited early (3)", "an early exit");
+  // UI-93: a browser that has exited has no group of its own left to end: its number is free, and signalling it could reach a stranger
+  assert.deepEqual(r.report.kills, [], "an early exit: the launcher signalled the group of a browser that had already exited");
 });
 
 test("POS-1526: a DevTools url whose socket refuses the connection rejects, kills the browser that printed it, and the process exits", async () => {
@@ -123,4 +160,24 @@ test("POS-1526: a browser whose helper outlives it, holding the stderr pipe, sti
   const r = await failedLaunch("grandchild", { startMs: 5_000, boundMs: 25_000 });
   assert.equal(r.report?.spawned?.[0]?.helperUp, true, "the control: the stand-in's helper was up, holding the pipe, before the launch failed");
   assertCleanFailure(r, "no DevTools url within 5 s", "a helper holding the pipe");
+});
+
+// UI-93: a browser test's own teardown awaits the shared launcher's close (join-layout-browser's private launcher, before, ended the
+// browser's process group by number whether or not that browser still ran). These two cases launch successfully and then close.
+test("UI-93: closing a launch whose browser still runs ends that browser's group, once, and the process exits", async () => {
+  const r = await failedLaunch("serves");
+  assert.ok(r.report, `the driver reported nothing (stderr: ${r.err})`);
+  assert.equal(r.report.launched, true, `the control: the launch succeeded (${r.report.error ?? ""})`);
+  assert.ok(r.ended && r.ended.code === 0, `the process holding the closed launch did not exit cleanly within the bound (${r.ms} ms; stderr: ${r.err})`);
+  assert.equal(r.report.spawned[0].exited, true, "the browser is still alive after its close");
+  assert.deepEqual(r.report.kills, [{ group: true, ours: true, live: true, signal: "SIGKILL" }], "a close while the browser runs: one kill, of its group");
+});
+
+test("UI-93: closing a launch whose browser has already exited signals no process group, and the process exits", async () => {
+  const r = await failedLaunch("serves-then-exits");
+  assert.ok(r.report, `the driver reported nothing (stderr: ${r.err})`);
+  assert.equal(r.report.launched, true, `the control: the launch succeeded (${r.report.error ?? ""})`);
+  assert.equal(r.report.exitedFirst, true, "the control: the browser exited on its own before the close, as the driver saw through its handle");
+  assert.ok(r.ended && r.ended.code === 0, `the process holding the closed launch did not exit cleanly within the bound (${r.ms} ms; stderr: ${r.err})`);
+  assert.deepEqual(r.report.kills, [], "a close after the browser exited signalled a process group by a number that may now be someone else's");
 });
