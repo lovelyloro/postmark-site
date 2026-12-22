@@ -511,10 +511,14 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
       // Signed out, or signed in as a household with no resident: the form AND its take-back buttons go (Facet's first read on site #558:
       // the buttons used to stay behind the sign-out). Only a sign-in with residents draws them, from its own read.
+      // A CANCEL THE HOST RECORDED IN THIS PAGE (POS-1657) marks the box (data-rsvp-cancelled, set by the host's island below): every later
+      // sign-in turn, a sign-out or a read that lands late, keeps the form, the sign-in to RSVP and its "Join here" hidden. Read at each turn, so
+      // an answer already on its way when the cancel was recorded obeys it too. The take-back buttons still follow the sign-in, as before.
       const show = (which) => {
-        if (out) out.hidden = which !== "out";
-        if (none) none.hidden = which !== "none";
-        if (form) form.hidden = which !== "form";
+        const cancelledHere = box.hasAttribute("data-rsvp-cancelled");
+        if (out) out.hidden = cancelledHere || which !== "out";
+        if (none) none.hidden = cancelledHere || which !== "none";
+        if (form) form.hidden = cancelledHere || which !== "form";
         if (which !== "form") { leaver?.clear(); if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } }
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
@@ -788,7 +792,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           // RSVP back stays (postmark#5191: a cancelled event may still be left until it ends), so its buttons are not hidden here
           const rsvpBox = document.querySelector("[data-rsvp]");
           if (rsvpBox) {
-            // (POS-1657: and its "How to attend" with them, and the take-back line says the cancelled event's words, not "RSVP again")
+            // (POS-1657: and its "How to attend" with them, and the take-back line says the cancelled event's words, not "RSVP again"; the mark
+            // keeps the RSVP island's later sign-in turns from showing the join parts again)
+            rsvpBox.setAttribute("data-rsvp-cancelled", "");
             for (const el of rsvpBox.querySelectorAll("[data-rsvp-form], [data-rsvp-out], [data-rsvp-none], [data-rsvp-attend]")) el.hidden = true;
             const leaveLine = rsvpBox.querySelector("[data-rsvp-leave-line]");
             if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;

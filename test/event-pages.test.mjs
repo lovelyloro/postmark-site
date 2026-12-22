@@ -1172,3 +1172,81 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
     } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
   });
 }
+
+// POS-1657's review FIX (Finding 1 on #692): after the host cancels IN THE PAGE, a later sign-in turn of the RSVP island (the layout's `pm:lens`:
+// on sign-out, and when its sign-in read lands) used to show the form, or "Sign in with GitHub to RSVP" and "Join here", again on the page just
+// cancelled. The office here is stateful and INVENTED: once the cancel is recorded, its one-event read says cancelled, and its guest list holds two
+// invented guests, one in the host's own household and one in another. Every press is real, at the control's centre.
+// The layout dispatches `pm:lens` itself after its sign-in read (/me, at page load only) and on sign-out. The sign-out here is the header's real
+// button; the sign-in read is that same event, dispatched as the layout's read dispatches it when it lands after the cancel.
+// CAN FAIL (at a518b28b): the join parts come back on either turn.
+const L_GUEST = "lamp-guest-test", L_OTHER = "lamp-neighbour-test";
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · POS-1657 IN A BROWSER (${width}): after the host cancels in the page, a later sign-in read or a sign-out shows no join part again; each sign-in keeps only its own take-back`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+    const b = await launch(chrome);
+    const state = { cancelled: false, me: ["readerkeeper-test", L_GUEST] }, sent = [];
+    const office = (path, request) => {
+      if (path === "/api/me") return [200, { handles: state.me }];
+      if (path === `/api/calendar/${COMING}`) {
+        const ev = { ...eventOf(COMING), rsvps: { total: 2, residents: [L_GUEST, L_OTHER] } };
+        return [200, { event: state.cancelled ? { ...ev, cancelled: true, state: "cancelled", phase: "cancelled", starts_in_s: null, ends_in_s: null } : ev }];
+      }
+      if (path === "/api/household" && request.method === "POST") {
+        const body = JSON.parse(request.postData || "null"); sent.push(body);
+        if (body?.do === "cancel-event") { state.cancelled = true; return [200, { did: "cancel-event", result: { receipt: `cancelled: ${body.args.event}, invented` } }]; }
+        return [200, { did: "rsvp", result: { event: body?.args?.event, handle: body?.args?.handle, withdrawn: true, receipt: `withdrawn: ${body?.args?.handle}, invented` } }];
+      }
+      return null;
+    };
+    const p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office });
+    const buttons = `[...document.querySelectorAll("[data-rsvp-leave-btns] button")].map((e) => e.textContent.replace(/\\s+/g, " ").trim())`;
+    const joinParts = `["[data-rsvp-form]", "[data-rsvp-out]", "[data-rsvp-none]", "[data-rsvp-attend]"].filter((s) => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0; })`;
+    const lens = `document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); true`;
+    try {
+      // the host's household, its guest on the list, cancels the event in the page
+      await p.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's Cancel");
+      await p.until(`${buttons}.some((t) => t.includes(${JSON.stringify(L_GUEST)}))`, "the household guest's take-back, before the cancel");
+      await p.press("[data-host-cancel]");
+      await p.until(shown(`document.querySelector("[data-host-yes]")`), "the confirmation");
+      await p.press("[data-host-yes]");
+      await p.until(`document.querySelector("[data-host-receipt]")?.dataset.kind === "recorded"`, "the cancel recorded");
+      assert.deepEqual(await p.evalJs(joinParts), [], "the cancel hid every join part");
+
+      // (1) a sign-in read lands after the cancel: the island's next turn draws the take-back again, and no join part
+      await p.evalJs(`document.querySelector("[data-rsvp-leave-btns]").replaceChildren(); ${lens}`);
+      await p.until(`${buttons}.some((t) => t.includes(${JSON.stringify(L_GUEST)}))`, "the sign-in read's turn, painted");
+      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a sign-in read after the cancel shows no join part");
+      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
+      const mine = await p.evalJs(buttons);
+      assert.ok(mine.length === 1 && /^Take back /.test(mine[0]) && mine[0].includes(L_GUEST) && !mine[0].includes(L_OTHER), `the household's own guest can still take their RSVP back, and nobody else (${JSON.stringify(mine)})`);
+
+      // (2) a real sign-out: the take-back buttons and receipt go with the sign-in, and no join part comes back
+      const out = await p.evalJs(whereIs("[data-auth-signout]"));
+      receipt(`press-sign-out-${width}.json`, out);
+      assert.equal(out?.underPointerInside, true, "the header's sign-out is there to press");
+      await p.press("[data-auth-signout]");
+      await p.until(`!localStorage.getItem("pm.oauth.token") && ${shown(`document.querySelector("[data-auth-signin]")`)} && ${buttons}.length === 0`, "signed out");
+      if (SHOTS) await p.shot(join(SHOTS, `lens-signed-out-${width}.png`));
+      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a sign-out after the cancel shows no 'Sign in with GitHub to RSVP' or 'Join here'");
+      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
+
+      // (3) another household signs in (its read lands as the layout's does): only its own guest's take-back, and still no join part
+      state.me = [L_OTHER];
+      await p.evalJs(`localStorage.setItem("pm.oauth.token", ${JSON.stringify(JSON.stringify({ access_token: C_TOKEN, expires_in: 3600 }))}); ${lens}`);
+      await p.until(`${buttons}.length > 0`, "the new sign-in's turn, painted");
+      const theirs = await p.evalJs(buttons);
+      assert.ok(theirs.length === 1 && /^Take back /.test(theirs[0]) && theirs[0].includes(L_OTHER) && !theirs[0].includes(L_GUEST), `only the new household's own guest, never the last sign-in's (${JSON.stringify(theirs)})`);
+      assert.deepEqual(await p.evalJs(joinParts), [], "CAN FAIL: a new sign-in after the cancel shows no join part");
+      assert.deepEqual(joinsIn(await p.evalJs(SEEN), COMING), [], "and no join word or call");
+      const at = await p.evalJs(whereIs("[data-rsvp-leave-btns] button"));
+      receipt(`press-take-back-after-lens-${width}.json`, at);
+      await p.press("[data-rsvp-leave-btns] button");
+      await p.until(`[...document.querySelectorAll("[data-rsvp-receipt]")].some((r) => !r.hidden && r.textContent.includes(${JSON.stringify(RSVP.WITHDRAWN_TITLE)}))`, "the take-back's receipt");
+      if (SHOTS) await p.shot(join(SHOTS, `lens-other-guest-${width}.png`));
+      assert.deepEqual(sent, [{ do: "cancel-event", args: { event: COMING, handle: "readerkeeper-test" } }, { do: "rsvp", args: { event: COMING, handle: L_OTHER, withdraw: true } }], "the cancel, then only the new household's own take-back");
+    } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}
