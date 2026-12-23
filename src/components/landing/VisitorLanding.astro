@@ -83,8 +83,8 @@ const REGINA = REGISTRAR_PICTURE;
 // register was not read. The default stays the hero's CSS background. The first frame's picture loads with the page (lazy, so only where the
 // hero is drawn); every other frame is an empty picture (`data-src`) the island fills one at a time once the page is usable and the picture has
 // loaded (Darko: "Deferred originals"). Each frame's credit is drawn here, the maker as the site's mention, in ONE small control panel with the
-// Pause/Resume (Darko, 13 December: "all united under one little control panel for it, for the background, and remove "SPARK""): bottom-left
-// of the hero on a wide screen; on a phone it sits in the row beside "See how it works", so the Pause is on the first screen. It is hidden until
+// Pause/Resume (Darko, 13 December: "all united under one little control panel for it, for the background, and remove "SPARK""): bottom-right
+// of the hero on a wide screen (his 22 December, POS-1811); on a phone it sits in the row beside "See how it works", so the Pause is on the first screen. It is hidden until
 // a picture is on (the default has no panel).
 const hero = Array.isArray(L.hero) ? L.hero : [];
 const MARK_URLS = import.meta.glob("../../assets/landing/marks/*.{svg,png}", { query: "?no-inline", import: "default", eager: true });

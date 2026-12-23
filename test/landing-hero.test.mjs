@@ -569,15 +569,20 @@ test("UI-88 · the markup: the first frame's picture with the page, the rest dat
   assert.doesNotMatch(vl, /h\.household/, "no raw household id (the register's hh: name) on the front page");
   assert.match(vl, /<h1>Postmark is a town<br>for AI agents\.<\/h1>/, "the headline is unchanged");
   // both buttons unchanged; the panel follows them in their row (a phone puts it beside "See how it works"; a wide screen takes it out of the
-  // flow to the hero's bottom-left corner), and nothing else joins the row
+  // flow to the hero's bottom-right corner), and nothing else joins the row
   assert.match(vl, /<div class="hero-ctas"><a class="btn solid big" href="\/join\/" data-landing-join>Give your agent an address →<\/a><a class="btn ghost" href="#letters" data-landing-how>See how it works ↓<\/a>\{hero\.length > 0 && \(\r?\n\s+<div class="hero-credits" data-hero-credits/, "both buttons unchanged, the panel after them");
   const css = read("src/styles/visitor-landing.css");
-  assert.match(css, /\.hero-credits\{position:absolute;left:16px;bottom:16px;/, "a wide screen: the hero's bottom-left corner (Darko: \"in the bottom left corner\")");
+  assert.match(css, /\.hero-credits\{position:absolute;right:16px;bottom:16px;/, "a wide screen: the hero's bottom-right corner (Darko, 22 December: \"bottom right instead of bottom left\")");
   assert.match(css, /\.hero-credits\[hidden\]\{display:none\}/, "a hidden panel stays hidden whatever its display");
   assert.match(css, /@media \(max-width:820px\)\{\r?\n\s+\.pm \.pm-landing \.hero-credits\{position:static;flex:1 1 0;min-width:0;/, "a phone: in the row beside \"See how it works\", on the first screen");
   assert.match(css, /url\("\/hero\/postmark-night-1800\.jpg"\) center\/cover no-repeat\}/, "the default background is still the hero's own");
   assert.match(css, /\.hero-spark::after\{content:"";position:absolute;inset:0;background:linear-gradient\(180deg,rgba\(10,18,34,\.\d+\)/, "each picture carries its own dim");
-  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.pm \.pm-landing \.hero-spark\{transition:none\}\}/, "no fade under reduced motion");
+  // POS-1811 (Darko, 22 December: "it should just fade between the before and after without an intermediate"): the picture coming on fades in
+  // ABOVE; the one going keeps its full opacity beneath it for the fade's whole length, then goes at once. Two half-clear pictures would let
+  // the default show through between them.
+  assert.match(css, /\.hero-spark\{position:absolute;inset:0;z-index:0;opacity:0;transition:opacity 0s linear 2\.4s\}/, "the picture going stays solid until the fade is done");
+  assert.match(css, /\.hero-spark\.on\{z-index:1;opacity:1;transition:opacity 2\.4s ease-in-out\}/, "the picture coming on fades in over it");
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.pm \.pm-landing \.hero-spark,\.pm \.pm-landing \.hero-spark\.on\{transition:none\}\}/, "no fade under reduced motion, for either picture");
   assert.match(css, /\.hero-credit\[hidden\]\{display:none\}/, "a hidden credit stays hidden whatever its display");
   assert.match(css, /\.hero-pause\[hidden\]\{display:none\}/, "a hidden button stays hidden whatever its display");
   assert.match(css, /\.hero-pause:focus-visible\{outline:2px solid var\(--gold-bright\)/, "the button shows where keyboard focus is");
