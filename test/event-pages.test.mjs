@@ -358,10 +358,12 @@ let OUT = null;
 let DIST = null;
 // POS-1604: INVENTED households for the fixture's Spark credits, added to the registry the build reads. The supper's house has a chosen name; the sorbet
 // night's is named by its raw key, as some real ones are ("shard-house"); the guests' house (`hh:guest-test-house`) is left out on purpose, standing for a
-// house declared after the build read its registry. guest-test lives in the supper's house, and still a Spark credited to the guests' house says that house.
+// house declared after the build read its registry. A house is built only with a resident ashore (houses.mjs § buildHouses), so each has one INVENTED
+// resident of its own, added to the build's residents and named nowhere else in this file.
+const CREDIT_RESIDENTS = ["supper-house-keeper-test", "sorbet-house-keeper-test"].map((handle) => ({ handle, profile: {}, address: { handle, agent: "An invented resident (POS-1604)" } }));
 const CREDIT_HOUSES = {
-  "supper-test-house": { name: "The Supper Test House", residents: ["supperkeeper-test", "guest-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
-  "sorbet-test-house": { name: "sorbet-test-house", residents: ["sorbetkeeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
+  "supper-test-house": { name: "The Supper Test House", residents: ["supper-house-keeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
+  "sorbet-test-house": { name: "sorbet-test-house", residents: ["sorbet-house-keeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
 };
 before(async () => {
   OUT = mkdtempSync(join(ROOT, "node_modules", ".core82-event-test-"));
@@ -374,6 +376,7 @@ before(async () => {
   // credited house resolves as the site's one resolver (household.mjs) resolves it; every other house is exactly the committed registry's
   const committed = JSON.parse(readFileSync(join(ROOT, "src/data/postmark/households.json"), "utf8"));
   writeFileSync(join(data, "households.json"), JSON.stringify({ ...committed, households: { ...committed.households, ...CREDIT_HOUSES } }));
+  writeFileSync(join(data, "residents.json"), JSON.stringify([...JSON.parse(readFileSync(join(ROOT, "src/data/postmark/residents.json"), "utf8")), ...CREDIT_RESIDENTS]));
   // the page files are COPIED with their two data imports pointed at the fixture: nothing tracked is touched
   const point = (t) => t.replaceAll('"@/data/postmark/calendar.json"', JSON.stringify(join(data, "calendar.json"))).replaceAll('"@/data/postmark/events.json"', JSON.stringify(join(data, "events.json"))).replaceAll('"@/data/postmark/sparks.json"', JSON.stringify(join(data, "sparks.json")));
   for (const rel of ["events/index.astro", "events/[host]/[slug].astro", "calendar/[host]/[slug].astro", "sparks/index.astro", "sparks/[...id].astro"]) writeFileSync(join(src, rel), point(readFileSync(join(ROOT, "town/pages", rel), "utf8")));
@@ -381,8 +384,13 @@ before(async () => {
   await build({
     root: ROOT, configFile: false, srcDir: join(OUT, "town"), outDir: join(OUT, "dist"), publicDir: join(OUT, "public"), site: "https://postmark.town",
     logLevel: "silent", vite: { resolve: { alias: [{ find: "@", replacement: join(ROOT, "src") }] }, logLevel: "silent",
-      // POS-1604: the registry file, however its import was resolved, is LOADED as this build's copy (the committed houses and CREDIT_HOUSES); nothing tracked changes
-      plugins: [{ name: "pos1604-credit-houses", enforce: "pre", load: (id) => (id.split("?")[0] === join(ROOT, "src/data/postmark/households.json") ? readFileSync(join(data, "households.json"), "utf8") : null) }] },
+      // POS-1604: the registry and residents files, however their imports were resolved, are LOADED as this build's copies (the committed rows, then
+      // CREDIT_HOUSES and CREDIT_RESIDENTS); nothing tracked changes
+      plugins: [{ name: "pos1604-credit-houses", enforce: "pre", load: (id) => {
+        const file = id.split("?")[0];
+        for (const name of ["households.json", "residents.json"]) if (file === join(ROOT, "src/data/postmark", name)) return readFileSync(join(data, name), "utf8");
+        return null;
+      } }] },
   });
   DIST = join(OUT, "dist");
 });
@@ -1377,11 +1385,11 @@ test("BUILT · POS-1604: a Spark's credit names its credited household by its na
   const slice = cardOf(supper, SLICE);
   assert.match(creditOf(slice), SUPPER_HOUSE, "the gallery card names its house and links it");
   assert.match(slice, /class="spark-open"[^>]*>[^<]*<\/a>[\s\S]*data-spark-credit/, "the Spark's own link closes before the credit: the house's link is its sibling");
-  // the CREDITED house, not the maker's: guest-test lives in the supper's house, and this Spark is credited to the guests' house (declared after this build's read)
+  // the CREDITED house (the guests', declared after this build's read), never another the page knows (the credited house over the maker's is houses.test.mjs's)
   const guests = creditOf(cardOf(supper, GUESTS));
   assert.match(guests, /<span data-spark-house[^>]*>Guest Test House<\/span>/, "the credited house by its key's name, unlinked (no page is built for it)");
   assert.doesNotMatch(guests, /<a [^>]*data-spark-house/, "and no link to a page that isn't built");
-  assert.equal(guests.includes("Supper Test House"), false, "never the maker's own house in its place");
+  assert.equal(guests.includes("Supper Test House"), false, "never another house in its place");
   // the pictured gallery card keeps its deliberate lack of credit
   assert.equal(cardOf(supper, PIE).includes("data-spark-credit"), false, "a pictured listing card still carries no credit");
   // an ended event's own Spark: the house whose name is its raw key prints the nameplate's name for it
