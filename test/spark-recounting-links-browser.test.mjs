@@ -230,10 +230,14 @@ for (const width of [390, 1440]) {
     let b = null;
     try {
       b = await launch(chrome);
+      // the pictures first, each its own page, so a run at a pin that fails below still frames the card and the page
+      for (const place of SHOTS ? PLACES.filter((pl) => pl.name !== "event-card") : []) {
+        const p = await openPage(b, base, place.path, { width });
+        try { await p.shot(join(SHOTS, `ui91-${TAG}-${place.name}-${width}.png`)); } finally { await p.close(); }
+      }
       for (const place of PLACES) {
         const p = await openPage(b, base, place.path, { width });
         try {
-          if (SHOTS && place.name !== "event-card") await p.shot(join(SHOTS, `ui91-${TAG}-${place.name}-${width}.png`));
           const at = await p.js(AIM(place.card, MAP));
           assert.ok(!at.missing, `${place.where} at ${width}: the address is not a link (links: ${JSON.stringify(at.missing)})`);
           // THE FALSIFIER: the card's stretched whole-card link (or anything else) over the address takes the press instead
