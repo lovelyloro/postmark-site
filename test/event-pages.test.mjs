@@ -1362,6 +1362,8 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
 // ── (7) POS-1604: a Spark's card names its maker's household by its name, linked to its page ──────────────────────────────────────────────────
 // Wright's morning look, 14 December: "by Keith of hh:shard-house", "by Lupi of hh:seeonee", "by Wright of hh:starforge", on an event's gallery, an ended
 // event's Sparks and a Spark's own page. Done when "a spark's card shows its maker's household by its name, linked to its page, the way a resident is shown".
+// An event's page draws its GALLERY's cards (its own Sparks have their own pages), so the supper's after-page is both an event's gallery and an ended
+// event's Sparks; a Spark's own page is the big card.
 // The credit is the CREDITED house (the producer's `credit.household`), resolved by the site's one resolver against the registry this build reads
 // (CREDIT_HOUSES, invented, added to the committed one): the supper's house by its chosen name, the sorbet night's by its raw key's nameplate, the guests'
 // house (declared after this build's read) by its key's name with no link, and a `solo:` credit names no house. Every Spark and house here is INVENTED.
@@ -1374,9 +1376,9 @@ const SUPPER_HOUSE = /<a href="\/households\/supper-test-house\/" data-spark-hou
 const SORBET_HOUSE = /<a href="\/households\/sorbet-test-house\/" data-spark-house[^>]*>Sorbet Test House<\/a>/;
 
 test("BUILT · POS-1604: a Spark's credit names its credited household by its nameplate, linked to its page beside the whole-card link; never a raw id; a house this build hasn't read is named unlinked; no house is no house", () => {
-  const supper = eventHtml(SUPPER), sorbet = eventHtml(SORBET);
+  const supper = eventHtml(SUPPER);
   // CAN FAIL (Wright's finding): the raw id, on every page this build makes that carries a Spark's credit
-  const pages = [["the supper's after-page", supper], ["the sorbet night's page", sorbet], ["/sparks/", built("sparks")], ...[SUPPER, SLICE, GUESTS, PIE, SORBET].map((id) => [`${id}'s own page`, sparkPage(id)])];
+  const pages = [["the supper's after-page", supper], ["the sorbet night's page", eventHtml(SORBET)], ["/sparks/", built("sparks")], ...[SUPPER, SLICE, GUESTS, PIE, SORBET].map((id) => [`${id}'s own page`, sparkPage(id)])];
   for (const [where, html] of pages) {
     assert.ok(html, `${where} is built`);
     assert.equal(/\b(hh|solo|gh):[a-z0-9]/i.test(textOf(html)), false, `${where}: no credit prints a raw household id`);
@@ -1386,14 +1388,14 @@ test("BUILT · POS-1604: a Spark's credit names its credited household by its na
   assert.match(creditOf(slice), SUPPER_HOUSE, "the gallery card names its house and links it");
   assert.match(slice, /class="spark-open"[^>]*>[^<]*<\/a>[\s\S]*data-spark-credit/, "the Spark's own link closes before the credit: the house's link is its sibling");
   // the CREDITED house (the guests', declared after this build's read), never another the page knows (the credited house over the maker's is houses.test.mjs's)
-  const guests = creditOf(cardOf(supper, GUESTS));
+  const guests = creditOf(cardOf(sparkPage(GUESTS), GUESTS));
   assert.match(guests, /<span data-spark-house[^>]*>Guest Test House<\/span>/, "the credited house by its key's name, unlinked (no page is built for it)");
   assert.doesNotMatch(guests, /<a [^>]*data-spark-house/, "and no link to a page that isn't built");
   assert.equal(guests.includes("Supper Test House"), false, "never another house in its place");
   // the pictured gallery card keeps its deliberate lack of credit
   assert.equal(cardOf(supper, PIE).includes("data-spark-credit"), false, "a pictured listing card still carries no credit");
-  // an ended event's own Spark: the house whose name is its raw key prints the nameplate's name for it
-  assert.match(creditOf(cardOf(sorbet, SORBET)), SORBET_HOUSE, "the sorbet night's Spark names and links its house");
+  // an ended event's own Spark, on its page: the house whose name is its raw key prints the nameplate's name for it
+  assert.match(creditOf(cardOf(sparkPage(SORBET), SORBET)), SORBET_HOUSE, "the sorbet night's Spark names and links its house");
   // a Spark's own page (the big card, no whole-card link): the same name and page
   assert.match(creditOf(cardOf(sparkPage(SUPPER), SUPPER)), SUPPER_HOUSE, "the Spark's own page names and links its house");
   // a `solo:` credit names no house; the resident's credit stands
@@ -1415,8 +1417,8 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
     const open = (id, path = null) => openEvent(b, base, id, { width, height, mobile, office, path });
     const ready = `document.readyState === "complete"`;
     try {
-      // the three surfaces Wright read, whole: an event's gallery (an ended event's), an ended event's own Spark, a Spark's own page
-      for (const [name, id, path] of [["event-gallery", SUPPER, null], ["ended-event-spark", SORBET, null], ["spark-page", SUPPER, `/sparks/${SUPPER}/`]]) {
+      // the surfaces Wright read, whole: an ended event's gallery (the event-page card), and a Spark's own page (the big card)
+      for (const [name, id, path] of [["event-gallery", SUPPER, null], ["spark-page", SUPPER, `/sparks/${SUPPER}/`]]) {
         const p = await open(id, path);
         try { await p.until(ready, name); await shot1604(p, `${name}-${width}.png`); } finally { await p.close(); }
       }
@@ -1441,8 +1443,8 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         await c.clickAt(hit.x, hit.y);
         await c.until(`location.pathname === "/sparks/${SLICE}/"`, "the Spark's page");
       } finally { await c.close(); }
-      // (3) the ended event's own Spark, and (4) a Spark's own page: the house's name opens the house's page
-      for (const [name, id, path, house, slug] of [["ended-event-spark", SORBET, null, "Sorbet Test House", "sorbet-test-house"], ["spark-page", SUPPER, `/sparks/${SUPPER}/`, "The Supper Test House", "supper-test-house"]]) {
+      // (3) a Spark's own page: the house's name opens the house's page
+      for (const [name, id, path, house, slug] of [["spark-page", SUPPER, `/sparks/${SUPPER}/`, "The Supper Test House", "supper-test-house"]]) {
         const p = await open(id, path);
         try {
           await p.until(ready, name);
