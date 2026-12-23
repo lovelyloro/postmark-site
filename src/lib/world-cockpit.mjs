@@ -39,7 +39,7 @@
 // It is imported rather than restated because the wheel, the map's ring and the
 // rail's feed all name the same cake, and a second deslug here is how they
 // would come to disagree.
-import { leafName } from "./world-feed.mjs";
+import { humanPresentation, leafName } from "./world-feed.mjs";
 // The town's own media door, shared with the build-time page baker
 // (tools/lib/town.mjs) so the rule has one owner. Pure on purpose — this file
 // ships inside a client <script>.
@@ -1899,6 +1899,8 @@ export function recentVoices(body, opts = {}) {
         ...(Number.isSafeInteger(v.id) && v.id > 0 ? { id: v.id } : {}),
         // an OPAQUE room id: a non-empty string or a finite number (0 is a number), carried as served and never read as a say id
         ...((typeof t.id === "string" && t.id !== "") || (typeof t.id === "number" && Number.isFinite(t.id)) ? { room: t.id } : {}),
+        // POS-1517: a household's human as the office presents them on the line (world-feed.mjs § humanPresentation); nothing on a resident's line
+        ...humanPresentation(v),
         at: { x: v.x, y: v.y },
         ageMs: age,
         // 1 at the moment it was said, 0 as it leaves — the door's own fade,

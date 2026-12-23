@@ -27,6 +27,9 @@ import { atBottom, beatsFromAct, beatsFromDelta, beatsFromTail, mergeFeed, tailW
 // ONE resolution of "which resident is this key standing as", shared with the read
 // — so the bar cannot be drawn for one standpoint and act from another.
 import { orientingHandle } from "./world-cockpit-door.mjs";
+// WHOSE SHOULDER A HUMAN SPEAKS FROM (POS-1517): UI-9's one model, shared with the Conversations box — the World page's Act As choice as the
+// default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
+import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -411,6 +414,19 @@ export const COCKPIT_CSS = `
 .pmc-reply-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-style: italic; }
 .pmc-reply-clear { flex: 0 0 auto; font: .62rem/1 ui-monospace, Consolas, monospace; color: var(--pmc-ink); background: transparent; border: 1px solid var(--pmc-line); border-radius: 999px; padding: .35em .8em; cursor: pointer; }
 .pmc-said-note { margin: 0; padding: .5em .8em; font-size: .74rem; line-height: 1.5; color: var(--pmc-ink); }
+/* WHOSE SHOULDER (POS-1517, UI-9's box on the human's chat line): the resident's small face, the ruled sentence, and the switch among the
+   household's residents, as one row over the line. The line below keeps its own row: its box takes what is left and never pushes a wrap. */
+.pmc-chat.has-shoulder { flex-wrap: wrap; }
+.pmc-chat.has-shoulder input { flex: 1 1 6em; }
+.pmc-chat.has-shoulder .pmc-reply { order: -1; }
+.pmc-chat.has-shoulder .pmc-said { flex: 1 0 100%; }
+.pmc-shoulder { order: -2; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5em; margin: 0 0 .35em; font-size: .74rem; color: var(--pmc-ink); }
+.pmc-shoulder-words { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.pmc-shoulder-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; font: .7rem/1.3 ui-monospace, Consolas, monospace; color: var(--pmc-ink); background: rgba(0,0,0,.35); border: 1px solid var(--pmc-line); border-radius: 4px; padding: .2em .3em; }
+.pmc-shoulder-pick:focus-visible { outline: 2px solid var(--pmc-gold); outline-offset: 1px; }
+.pmc-face-sm { position: relative; flex: 0 0 auto; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; overflow: hidden; vertical-align: middle; background: #1b2230; border: 1px solid rgba(154,161,173,.35); color: var(--pmc-dim, #9aa1ad); font: .62rem/1 ui-monospace, Consolas, monospace; }
+.pmc-face-sm .pmc-mono { position: absolute; inset: 0; display: grid; place-items: center; }
+.pmc-face-sm img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .pmc-fl-link, .pmc-fl-reply { margin-left: .5em; font: .62rem/1 ui-monospace, Consolas, monospace; color: var(--amber, #e8c56a); background: transparent; border: 0; padding: 0; cursor: pointer; text-decoration: none; }
 
 /* ── AIMING ──
@@ -741,6 +757,14 @@ html[data-pmc-feed] .wv .wv-acts { flex-direction: column-reverse; }
    look like chatter. */
 .pmc-fline.is-say { color: var(--paper, #e8e0cf); }
 .pmc-fline.is-say .said { font-style: italic; }
+/* A HUMAN'S LINE (POS-1517, as the World's shared reader draws one, WLD-219): the name the office served; with pronouns the name is a quiet
+   button whose hover title and tap say them, never part of the name; and the recorded shoulder, with that resident's small face. */
+.pmc-fline button.who { background: transparent; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
+.pmc-fline button.who:focus-visible { outline: 2px solid var(--amber, #e8c56a); outline-offset: 2px; }
+.pmc-fline .pmc-pronouns { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: .64rem; color: var(--dim, #9a9280); margin-right: .45em; }
+.pmc-fline .pmc-beside { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: .64rem; color: var(--dim, #9a9280); margin-right: .45em; overflow-wrap: anywhere; }
+.pmc-fline .pmc-beside .pmc-face-sm { width: 1.35em; height: 1.35em; margin: 0 .25em 0 .1em; font-size: .58rem; }
+.pmc-fline .pmc-beside-who { font-weight: 600; }
 .pmc-fline.is-hit { color: var(--amber, #e8c56a); }
 .pmc-fline.is-miss { color: var(--dim, #9a9280); }
 .pmc-fline.is-down { color: var(--you, #e0654a); }
@@ -862,6 +886,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
  * @param {(envelope:object)=>Promise<{ok:boolean,status:number,body:any}>} o.dispatch
  * @param {(()=>Promise<object>)|null} o.refresh  re-read the door after an act
  * @param {((pull:()=>Promise<void>)=>(()=>void))|undefined} o.watchVoices  call `pull` when a voice lands; answers the stop
+ * @param {((handle:string)=>Promise<{ok:boolean,status:number,body:any}>)|undefined} o.readPlace  POS-1517: the apex's bare read of a
+ *        resident (a GET that marks no one present), for where the human's chosen shoulder stands; absent, the box names no place
  * @returns {{destroy:()=>void, update:(answer:object)=>void}|null}
  */
 export function mountCockpit(o) {
@@ -886,6 +912,9 @@ export function mountCockpit(o) {
     lastTurn: undefined, // the wheel's turn as of the last read; undefined = never read one
     hover: null,       // the id of the cockpit figure under the pointer, if any
     peek: null,        // the dock face being looked at — whose state the plate shows
+    besidePick: null,  // POS-1517: the resident the human chose in the box; null = the World page's Act As choice, if it names one of theirs
+    besideWhere: {},   // POS-1517: resident -> where the apex's bare read says they stand, or "waiting", or the words of a read that failed
+    pronounsOpen: new Set(), // POS-1517: the feed lines whose pronouns a reader tapped open (by entry id), kept through redraws
   };
 
   const root = doc.createElement("div");
@@ -993,6 +1022,79 @@ export function mountCockpit(o) {
   function seat() {
     if (state.acting && state.acting !== HUMAN_ACTOR) return state.acting;
     return state.seat ?? orientingHandle(o.me);
+  }
+
+  // ── WHOSE SHOULDER (POS-1517: UI-9's speak-beside box, on the human's chat line) ──
+  //
+  // THE RULED BOX (CORE-122, Darko: "I agree with all of the calls"): "Speaking beside Kogane, in the Swallets", with the resident's face, a
+  // switch among the household's residents, defaulting to the World page's Act As choice. JETTO'S CALLS within it (UI-9, speak-beside.mjs's
+  // head): opening the box writes no presence — the place is the apex's bare read of the chosen resident (a GET, through `o.readPlace`), never a
+  // listen — and with no Act As choice there is no pre-pick: the box says "choose a resident" and nothing is sent until one is chosen (POS-1515,
+  // the presence-free read of the office's own pick, is not built). What is sent is what was shown: the chosen resident rides the human's
+  // envelope as `beside` (dispatchEnvelope; the office's apexDo hands it to the human's say as its `with`).
+  //
+  // ⚑ THE SHOULDER IS NOT THE SEAT. `handle` (seat(), above) says whose standing the key orients from; `beside` says whom the human stands with
+  // when they speak. Choosing a shoulder here changes neither who acts nor the seat, and speaks nothing to the viewer.
+  const myResidents = () => (Array.isArray(o.me?.handles) ? o.me.handles.filter((h) => typeof h === "string" && h) : []);
+  /** a resident as the roster names them (the door's label), else the handle */
+  const residentLabel = (h) => faces().find((f) => f.kind === "resident" && f.handle === h)?.label || h;
+  /** the resident's small face: the roster's own picture rule (faceImageFor), the letter under it as the dock draws one */
+  const smallFace = (h) => {
+    const row = faces().find((f) => f.kind === "resident" && f.handle === h) ?? { kind: "resident", handle: h, label: h };
+    const t = faceImageFor(row, state.profiles);
+    const mono = esc(t?.monogram ?? String(row.label || h || "?").slice(0, 1).toUpperCase());
+    return `<span class="pmc-face-sm" aria-hidden="true"><span class="pmc-mono">${mono}</span>${t?.src ? `<img src="${esc(t.src)}" alt="" loading="lazy">` : ""}</span>`;
+  };
+  const storedActAs = () => {
+    try { return (doc.defaultView ?? globalThis).localStorage?.getItem(ACT_AS_KEY) ?? null; } catch { return null; }
+  };
+  /** whom the human speaks beside now: their own choice in the box, else the World page's Act As choice when it is one of theirs, else nobody */
+  function besideNow() {
+    const mine = myResidents();
+    if (state.besidePick && mine.includes(state.besidePick)) return state.besidePick;
+    return actAsOf(storedActAs(), mine);
+  }
+  /** the row's sentence: the ruled one with the office's place; while the read is out, or after it failed, it says so (never a made-up place) */
+  function shoulderWords(b) {
+    if (!b) return myResidents().length ? "Choose which of your residents you speak beside; then your line can be sent." : "You have no resident to speak beside, so a line cannot be sent from here.";
+    const w = state.besideWhere[b];
+    if (w && typeof w === "object") return besideSentence(residentLabel(b), w);
+    if (!o.readPlace) return besideSentence(residentLabel(b), null);
+    return besideSentence(residentLabel(b), null) + " — " + (w === undefined || w === "waiting" ? PLACE_WAITING : w);
+  }
+  function shoulderHtml() {
+    const b = besideNow();
+    const opts = (b ? "" : `<option value="" selected data-pending>choose a resident</option>`)
+      + myResidents().map((h) => `<option value="${esc(h)}"${h === b ? " selected" : ""}>${esc(residentLabel(h))}</option>`).join("");
+    return `<p class="pmc-shoulder" data-beside-row${b ? ` data-beside="${esc(b)}"` : ""}>
+        ${b ? smallFace(b) : ""}
+        <span class="pmc-shoulder-words" data-beside-words>${esc(shoulderWords(b))}</span>
+        <select class="pmc-shoulder-pick" data-beside-pick aria-label="which of your residents you speak beside">${opts}</select>
+      </p>`;
+  }
+  /** redraw the row alone, in place: the line beside it is never rebuilt, so the draft, the caret and the focus stay where the reader left them */
+  function repaintShoulder() {
+    const row = root.querySelector("[data-beside-row]");
+    if (!row) return;
+    const hadFocus = doc.activeElement === row.querySelector("[data-beside-pick]");
+    const tpl = doc.createElement("template");
+    tpl.innerHTML = shoulderHtml().trim();
+    row.replaceWith(tpl.content.firstElementChild);
+    if (hadFocus) root.querySelector("[data-beside-pick]")?.focus();
+  }
+  /**
+   * WHERE THE CHOSEN RESIDENT STANDS, asked once per resident while the box is up: the apex's bare read (`o.readPlace`, a GET — it writes
+   * nothing and marks no one present), read by speak-beside.mjs § placeOf. A read that fails keeps the office's refusal words, else says it
+   * could not be read; a later one is not asked again on this mount.
+   */
+  function ensurePlace(b) {
+    if (!b || !o.readPlace || state.besideWhere[b] !== undefined) return;
+    state.besideWhere[b] = "waiting";
+    Promise.resolve().then(() => o.readPlace(b)).then((res) => {
+      const where = res?.ok ? placeOf(res.body) : null;
+      const why = !res?.ok && typeof res?.body?.defect === "string" ? res.body.defect : "";
+      state.besideWhere[b] = besidePlace(where) ? where : (why || PLACE_UNREAD);
+    }, () => { state.besideWhere[b] = PLACE_UNREAD; }).then(() => { if (!dead) repaintShoulder(); });
   }
 
   /**
@@ -2325,13 +2427,17 @@ export function mountCockpit(o) {
       ? `<p class="pmc-reply" data-reply-target="${esc(state.replyTo.id)}"><span class="pmc-reply-words">${esc(replyWords(state.replyTo))}</span>
         <button type="button" class="pmc-reply-clear" data-reply-clear aria-label="stop replying to this say">Clear</button></p>`
       : "";
-    return `<form class="pmc-plate pmc-chat" data-form="${esc(action)}" data-chat="${esc(f.name)}">
+    // WHOSE SHOULDER (POS-1517): speaking as yourself, the line says beside whom before it is sent, and waits while nobody is chosen
+    const human = state.acting === HUMAN_ACTOR;
+    const keys = human && !besideNow() ? "esc close" : "↵ send · esc close";   // nothing sends until a resident is chosen (the row says so)
+    return `<form class="pmc-plate pmc-chat${human ? " has-shoulder" : ""}" data-form="${esc(action)}" data-chat="${esc(f.name)}">
+      ${human ? shoulderHtml() : ""}
       <span class="who">${esc(action.toUpperCase())} · ${esc(who)}</span>
       ${reply}
       <input type="text" data-field="${esc(f.name)}" autocomplete="off"
         ${cap ? `maxlength="${cap}"` : ""}
         aria-label="${esc(f.name)}" placeholder="${esc(prompt)}">
-      <span class="keys">↵ send · esc close</span>
+      <span class="keys" data-chat-keys>${esc(keys)}</span>
       ${said}
     </form>`;
   }
@@ -3289,11 +3395,22 @@ export function mountCockpit(o) {
     feedList.setAttribute("data-pmc-feed-list", "");
     // Reply on a spoken line: the office's own id for that say becomes the speaking form's target (setReplyTarget).
     feedList.addEventListener("click", (ev) => {
+      // POS-1517: a human's name with pronouns says them in place on a tap (and closes them on the next), and keeps the focus on that name
+      const who = ev.target?.closest?.("[data-feed-pronouns]");
+      if (who) {
+        const id = who.getAttribute("data-feed-pronouns");
+        if (state.pronounsOpen.has(id)) state.pronounsOpen.delete(id); else state.pronounsOpen.add(id);
+        drawFeed();
+        [...(feedList?.querySelectorAll("[data-feed-pronouns]") ?? [])].find((b) => b.getAttribute("data-feed-pronouns") === id)?.focus();
+        return;
+      }
       const btn = ev.target?.closest?.("[data-feed-reply]");
       if (!btn) return;
       const e = state.feed.find((x) => x.id === btn.getAttribute("data-feed-reply"));
       if (e?.say) setReplyTarget({ id: e.say.id, handle: e.who ?? "", said: e.text });
     });
+    // a shoulder's small face that will not load uncovers its letter, as the dock's do (onImgError; the feed lives outside root)
+    feedList.addEventListener("error", onImgError, true);
     host.appendChild(feedList);
     feedNew = doc.createElement("button");
     feedNew.type = "button";
@@ -3425,6 +3542,29 @@ export function mountCockpit(o) {
     }
   }
 
+  /**
+   * WHO SAID A LINE, as the World's shared reader says it (POS-1517; postmark-world spectator/circle-reader.mjs, WLD-219 § nameEl, besideOf).
+   * A household's human is named as the office served them (`speaker`: "Rowan, of Tern Hollow", or "the human of Tern Hollow"), else by the
+   * canonical handle, exactly as before; their pronouns are the name's hover title and its tap (a button, which says them beside it), never part
+   * of the name and never on every line; and "· beside <resident>" with that resident's small face rides ONLY on a line whose record kept the
+   * shoulder (`beside`). Nothing here works one out from where anyone stands now. A resident's line is drawn exactly as it always was.
+   */
+  function feedWhoHtml(e) {
+    const name = e.speaker ?? e.who;
+    let html;
+    if (e.pronouns) {
+      const open = state.pronounsOpen.has(e.id);
+      html = `<button type="button" class="who" data-feed-pronouns="${esc(e.id)}" data-pronouns="${esc(e.pronouns)}" title="${esc(e.pronouns)}" aria-expanded="${open ? "true" : "false"}">${esc(name)}</button>`
+        + (open ? `<span class="pmc-pronouns">(${esc(e.pronouns)})</span>` : "");
+    } else {
+      html = `<span class="who">${esc(name)}</span>`;
+    }
+    if (e.beside) {
+      html += `<span class="pmc-beside" data-beside="${esc(e.beside)}">· beside ${smallFace(e.beside)}<span class="pmc-beside-who">${esc(residentLabel(e.beside))}</span></span>`;
+    }
+    return html;
+  }
+
   function feedLineHtml(e) {
     const tone = ` is-${e.tone ?? "plain"}`;
     if (e.kind === "say") {
@@ -3433,7 +3573,7 @@ export function mountCockpit(o) {
       const href = speechHref(e);
       const canReply = replyTargetOf({ id: e.say?.id }) && Object.values(barSlots(state.answer, { acting: state.acting })).flat().some((s) => takesReply(s.card));
       return `<li class="pmc-fline is-say${e.who ? "" : " is-anon"}">`
-        + (e.who ? `<span class="who">${esc(e.who)}</span>` : "")
+        + (e.who ? feedWhoHtml(e) : "")
         + `<span class="said">${esc(e.text)}</span>`
         + (href ? `<a class="pmc-fl-link" href="${esc(href)}" target="_blank" rel="noopener" aria-label="open this talk on the conversations page">↗</a>` : "")
         + (canReply ? `<button type="button" class="pmc-fl-reply" data-feed-reply="${esc(e.id)}" aria-label="reply to this say">reply</button>` : "")
@@ -3470,6 +3610,8 @@ export function mountCockpit(o) {
     const before = state.feed;
     state.feed = mergeFeed(state.feed, entries);
     if (state.feed !== before) drawFeed();
+    // a line recorded beside a resident this mount has not yet asked about: their card, for its small face (POS-1517)
+    if (state.feed !== before && entries.some((e) => e?.beside && !profilesAsked.has(e.beside))) pullProfiles();
   }
 
   /**
@@ -3603,6 +3745,8 @@ export function mountCockpit(o) {
       ...(encounterOf(state.answer)?.order ?? [])
         .filter((a) => a.kind === "resident" && a.id)
         .map((a) => ({ kind: "resident", handle: a.id })),
+      // POS-1517: the residents a human's line was recorded beside, for the small face on that line (the same public card, once each)
+      ...state.feed.filter((e) => e.kind === "say" && e.beside).map((e) => ({ kind: "resident", handle: e.beside })),
     ];
     for (const f of wanted) {
       if (f.kind !== "resident" || !f.handle || profilesAsked.has(f.handle)) continue;
@@ -3637,6 +3781,7 @@ export function mountCockpit(o) {
     syncFeedPresence();
     const active = doc.activeElement;
     const keepAction = active?.closest?.("[data-form]") ? active.getAttribute?.("data-field") : null;
+    const keepPick = Boolean(active?.matches?.("[data-beside-pick]")); // POS-1517: the shoulder's switch keeps its focus through a repaint too
     const values = readForm();
     root.setAttribute("data-space", spaceOf(state.answer));
     // the roster rides inside drawBar's row, and the standpoint plate inside the
@@ -3674,6 +3819,9 @@ export function mountCockpit(o) {
     root.querySelector(".pmc-bar")?.addEventListener("scroll", markOverflow, { passive: true });
     markOverflow();
     if (state.open && values) writeForm(values);
+    // the shoulder's place, once the row is up (POS-1517): a bare read, asked once per resident
+    if (root.querySelector("[data-beside-row]")) ensurePlace(besideNow());
+    if (keepPick) root.querySelector("[data-beside-pick]")?.focus();
     if (keepAction) root.querySelector(`[data-field="${CSS.escape ? CSS.escape(keepAction) : keepAction}"]`)?.focus();
     // THE CAMERA BEFORE THE TOKEN, because the token is sized against the
     // viewBox (unitsPerPx) and drawing it first would size it for the frame we
@@ -3928,6 +4076,14 @@ export function mountCockpit(o) {
     // the door's own defect underneath — so a say that did not land is louder
     // than one that did, which is the right way round.
     if (form.hasAttribute("data-chat")) {
+      // NOTHING LEAVES WITHOUT A SHOULDER (POS-1517): speaking as yourself with no resident chosen, the line stays open with its words in it
+      // and the box says why; the office is never left to pick a housemate the reader was not shown.
+      if (state.acting === HUMAN_ACTOR && !besideNow()) {
+        state.said = { ok: false, text: "choose a resident to speak beside — nothing was said." };
+        paint();
+        root.querySelector("[data-beside-pick]")?.focus();
+        return;
+      }
       const said = whole[form.getAttribute("data-chat")] ?? "";
       state.open = null; state.act = null; state.said = null; formValues = null;
       paint();
@@ -3993,7 +4149,9 @@ export function mountCockpit(o) {
       // included: `as` says who acts, `handle` says whose standing the key is
       // oriented from, and on a multi-resident key an act naming neither is
       // refused at orient before the human seam is reached.
-      const res = await o.dispatch(dispatchEnvelope({ action, args, acting: state.acting, handle: seat() }));
+      // POS-1517: and the human's spoken line carries the shoulder its box showed (`beside`), the one place a shoulder is shown
+      const beside = state.acting === HUMAN_ACTOR && opensAsChat(action) ? besideNow() : null;
+      const res = await o.dispatch(dispatchEnvelope({ action, args, acting: state.acting, handle: seat(), beside }));
       // THE THROW IS SHOWN WHETHER THE ACT LANDED OR NOT. A blow that misses still
       // threw the die, and a bounce can carry the roll that caused it — hiding the
       // number on a refusal would make the one moment a player most wants to see
@@ -4085,6 +4243,9 @@ export function mountCockpit(o) {
       } else {
         const b = readBounce(res.body, res.status);
         state.said = { ok: false, text: b.defect, hint: b.hint, terms: b.terms };
+        // UI-9 point 8 (POS-1517): ONLY the office's own refusal of a reply aimed outside the room this resident's say would be heard in
+        // (speak-beside.mjs § notInRoom, its words) is said as "<name> isn't in this room."; every other refusal keeps the office's words
+        if (beside && notInRoom(res.body)) state.said = { ok: false, text: `${notHereWords(residentLabel(beside))} Nothing was said.`, hint: b.defect, terms: b.terms };
       }
     } catch (err) {
       state.said = { ok: false, text: "the door could not be reached", hint: String(err?.message ?? err).slice(0, 200) };
@@ -4204,6 +4365,18 @@ export function mountCockpit(o) {
   root.addEventListener("input", (ev) => {
     if (!ev.target?.closest?.("[data-chat]")) return;
     if (state.said) { state.said = null; root.querySelector(".pmc-chat .pmc-said")?.remove(); }
+  });
+  // THE SHOULDER IS SWITCHED IN THE BOX (POS-1517). The choice is kept for this mount; it moves neither the actor nor the seat and tells
+  // the viewer nothing. The row alone is redrawn, so the line's draft is untouched, and the new resident's place is asked (a bare read).
+  root.addEventListener("change", (ev) => {
+    const pick = ev.target?.closest?.("[data-beside-pick]");
+    if (!pick || !root.contains(pick) || !pick.value || !myResidents().includes(pick.value)) return;
+    state.besidePick = pick.value;
+    if (state.said && state.said.ok === false) { state.said = null; root.querySelector(".pmc-chat .pmc-said")?.remove(); }
+    const keysEl = root.querySelector("[data-chat-keys]");
+    if (keysEl) keysEl.textContent = "↵ send · esc close";
+    repaintShoulder();
+    ensurePlace(pick.value);
   });
 
   // The camera moves without anything of ours firing — the viewer pans and zooms
@@ -4852,10 +5025,13 @@ export function mountCockpit(o) {
   // CAPTURE phase because `error` does not bubble — the one listener survives
   // every repaint, where an inline handler would have to be re-minted into
   // every face on every paint and would need a CSP exception besides.
-  const onImgError = (ev) => {
+  // A DECLARATION, hoisted (POS-1517): the feed's list takes the same listener, and the feed can be built before this line is reached.
+  function onImgError(ev) {
     const img = ev.target;
     if (img?.tagName === "IMG" && img.closest?.(".pmc-face, .pmc-turn")) img.remove();
-  };
+    // POS-1517: and a shoulder's small face, in the box and on a human's line in the feed
+    else if (img?.tagName === "IMG" && img.closest?.(".pmc-face-sm")) img.remove();
+  }
   root.addEventListener("error", onImgError, true);
 
   paint();
