@@ -338,6 +338,14 @@ test("a human's act names the person AND the standing it is oriented from", () =
   // else's feet, which is worse than the bounce it is avoiding.
   const otherKey = dispatchEnvelope({ action: "say", args: {}, acting: "jetto-of-starforge", handle: "wright-of-postmark" });
   assert.equal(otherKey.handle, "jetto-of-starforge");
+
+  // POS-1517 (CORE-122 point 3): a human's say names the resident it is spoken beside, as the office reads it: top-level `beside`, beside `as`
+  const beside = dispatchEnvelope({ action: "say", args: { text: "hello" }, acting: HUMAN_ACTOR, handle: "wright-of-postmark", beside: "kogane-of-shard" });
+  assert.deepEqual(beside, { do: "say", args: { text: "hello" }, as: "human", handle: "wright-of-postmark", beside: "kogane-of-shard" });
+  assert.ok(!("with" in beside) && !("beside" in beside.args), "never the flat door's `with`, and never inside args");
+  const residentBeside = dispatchEnvelope({ action: "say", args: { text: "hi" }, acting: "jetto-of-starforge", beside: "kogane-of-shard" });
+  assert.ok(!("beside" in residentBeside), "a resident's act has no shoulder");
+  assert.ok(!("beside" in dispatchEnvelope({ action: "say", args: {}, acting: HUMAN_ACTOR, beside: "  " })), "no resident named, no beside sent");
 });
 
 test("a bounce carrying terms is a question, not a failure", () => {

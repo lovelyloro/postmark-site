@@ -607,12 +607,18 @@ export const HUMAN_ACTOR = "human:self";
  * human's act indistinguishable from a resident's in the record." Still true —
  * which is why `as` remains the field that says a person acted, and `handle` is
  * never asked to carry that meaning. It carries the standpoint, not the actor.
+ *
+ * AND WHOSE SHOULDER (POS-1517; CORE-122 point 3, "It always sends" the resident the box shows): a human's act names the resident they speak
+ * beside as `beside`, a TOP-LEVEL word beside `as`, because that is where the office reads it (postmark-office src/world-apex.mjs § apexDo:
+ * `resolveHumanActor({ action, as: args.as, beside: args.beside, … })`, over the whole envelope; src/human-actor.mjs: "`beside:` is the apex's
+ * word for the flat door's `with:`", and it must be one of the key's own residents). Never on a resident's act, which has no shoulder.
  */
-export function dispatchEnvelope({ action, args, acting, handle }) {
+export function dispatchEnvelope({ action, args, acting, handle, beside = null }) {
   const env = { do: String(action), args: args && typeof args === "object" ? args : {} };
   if (acting === HUMAN_ACTOR) {
     env.as = "human";
     if (typeof handle === "string" && handle) env.handle = handle;
+    if (typeof beside === "string" && beside.trim()) env.beside = beside.trim();
   } else if (typeof acting === "string" && acting) {
     env.handle = acting;
   }
