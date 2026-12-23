@@ -66,9 +66,10 @@ const ANSWER = {
 const PLACES = { "moss-tern": { here: "the Swallets", at: { x: 812, y: -240 } }, "ink-wren": { here: "aboard the Post Office", at: { x: 400, y: 90 } } };
 const OUT_OF_ROOM = "say 71001 is not in a conversation you can hear from where you stand";
 const MIN = 60_000;
-function voices() {
-  const t = Date.now() - 2 * MIN;
-  const v = (id, handle, said, k, over = {}) => ({ id, handle, standing: "resident", said, at: new Date(t + k * 1000).toISOString(), at_ms: t + k * 1000, x: 812, y: -240, circle: 71001, ...over });
+// one clock for the whole file, so a line read twice is the same line (the feed keys a say by its moment)
+const T0 = Date.now() - 2 * MIN;
+const v = (id, handle, said, k, over = {}) => ({ id, handle, standing: "resident", said, at: new Date(T0 + k * 1000).toISOString(), at_ms: T0 + k * 1000, x: 812, y: -240, circle: 71001, ...over });
+function voices(extra = []) {
   const ROWAN = { speaker: "Rowan, of Tern Hollow", town_name: "Rowan", pronouns: "they/them", house: "Tern Hollow", house_slug: "tern-hollow" };
   return [
     v(71001, "pica", "Has anyone seen the heron move?", 1),
@@ -76,6 +77,9 @@ function voices() {
     v(71003, "human-of-tern-hollow", "This one was said before the shoulder was kept.", 3, { reply_to: 71001, ...ROWAN }),
     v(71004, "human-of-lantern-row", "Lantern Row's human, with no town name set.", 4, { speaker: "the human of Lantern Row", house: "Lantern Row", house_slug: "lantern-row" }),
     v(71005, "human-of-reed-end", "A line the office could not present.", 5),
+    // the registry unread but the say's shoulder recorded: the office serves `beside` alone (speaker-line.mjs § lineSpeaker)
+    v(71006, "human-of-reed-end", "A shoulder kept while the registry was unread.", 6, { beside: "reed-warbler" }),
+    ...extra,
   ];
 }
 /** The invented office. `acts` records every POST; `opts.refuse` makes the next act's answer a refusal of that kind. */
@@ -94,12 +98,17 @@ function office(method, path, body, opts) {
     if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
     return [200, { did: env?.do ?? null, said: { id: 71010 } }];
   }
-  if (method === "GET" && u.pathname === "/api/world/conversations") return [200, { now: Date.now(), fade_minutes: 30, live: [{ id: "t1-the-swallets", live: true, place: "the Swallets", at: { x: 812, y: -240 }, voices: voices() }], closed: [] }];
-  if (method === "GET" && /^\/api\/residents\/[a-z0-9-]+$/.test(u.pathname)) return [200, { handle: u.pathname.split("/").pop(), profile: { avatar: null } }];
+  if (method === "GET" && u.pathname === "/api/world/conversations") return [200, { now: Date.now(), fade_minutes: 30, live: [{ id: "t1-the-swallets", live: true, place: "the Swallets", at: { x: 812, y: -240 }, voices: voices(opts.extra) }], closed: [] }];
+  if (method === "GET" && /^\/api\/residents\/[a-z0-9-]+$/.test(u.pathname)) {
+    const handle = u.pathname.split("/").pop();
+    // a face that lands LATE: the card is held until the test lets it go, and then names a picture (so the feed's face changes)
+    if (opts.holdFaces) return new Promise((ok) => opts.heldFaces.push(() => ok([200, { handle, profile: { avatar: "face.png" } }])));
+    return [200, { handle, profile: { avatar: null } }];
+  }
   return [404, { error: "bounce", code: 404, defect: "not in this invented office" }];
 }
 
-async function openPage(b, base, { width, height, mobile, actAs }) {
+async function openPage(b, base, { width, height, mobile, actAs, holdFaces = false }) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -111,16 +120,17 @@ async function openPage(b, base, { width, height, mobile, actAs }) {
     ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as"); localStorage.removeItem("pm.world.last_resident");`} } catch {}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   const calls = [];
-  const opts = { refuse: null };
+  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [] };
   const listener = (m) => {
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
     const u = new URL(request.url);
     if (u.origin === base && u.pathname.startsWith("/api/")) {
       calls.push({ method: request.method, path: u.pathname + u.search, body: request.postData ?? null, at: Date.now() });
-      const [status, value] = office(request.method, u.pathname + u.search, request.postData ?? null, opts);
-      return S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
-        body: Buffer.from(JSON.stringify(value)).toString("base64") }).catch(() => {});
+      // an answer may be held (a promise), so a test can let it land when it chooses
+      return Promise.resolve(office(request.method, u.pathname + u.search, request.postData ?? null, opts)).then(([status, value]) =>
+        S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
+          body: Buffer.from(JSON.stringify(value)).toString("base64") })).catch(() => {});
     }
     (u.origin === base ? S("Fetch.continueRequest", { requestId }) : S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
   };
@@ -328,7 +338,7 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
     try {
       await p.until(Q.cockpit, "the cockpit");
       await putTourAway(p);
-      const lines = await p.until(`document.querySelectorAll(".pmc-fline.is-say").length >= 5`, "the feed's spoken lines", 20_000).then(() => true, () => false);
+      const lines = await p.until(`document.querySelectorAll(".pmc-fline.is-say").length >= 6`, "the feed's spoken lines", 20_000).then(() => true, () => false);
       const shown = await p.evalJs(`(() => { const s = document.querySelector(".wv .wv-activity"); return !!s && s.getClientRects().length > 0 && getComputedStyle(s).display !== "none" && getComputedStyle(s).visibility !== "hidden"; })()`);
       if (!lines) {
         // no feed list at all: only where the viewer gives the cockpit no rail to draw into (a phone, below 720px)
@@ -346,6 +356,7 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
       assert.deepEqual(await read("This one was said before the shoulder was kept."), { tag: "BUTTON", name: "Rowan, of Tern Hollow", title: "they/them", pron: null, beside: null, face: false }, "no recorded shoulder: none drawn, never guessed");
       assert.deepEqual(await read("Lantern Row's human, with no town name set."), { tag: "SPAN", name: "the human of Lantern Row", title: null, pron: null, beside: null, face: false }, "the office's fallback name; no pronouns, so no button");
       assert.deepEqual(await read("A line the office could not present."), { tag: "SPAN", name: "human-of-reed-end", title: null, pron: null, beside: null, face: false }, "nothing served: the canonical handle, as before");
+      assert.deepEqual(await read("A shoulder kept while the registry was unread."), { tag: "SPAN", name: "human-of-reed-end", title: null, pron: null, beside: "· beside reed-warbler", face: true }, "the registry unread, the shoulder recorded: the handle, and the recorded shoulder kept");
       assert.deepEqual(await read("Has anyone seen the heron move?"), { tag: "SPAN", name: "pica", title: null, pron: null, beside: null, face: false }, "a resident's row, as it always was");
       assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 0, "pronouns are on no line until asked for");
       if (!shown) {
@@ -377,3 +388,59 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
     } finally { await p.close(); }
   });
 }
+
+// ── the pronouns button's focus through the feed's ORDINARY redraws (the FIX round) ──
+// The feed's list is rewritten whenever a line arrives or a face lands, not only on a tap. A reader who reached a human's name by Tab must find
+// the focus on that same entry's new button afterwards, with its pronouns' open state and the feed's scroll kept. Desktop only: below 720px the
+// viewer hides the rail the feed is drawn in. The list's rewrites are counted by a MutationObserver the test installs (observation only).
+test("1440: a human's name reached by Tab keeps its focus through the feed's ordinary redraws — a new live line, then a late face — and Enter still opens its pronouns", { skip: SKIP, timeout: 120_000 }, async () => {
+  const p = await openPage(await ready(), base, { width: 1440, height: 900, mobile: false, actAs: "moss-tern", holdFaces: true });
+  try {
+    const rowOf = (said) => `[...document.querySelectorAll(".pmc-fline.is-say")].find((li) => li.querySelector(".said")?.textContent === ${JSON.stringify(said)})`;
+    const SAID = "This one was said before the shoulder was kept.";
+    const name = `${rowOf(SAID)}?.querySelector("button.who")`;
+    const feedGap = `(() => { const s = document.querySelector(".wv .wv-activity"); return s ? { top: Math.round(s.scrollTop), gap: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight) } : null; })()`;
+    await p.until(Q.cockpit, "the cockpit");
+    await putTourAway(p);
+    await p.until(`document.querySelectorAll(".pmc-fline.is-say").length >= 6`, "the feed's spoken lines", 20_000);
+    await p.evalJs(`(() => { window.__feedRewrites = 0; const list = document.querySelector("[data-pmc-feed-list]");
+      new MutationObserver((rs) => { if (rs.some((r) => r.type === "childList" && r.target === list)) window.__feedRewrites++; }).observe(list, { childList: true }); return true; })()`);
+    // physical Tab, key by key, until the name has the focus
+    await p.tabTo(name, "the human's name");
+    await p.evalJs(`(window.__nameBefore = ${name}, true)`);
+    const before = await p.evalJs(feedGap);
+
+    // ① a new live line: the office's next conversations answer carries it, and the feed's poll brings it in
+    p.opts.extra = [v(71007, "pica", "The heron has moved.", 7)];
+    await p.until(`!!${rowOf("The heron has moved.")}`, "the new line in the feed", 20_000);
+    assert.ok(await p.evalJs(`window.__feedRewrites >= 1`), "the feed's list was rewritten");
+    assert.equal(await p.evalJs(`${name} !== window.__nameBefore`), true, "so the name's button is a new node");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "and the focus is on the SAME entry's new button");
+    const after = await p.evalJs(feedGap);
+    if (before && after) {
+      if (before.gap <= 24) assert.ok(after.gap <= 24, `a feed that was following still follows (${JSON.stringify({ before, after })})`);
+      else assert.equal(after.top, before.top, "a feed scrolled up holds still");
+    }
+
+    // a physical Enter on the kept focus opens the pronouns on that line, in place
+    await p.key("Enter", "Enter", 13);
+    await p.until(`${rowOf(SAID)}?.querySelector(".pmc-pronouns")`, "the pronouns opened by Enter");
+    assert.equal(await p.evalJs(`${rowOf(SAID)}.querySelector(".pmc-pronouns").textContent`), "(they/them)");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "the focus stays on the name");
+
+    // ② a late face: the held cards land with a picture, the cockpit repaints, and the feed is rewritten again
+    const rewrites = await p.evalJs(`window.__feedRewrites`);
+    assert.ok(p.opts.heldFaces.length > 0, "the faces' cards were asked and are being held");
+    for (const go of p.opts.heldFaces.splice(0)) go();
+    await p.until(`window.__feedRewrites > ${rewrites}`, "the feed's redraw for the late face", 15_000);
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "the focus survives the face's redraw too");
+    assert.equal(await p.evalJs(`!!${rowOf(SAID)}.querySelector(".pmc-pronouns")`), true, "and the pronouns stay open");
+    assert.equal(await p.evalJs(`${name}.getAttribute("aria-expanded")`), "true");
+    assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 1, "on that line only");
+
+    // ③ the same name is still usable: Enter closes them
+    await p.key("Enter", "Enter", 13);
+    await p.until(`!${rowOf(SAID)}?.querySelector(".pmc-pronouns")`, "the pronouns closed by Enter");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true);
+  } finally { await p.close(); }
+});

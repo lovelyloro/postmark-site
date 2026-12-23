@@ -3401,7 +3401,8 @@ export function mountCockpit(o) {
         const id = who.getAttribute("data-feed-pronouns");
         if (state.pronounsOpen.has(id)) state.pronounsOpen.delete(id); else state.pronounsOpen.add(id);
         drawFeed();
-        [...(feedList?.querySelectorAll("[data-feed-pronouns]") ?? [])].find((b) => b.getAttribute("data-feed-pronouns") === id)?.focus();
+        // the pressed name keeps the focus (a tap need not have given it any), without moving the feed's scroll
+        feedPronouns(feedList, id)?.focus({ preventScroll: true });
         return;
       }
       const btn = ev.target?.closest?.("[data-feed-reply]");
@@ -3597,10 +3598,18 @@ export function mountCockpit(o) {
     if (!list) return;
     const html = state.feed.map(feedLineHtml).join("");
     if (list.innerHTML === html) return;
+    // A HUMAN'S NAME KEEPS ITS FOCUS THROUGH A REDRAW (POS-1517). The rewrite below replaces every node, and it runs on ordinary updates
+    // (a line arriving, a face landing), not only on a tap. So a reader who reached a name's pronouns button by Tab gets the SAME entry's new
+    // button back, as the World's shared reader restores its keyed focus; its open state rides `state.pronounsOpen`. Only focus that was
+    // already on such a button is restored, and only to that entry: one that has left the feed is not replaced by another line.
+    const kept = list.contains(doc.activeElement) ? doc.activeElement?.getAttribute?.("data-feed-pronouns") ?? null : null;
     list.innerHTML = html;
+    if (kept !== null) feedPronouns(list, kept)?.focus({ preventScroll: true });
     if (!followBottom) feedPending = true;
     pinFeed();
   }
+  /** an entry's pronouns button in the list, matched by its id as an attribute value (never as a selector: the id carries the line's words) */
+  const feedPronouns = (list, id) => [...(list?.querySelectorAll("[data-feed-pronouns]") ?? [])].find((b) => b.getAttribute("data-feed-pronouns") === id) ?? null;
 
   /** New entries in, feed redrawn. Everything that can add a line goes through
    *  here, so the merge rule (newest last, deduped by id, capped) has exactly

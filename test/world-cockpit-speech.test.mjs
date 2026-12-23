@@ -35,14 +35,17 @@ test("a household's human: the same presentation the World's shared reader reads
     v("human-of-tern-hollow", "no town name set", 2, { speaker: "the human of Tern Hollow", house: "Tern Hollow", house_slug: "tern-hollow" }),
     v("human-of-tern-hollow", "no shoulder recorded", 3, { ...ROWAN }),
     v("human-of-tern-hollow", "no pronouns", 4, { speaker: "Rowan, of Tern Hollow", beside: "ink-wren" }),
-    v("human-of-tern-hollow", "nothing served (the office could not read the registry)", 5),
+    v("human-of-tern-hollow", "nothing served (no registry book, and no recorded shoulder)", 5),
     v("human-of-tern-hollow", "empty and blank strings", 6, { speaker: "", pronouns: "   ", beside: "" }),
     v("human-of-tern-hollow", "not strings", 7, { speaker: 7, pronouns: ["they"], beside: { handle: "moss-tern" } }),
     v("human-of-tern-hollow", "padded", 8, { speaker: "  Rowan, of Tern Hollow ", beside: " moss-tern " }),
+    // the registry unread but the say's shoulder recorded: lineSpeaker spreads besideOf whatever the book, so `beside` alone is served
+    v("human-of-tern-hollow", "a recorded shoulder, the registry unread", 9, { beside: "moss-tern" }),
   ];
   for (const l of lines) assert.deepEqual(humanPresentation(l), presentationOf(l), `"${l.said}": the reader's rule exactly`);
   assert.deepEqual(humanPresentation(lines[0]), { speaker: "Rowan, of Tern Hollow", pronouns: "they/them", beside: "moss-tern" });
   assert.deepEqual(humanPresentation(lines[4]), {}, "with nothing served the line keeps its canonical handle (the producer says so)");
+  assert.deepEqual(humanPresentation(lines[8]), { beside: "moss-tern" }, "the shoulder alone is kept: no name is made up, and the recorded shoulder is not dropped");
 });
 
 test("a resident's line gains nothing, even one carrying stray fields: no name, no pronouns, no shoulder", () => {
@@ -62,6 +65,7 @@ test("the feed's entries: a human's line keeps its served name, pronouns and REC
       v("human-of-tern-hollow", "It came in an hour ago.", 3, { id: 71002, ...ROWAN, beside: "moss-tern" }),
       v("human-of-tern-hollow", "Before the shoulder was kept.", 2, { id: 71003, ...ROWAN }),
       v("human-of-tern-hollow", "Said while the registry was unread.", 1, { id: 71004, stood_with: "moss-tern" }),
+      v("human-of-tern-hollow", "Registry unread, shoulder recorded.", 0.5, { id: 71005, beside: "moss-tern" }),
     ] },
   ] };
   const voices = recentVoices(body, { now: NOW });
@@ -81,6 +85,11 @@ test("the feed's entries: a human's line keeps its served name, pronouns and REC
   const unread = by("Said while the registry was unread.");
   assert.equal("speaker" in unread, false, "nothing served: no name is made up");
   assert.equal("beside" in unread, false, "a raw `stood_with` is the producer's to turn into `beside`; the site never reads it");
+  const besideOnly = by("Registry unread, shoulder recorded.");
+  assert.equal(besideOnly.who, "human-of-tern-hollow");
+  assert.equal("speaker" in besideOnly, false, "no name served, none made up");
+  assert.equal("pronouns" in besideOnly, false);
+  assert.equal(besideOnly.beside, "moss-tern", "the recorded shoulder the office served is kept on its own");
   for (const e of entries) assert.notEqual(e.beside, "ink-wren", "the listener's standing_with is never anyone's shoulder");
 });
 
@@ -140,4 +149,7 @@ test("the feed draws who said a line as the reader does: the served name, pronou
   assert.match(who, /if \(e\.beside\) \{\s*\n\s*html \+= `<span class="pmc-beside" data-beside="\$\{esc\(e\.beside\)\}">· beside \$\{smallFace\(e\.beside\)\}/);
   assert.match(who, /html = `<span class="who">\$\{esc\(name\)\}<\/span>`;/, "no pronouns: the plain name span the feed always drew");
   assert.match(mount, /\+ \(e\.who \? feedWhoHtml\(e\) : ""\)/);
+  // the ordinary redraw keeps a focused name's focus on the same entry's new button (run whole in the browser file)
+  const draw = between(mount, "function drawFeed() {", "/** New entries in, feed redrawn.");
+  assert.match(draw, /const kept = list\.contains\(doc\.activeElement\) \? doc\.activeElement\?\.getAttribute\?\.\("data-feed-pronouns"\) \?\? null : null;\s*\n\s*list\.innerHTML = html;\s*\n\s*if \(kept !== null\) feedPronouns\(list, kept\)\?\.focus\(\{ preventScroll: true \}\);/);
 });
