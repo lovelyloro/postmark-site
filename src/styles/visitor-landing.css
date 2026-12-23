@@ -320,23 +320,28 @@
 /* THE TOP BACKGROUND'S SPARKS (UI-88; Darko, 13 December: "cycle through the 5 most recent spark images, dimmed, instead of just the postmark
    default"). The default stays the hero's own background above, untouched, and shows until a Spark picture has loaded (landing-hero.mjs). The
    pictures sit BEHIND everything else in the hero (`isolation` makes the hero their stacking context, so z-index -1 is above its own background
-   and below its words), each with its own dim, so a crossfade is a mix of two dimmed pictures and never brighter than the brighter of the two:
-   the headline and both buttons keep at least the contrast they have on the default (measured in the PR at 390 and 1440). The picture fills
+   and below its words), each with its own dim. THE FADE (POS-1811; Darko, 22 December: "it should just fade between the before and after
+   without an intermediate"): the picture coming on lies over the one it replaces and fades in; the one going stays solid beneath it until the
+   fade is done, so the default never shows between two pictures. THE DIM (the same evening: "increase image opacity by 30%"): 30 points less
+   than UI-88's, with a soft night glow behind the words, so each line keeps 4.5:1 or more on the brightest picture (measured in the PR). The picture fills
    the hero (cover) and nothing in the hero moves when one comes or goes. Reduced motion: no fade (and the island does not turn them). */
 .pm .pm-landing .hero{isolation:isolate}
 .pm .pm-landing .hero-sparks{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.pm .pm-landing .hero-spark{position:absolute;inset:0;opacity:0;transition:opacity 2.4s ease-in-out}
-.pm .pm-landing .hero-spark.on{opacity:1}
+.pm .pm-landing .hero-spark{position:absolute;inset:0;z-index:0;opacity:0;transition:opacity 0s linear 2.4s}
+.pm .pm-landing .hero-spark.on{z-index:1;opacity:1;transition:opacity 2.4s ease-in-out}
 .pm .pm-landing .hero-spark img{display:block;width:100%;height:100%;object-fit:cover}
-.pm .pm-landing .hero-spark::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,18,34,.86) 0%,rgba(10,18,34,.84) 45%,rgba(10,18,34,.95) 68%,rgba(10,18,34,.975) 100%)}
-@media (prefers-reduced-motion:reduce){.pm .pm-landing .hero-spark{transition:none}}
+.pm .pm-landing .hero-spark::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,18,34,.56) 0%,rgba(10,18,34,.54) 45%,rgba(10,18,34,.65) 68%,rgba(10,18,34,.675) 100%)}
+@media (prefers-reduced-motion:reduce){.pm .pm-landing .hero-spark,.pm .pm-landing .hero-spark.on{transition:none}}
+.pm .pm-landing .hero :is(.brand,.navlinks a,.kicker,h1,.lede,.logos-cap,.btn.ghost,.scroll-cue){text-shadow:0 0 2px rgba(10,18,34,.95),0 0 6px rgba(10,18,34,.9),0 0 14px rgba(10,18,34,.85),0 0 28px rgba(10,18,34,.7)}
+.pm .pm-landing .hero .btn.ghost{background:rgba(10,18,34,.5)}
 /* THE BACKGROUND'S CONTROL PANEL (Darko, 13 December, after watching it live: "the pause button, as well as the spark, author, and text and
    link needs to be in the bottom left corner as it currently is now, but all united under one little control panel for it, for the background,
    and remove "SPARK""). ONE small solid plate: the Pause/Resume as its first cell, then the shown picture's Spark (its words, linking to its own
    page) and its maker (the site's mention). Hidden until a picture is on; the default has none. On a wide screen it sits in the hero's
-   bottom-left corner, out of the flow (nothing moves when it comes), its width kept to the left half so it never reaches the centred
+   bottom-right corner (Darko, 22 December, POS-1811: "bottom right instead of bottom left"), out of the flow (nothing moves when it comes), its
+   width kept to the right half so it never reaches the centred
    "SCROLL ↓"; the calls to action end 110px above the hero's foot (the body's 70px and the cue), so it never meets them either. */
-.pm .pm-landing .hero-credits{position:absolute;left:16px;bottom:16px;max-width:min(62ch,calc(50% - 64px));z-index:1;display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;background:var(--night);color:var(--fg);font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.5}
+.pm .pm-landing .hero-credits{position:absolute;right:16px;bottom:16px;max-width:min(62ch,calc(50% - 64px));z-index:1;display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;background:var(--night);color:var(--fg);font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.5}
 .pm .pm-landing .hero-credits[hidden]{display:none}
 /* the Pause/Resume, the panel's own first cell (Darko: "Small Pause/Resume"): a real button, its icon and word its state, its name saying what it
    does now (landing-hero.mjs § paint) */
