@@ -111,3 +111,32 @@ test("housePath: a key that fits is its own path; a long one fits a disk and sta
   assert.equal(houseOf.get("emmett").slug, essay, "the registry key stays whole on the house");
   assert.equal(bySlug.get(p), houseOf.get("emmett"), "the index is keyed by the page path");
 });
+
+// POS-1604 (Wright, 14 December: "by Keith of hh:shard-house", "by Lupi of hh:seeonee", "by Wright of hh:starforge"). A Spark's `credit.household` is the
+// mark's house as the office files it (world2-claims.mjs householdKeyFor): `hh:<slug>`, `solo:<handle>`, `gh:<id>` or null. The lookup here is the one
+// household.mjs § declaredHouse makes: the build's index by page path, the key checked whole. Every house and handle is INVENTED.
+// CAN FAIL: a credit that prints the raw `hh:` id, links nowhere, or names the maker's own house instead of the credited one.
+test("POS-1604 · creditHouse: a declared house by its nameplate and page; a house the build hasn't read by its key's name, unlinked; no other form names a house", async () => {
+  const H = await import("../src/lib/houses.mjs");
+  assert.equal(typeof H.creditHouse, "function", "houses.mjs has creditHouse");
+  const long = "the-house-whose-founders-wrote-their-whole-founding-story-into-its-name-and-kept-going-for-a-while";
+  const { bySlug } = H.buildHouses(R("keith-test", "lupi-test", "wren-test", "ash-test", "elm-test"), { households: {
+    "shard-test-house": { name: "shard-test-house", residents: ["keith-test"] },        // a raw slug for a name: title-cased, as the nameplate does
+    "seeonee-test": { name: "Seeonee Test", residents: ["lupi-test"] },                  // a chosen name: as written
+    "unnamed-test-house": { residents: ["wren-test", "ash-test"] },                       // no name: the key's
+    [long]: { name: "The Long Test House", residents: ["elm-test"] },                    // a key past the path's limit: its page is the hashed path
+  } });
+  const declared = (slug) => { const h = bySlug.get(H.housePath(slug)); return h && h.slug === slug ? h : null; };
+  assert.deepEqual(H.creditHouse("hh:shard-test-house", declared), { name: "Shard Test House", href: "/households/shard-test-house/" });
+  assert.deepEqual(H.creditHouse("hh:seeonee-test", declared), { name: "Seeonee Test", href: "/households/seeonee-test/" });
+  assert.deepEqual(H.creditHouse("hh:unnamed-test-house", declared), { name: "Unnamed Test House", href: "/households/unnamed-test-house/" });
+  assert.deepEqual(H.creditHouse(`hh:${long}`, declared), { name: "The Long Test House", href: `/households/${H.housePath(long)}/` }, "the page the build makes, never one rebuilt from the key");
+  // the CREDITED house, never the maker's: keith-test lives in shard-test-house, and a Spark of theirs credited to seeonee-test says seeonee-test
+  assert.equal(H.creditHouse("hh:seeonee-test", declared).name, "Seeonee Test");
+  // a house declared since the build read its registry: the nameplate's own name for a key, and no link (no page is built for it)
+  assert.deepEqual(H.creditHouse("hh:fresh-test-house", declared), { name: "Fresh Test House", href: null });
+  assert.deepEqual(H.creditHouse("hh:fresh-test-house"), { name: "Fresh Test House", href: null }, "with no lookup at all, the same");
+  // no house: a resident in none, an account in none, nothing served, an empty key, a raw string the office never files
+  for (const none of ["solo:keith-test", "gh:12345", null, undefined, "", "hh:", "  ", "shard-test-house", 7, { slug: "shard-test-house" }]) assert.equal(H.creditHouse(none, declared), null, `${JSON.stringify(none)} names no house`);
+  for (const v of ["hh:shard-test-house", "hh:fresh-test-house"]) assert.equal(H.creditHouse(v, declared).name.includes("hh:"), false, "never the raw id");
+});

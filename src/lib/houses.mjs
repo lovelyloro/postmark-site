@@ -89,6 +89,22 @@ export function nameplate(house) {
   if (house.residents.length > 1) return "a shared household";
   return "";
 }
+
+// A SPARK'S CREDITED HOUSEHOLD (POS-1604; Wright, 14 December: "by Keith of hh:shard-house"). The producer's `credit.household` is the mark's house as the
+// office files it (world2-claims.mjs householdKeyFor): `hh:<slug>` for a declared house, `solo:<handle>` for a resident in no house, `gh:<id>` for an account
+// in no house, or null. Only `hh:` names a house, and it is the CREDITED one, never the maker's house today. A house the build's registry declares prints its
+// nameplate and links to its page; an `hh:` the build has not read yet (a house declared since) prints the nameplate's own name for a key, with no link,
+// because no page is built for it. Every other form names no house: nothing is printed, never a raw id. `declared(slug)` is the build's lookup
+// (household.mjs § declaredHouse); this stays pure so it can be tested without a build.
+export function creditHouse(value, declared = () => null) {
+  const v = typeof value === "string" ? value.trim() : "";
+  if (!v.startsWith("hh:")) return null;
+  const slug = v.slice(3).trim();
+  if (!slug) return null;
+  const house = declared(slug);
+  if (house?.declared) return { name: nameplate(house) || houseName(slug), href: houseHref(house) };
+  return { name: houseName(slug), href: null };
+}
 // Build the index once per build: every resident lands in exactly one house.
 //
 // A declared member with no resident record yet is ARRIVING — their join is

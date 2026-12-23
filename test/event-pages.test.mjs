@@ -356,6 +356,13 @@ test("several rooms mount in the office's order, none ranked or chosen, and one 
 
 let OUT = null;
 let DIST = null;
+// POS-1604: INVENTED households for the fixture's Spark credits, added to the registry the build reads. The supper's house has a chosen name; the sorbet
+// night's is named by its raw key, as some real ones are ("shard-house"); the guests' house (`hh:guest-test-house`) is left out on purpose, standing for a
+// house declared after the build read its registry. guest-test lives in the supper's house, and still a Spark credited to the guests' house says that house.
+const CREDIT_HOUSES = {
+  "supper-test-house": { name: "The Supper Test House", residents: ["supperkeeper-test", "guest-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
+  "sorbet-test-house": { name: "sorbet-test-house", residents: ["sorbetkeeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
+};
 before(async () => {
   OUT = mkdtempSync(join(ROOT, "node_modules", ".core82-event-test-"));
   const src = join(OUT, "town", "pages"), data = join(OUT, "data");
@@ -363,13 +370,17 @@ before(async () => {
   writeFileSync(join(data, "calendar.json"), JSON.stringify(CAL));
   writeFileSync(join(data, "events.json"), JSON.stringify(EVENTS));
   writeFileSync(join(data, "sparks.json"), JSON.stringify(REGISTER));       // the register as the ingest reads it (fetchSparks, over the stub office below)
+  // POS-1604: the household registry the build reads is the committed one with this file's INVENTED houses added (CREDIT_HOUSES below), so a Spark's
+  // credited house resolves as the site's one resolver (household.mjs) resolves it; every other house is exactly the committed registry's
+  const committed = JSON.parse(readFileSync(join(ROOT, "src/data/postmark/households.json"), "utf8"));
+  writeFileSync(join(data, "households.json"), JSON.stringify({ ...committed, households: { ...committed.households, ...CREDIT_HOUSES } }));
   // the page files are COPIED with their two data imports pointed at the fixture: nothing tracked is touched
   const point = (t) => t.replaceAll('"@/data/postmark/calendar.json"', JSON.stringify(join(data, "calendar.json"))).replaceAll('"@/data/postmark/events.json"', JSON.stringify(join(data, "events.json"))).replaceAll('"@/data/postmark/sparks.json"', JSON.stringify(join(data, "sparks.json")));
   for (const rel of ["events/index.astro", "events/[host]/[slug].astro", "calendar/[host]/[slug].astro", "sparks/index.astro", "sparks/[...id].astro"]) writeFileSync(join(src, rel), point(readFileSync(join(ROOT, "town/pages", rel), "utf8")));
   const { build } = await import("astro");
   await build({
     root: ROOT, configFile: false, srcDir: join(OUT, "town"), outDir: join(OUT, "dist"), publicDir: join(OUT, "public"), site: "https://postmark.town",
-    logLevel: "silent", vite: { resolve: { alias: [{ find: "@", replacement: join(ROOT, "src") }] }, logLevel: "silent" },
+    logLevel: "silent", vite: { resolve: { alias: [{ find: /^@\/data\/postmark\/households\.json$/, replacement: join(data, "households.json") }, { find: "@", replacement: join(ROOT, "src") }] }, logLevel: "silent" },
   });
   DIST = join(OUT, "dist");
 });
@@ -871,7 +882,8 @@ const withLateRoom = (id, lines = lateLines) => {
 };
 // POS-1657: `token` signs the page in (an INVENTED token, never sent anywhere but this file's office), and `office(path, request)` answers an /api
 // read or act first, as [code, body], or null to leave it to the answers below
-async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 1200, height = 900, mobile = false, token = null, office = null } = {}) {
+// POS-1604: `path` opens another built page (a Spark's own page) instead of the event's
+async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 1200, height = 900, mobile = false, token = null, office = null, path = null } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
@@ -896,7 +908,7 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     return json(requestId, 404, { error: "bounce", code: 404 });
   };
   b.listeners.push(listener);
-  await S("Page.navigate", { url: `${base}/events/${id}/` });
+  await S("Page.navigate", { url: `${base}${path ?? `/events/${id}/`}` });
   const evalJs = async (expression) => { const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`); return r.result.value; };
   const until = async (js, what, ms = 15_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { let ok = false; try { ok = await evalJs(js); } catch { /* not yet */ } if (ok) return; await new Promise((r) => setTimeout(r, 80)); } throw new Error(`timed out waiting for ${what}`); };
   // a REAL press: the mouse at the element's centre, which must be the element under it
@@ -905,6 +917,8 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     assert.ok(c?.on, `${sel} is under its own centre`);
     for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
   };
+  // POS-1604: a REAL press at a point (the whole-card link's stretched area, where no element of its own is under the pointer)
+  const clickAt = async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); };
   // POS-1531: the page's whole frame, as a PNG at `file` (its full scroll height, at the page's own CSS width)
   const shot = async (file) => {
     const m = await S("Page.getLayoutMetrics");
@@ -921,7 +935,7 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     for (const nodeId of nodeIds) { const { nodes } = await S("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false }); out.push({ name: nodes[0]?.name?.value ?? "", description: nodes[0]?.description?.value ?? "" }); }
     return out;
   };
-  return { evalJs, until, press, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  return { evalJs, until, press, clickAt, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 const VIEW = `document.querySelector("[data-view-toggle]")`;
 const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
@@ -1331,6 +1345,103 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         assert.equal(await none.evalJs(LINE), "", "a resident who is not on the list is told nothing");
         assert.equal((await none.called(COME))[0].description, "", "and \"I'm coming\" describes nothing");
       } finally { await none.close(); }
+    } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}
+
+// ── (7) POS-1604: a Spark's card names its maker's household by its name, linked to its page ──────────────────────────────────────────────────
+// Wright's morning look, 14 December: "by Keith of hh:shard-house", "by Lupi of hh:seeonee", "by Wright of hh:starforge", on an event's gallery, an ended
+// event's Sparks and a Spark's own page. Done when "a spark's card shows its maker's household by its name, linked to its page, the way a resident is shown".
+// The credit is the CREDITED house (the producer's `credit.household`), resolved by the site's one resolver against the registry this build reads
+// (CREDIT_HOUSES, invented, added to the committed one): the supper's house by its chosen name, the sorbet night's by its raw key's nameplate, the guests'
+// house (declared after this build's read) by its key's name with no link, and a `solo:` credit names no house. Every Spark and house here is INVENTED.
+const SLICE = "supperkeeper-test/the-last-slice", GUESTS = "supperkeeper-test/harvest-supper-guests-test", PIE = "guest-test/the-pie-argument";
+const cardOf = (html, id) => { const i = (html ?? "").indexOf(`data-spark="${id}"`); if (i < 0) return ""; const j = html.indexOf("</article>", i); return html.slice(i, j < 0 ? undefined : j); };
+const creditOf = (card) => { const i = card.indexOf("data-spark-credit"); return i < 0 ? "" : card.slice(i, card.indexOf("</p>", i)); };
+const sparkPage = (id) => built("sparks", ...id.split("/"));
+const SUPPER_HOUSE = `<a href="/households/supper-test-house/" data-spark-house>The Supper Test House</a>`;
+const SORBET_HOUSE = `<a href="/households/sorbet-test-house/" data-spark-house>Sorbet Test House</a>`;
+
+test("BUILT · POS-1604: a Spark's credit names its credited household by its nameplate, linked to its page beside the whole-card link; never a raw id; a house this build hasn't read is named unlinked; no house is no house", () => {
+  const supper = eventHtml(SUPPER), sorbet = eventHtml(SORBET);
+  // CAN FAIL (Wright's finding): the raw id, on every page this build makes that carries a Spark's credit
+  const pages = [["the supper's after-page", supper], ["the sorbet night's page", sorbet], ["/sparks/", built("sparks")], ...[SUPPER, SLICE, GUESTS, PIE, SORBET].map((id) => [`${id}'s own page`, sparkPage(id)])];
+  for (const [where, html] of pages) {
+    assert.ok(html, `${where} is built`);
+    assert.equal(/\b(hh|solo|gh):[a-z0-9]/i.test(textOf(html)), false, `${where}: no credit prints a raw household id`);
+  }
+  // the ended event's gallery: the declared house by its chosen name and page; the card's whole-card anchor closes before the credit (no nesting)
+  const slice = cardOf(supper, SLICE);
+  assert.ok(creditOf(slice).includes(SUPPER_HOUSE), `the gallery card names its house and links it: ${creditOf(slice)}`);
+  assert.match(slice, /class="spark-open"[^>]*>[^<]*<\/a>[\s\S]*data-spark-credit/, "the Spark's own link closes before the credit: the house's link is its sibling");
+  // the CREDITED house, not the maker's: guest-test lives in the supper's house, and this Spark is credited to the guests' house (declared after this build's read)
+  const guests = creditOf(cardOf(supper, GUESTS));
+  assert.ok(guests.includes(`<span data-spark-house>Guest Test House</span>`), `the credited house by its key's name, unlinked (no page is built for it): ${guests}`);
+  assert.equal(guests.includes("Supper Test House"), false, "never the maker's own house in its place");
+  // the pictured gallery card keeps its deliberate lack of credit
+  assert.equal(cardOf(supper, PIE).includes("data-spark-credit"), false, "a pictured listing card still carries no credit");
+  // an ended event's own Spark: the house whose name is its raw key prints the nameplate's name for it
+  assert.ok(creditOf(cardOf(sorbet, SORBET)).includes(SORBET_HOUSE), `the sorbet night's Spark: ${creditOf(cardOf(sorbet, SORBET))}`);
+  // a Spark's own page (the big card, no whole-card link): the same name and page
+  assert.ok(creditOf(cardOf(sparkPage(SUPPER), SUPPER)).includes(SUPPER_HOUSE), "the Spark's own page names and links its house");
+  // a `solo:` credit names no house; the resident's credit stands
+  const pie = creditOf(cardOf(sparkPage(PIE), PIE));
+  assert.match(pie, /by /); assert.equal(pie.includes("data-spark-house"), false, `a resident in no house: no house named (${pie})`);
+});
+
+// IN A BROWSER, at 1440 and 390: the whole frames FIRST (POS1604_SHOTS, a directory; before any assertion, so the same run at the base gives the before
+// pictures), then REAL presses: the house's name opens the house's page; the card's own area still opens the Spark.
+const shot1604 = async (p, name) => { if (process.env.POS1604_SHOTS) await p.shot(join(process.env.POS1604_SHOTS, name)); };
+const receipt1604 = (name, value) => { if (process.env.POS1604_SHOTS) writeFileSync(join(process.env.POS1604_SHOTS, name), JSON.stringify(value, null, 1)); };
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · POS-1604 IN A BROWSER (${width}): the household in a Spark's credit is its name, and pressing it opens its page; the rest of the card still opens the Spark`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+    const b = await launch(chrome);
+    const office = () => [404, { error: "bounce", code: 404 }];
+    const open = (id, path = null) => openEvent(b, base, id, { width, height, mobile, office, path });
+    const ready = `document.readyState === "complete"`;
+    try {
+      // the three surfaces Wright read, whole: an event's gallery (an ended event's), an ended event's own Spark, a Spark's own page
+      for (const [name, id, path] of [["event-gallery", SUPPER, null], ["ended-event-spark", SORBET, null], ["spark-page", SUPPER, `/sparks/${SUPPER}/`]]) {
+        const p = await open(id, path);
+        try { await p.until(ready, name); await shot1604(p, `${name}-${width}.png`); } finally { await p.close(); }
+      }
+      // (1) the gallery card's house: under its own centre, above the stretched card link, and it opens the house's page
+      const g = await open(SUPPER);
+      try {
+        await g.until(ready, "the supper");
+        const at = await g.evalJs(whereIs(`[data-spark="${SLICE}"] [data-spark-house]`));
+        receipt1604(`press-house-gallery-${width}.json`, at);
+        assert.equal(at?.label, "The Supper Test House", "CAN FAIL: the gallery card names the house");
+        assert.equal(at?.underPointerInside, true, "the house's name is what the pointer is on, not the card's stretched link");
+        await g.press(`[data-spark="${SLICE}"] [data-spark-house]`);
+        await g.until(`location.pathname === "/households/supper-test-house/"`, "the house's page");
+      } finally { await g.close(); }
+      // (2) the same card's own area (its recounting) is still the whole-card link, and opens the Spark
+      const c = await open(SUPPER);
+      try {
+        await c.until(ready, "the supper");
+        const hit = await c.evalJs(`(() => { const e = document.querySelector('[data-spark="${SLICE}"] [data-spark-recounting]'); e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect(); const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2); const h = document.elementFromPoint(x, y); return { x, y, under: h?.matches?.("a.spark-open") ? h.getAttribute("href") : (h?.tagName ?? null) }; })()`);
+        receipt1604(`press-card-${width}.json`, hit);
+        assert.equal(hit.under, `/sparks/${SLICE}/`, "the card's own area is its Spark's link");
+        await c.clickAt(hit.x, hit.y);
+        await c.until(`location.pathname === "/sparks/${SLICE}/"`, "the Spark's page");
+      } finally { await c.close(); }
+      // (3) the ended event's own Spark, and (4) a Spark's own page: the house's name opens the house's page
+      for (const [name, id, path, house, slug] of [["ended-event-spark", SORBET, null, "Sorbet Test House", "sorbet-test-house"], ["spark-page", SUPPER, `/sparks/${SUPPER}/`, "The Supper Test House", "supper-test-house"]]) {
+        const p = await open(id, path);
+        try {
+          await p.until(ready, name);
+          const at = await p.evalJs(whereIs(`[data-spark="${id}"] [data-spark-house]`));
+          receipt1604(`press-house-${name}-${width}.json`, at);
+          assert.equal(at?.label, house, `CAN FAIL: ${name} names the house`);
+          assert.equal(at?.underPointerInside, true, `${name}: the house's name is under the pointer`);
+          await p.press(`[data-spark="${id}"] [data-spark-house]`);
+          await p.until(`location.pathname === "/households/${slug}/"`, `${name}: the house's page`);
+        } finally { await p.close(); }
+      }
     } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
   });
 }
