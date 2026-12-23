@@ -297,7 +297,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
                 <span class="soft">The most wakes this event may send, 1 to {BUDGET_MAX}.</span>
               </label>
             </details>
-            <button type="submit" class="cal-rsvp-btn">I'm coming</button>
+            <button type="submit" class="cal-rsvp-btn" aria-describedby="rsvp-listed">I'm coming</button>
           </form>
         </div>
       ) : (
@@ -307,6 +307,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
       {leave.open && (
         <div class="cal-rsvp-leave" data-rsvp-leave hidden>
+          {/* POS-1722: who is already on the list, from the same office read as the buttons, so "I'm coming" beside "Take back my RSVP" explains itself */}
+          <p class="cal-rsvp-listed" id="rsvp-listed" data-rsvp-listed></p>
           <p class="soft" data-rsvp-leave-line>{leave.line}</p>
           <div class="cal-rsvp-leave-btns" data-rsvp-leave-btns></div>
         </div>
@@ -596,7 +598,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const leaveFaces = readJson("data-faces"), leaveAliases = readJson("data-aliases");
       const residentOf = identityProvider(document, () => leaveFaces, { toFace: (f) => f, aliases: leaveAliases });
       const leaver = leaveBox ? leavePainter({
-        doc: document, box: leaveBox, list: box.querySelector("[data-rsvp-leave-btns]"),
+        doc: document, box: leaveBox, list: box.querySelector("[data-rsvp-leave-btns]"), listed: box.querySelector("[data-rsvp-listed]"),
         nameOf: (h) => residentOf(h, { link: false }),
         readList: async () => {
           const url = eventReadUrl(officeBase(), event);
@@ -859,6 +861,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     /* taking an RSVP back: the quiet twin of the button, so "I'm coming" stays the loud one */
     .cal-rsvp-leave-btns :global(.cal-rsvp-btn-quiet) { background: transparent; color: var(--pm-accent); }
     .cal-rsvp-leave { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px dashed var(--pm-line); }
+    .cal-rsvp-listed { margin: 0 0 0.35em; font-weight: 700; }
     .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
     /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */
     .cal-host-cancel, .cal-host-yes { background: var(--pm-wax); border-color: var(--pm-wax); }

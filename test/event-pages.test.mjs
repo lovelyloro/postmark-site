@@ -849,13 +849,14 @@ const lateLines = [
   { id: 81003, handle: "latecomer-test", standing: "resident", said: "And an invented answer to that.", at: "2026-10-15T15:12:00.000Z", at_ms: 1792077120000, reply_to: 81002, circle: 81001 },
 ];
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
-function serveBuilt() {
+// POS-1722: `edit(html)` lets a test hand the built page INVENTED faces; without it the bytes served are the build's own
+function serveBuilt(edit = null) {
   const server = http.createServer((req, res) => {
     let file = normalize(join(DIST, decodeURIComponent((req.url || "/").split("?")[0])));
     if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403); return res.end(); }
     try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
     if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
-    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" }); res.end(readFileSync(file));
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" }); res.end(edit && extname(file) === ".html" ? edit(readFileSync(file, "utf8")) : readFileSync(file));
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
@@ -911,7 +912,16 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     const { data } = await S("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 } });
     writeFileSync(file, Buffer.from(data, "base64"));
   };
-  return { evalJs, until, press, asked, shot, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // POS-1722: what the browser calls each button inside `sel` and how it describes it, from its own accessibility tree (not a real screen reader)
+  const called = async (sel) => {
+    await S("DOM.enable"); await S("Accessibility.enable");
+    const { root } = await S("DOM.getDocument", { depth: 0 });
+    const { nodeIds } = await S("DOM.querySelectorAll", { nodeId: root.nodeId, selector: sel });
+    const out = [];
+    for (const nodeId of nodeIds) { const { nodes } = await S("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false }); out.push({ name: nodes[0]?.name?.value ?? "", description: nodes[0]?.description?.value ?? "" }); }
+    return out;
+  };
+  return { evalJs, until, press, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 const VIEW = `document.querySelector("[data-view-toggle]")`;
 const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
@@ -1252,5 +1262,75 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       const none = { parts: [], words: [] };
       assert.deepEqual(joins, { "sign-in-read": none, "signed-out": none, "new-sign-in": none }, "no turn after the cancel shows a join part, word or call");
     } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}
+
+// ── POS-1722 · WHO IS ALREADY ON THE LIST, AND WHAT EACH TAKE-BACK BUTTON IS CALLED (Kogane and Emily, week 52's K3) ────────────────────────
+// The built page of an event still to come, at 1440 and 390, for an INVENTED household of two (one with a face, one without), signed in with an
+// invented token that only this file's office answers. The office here is stateful: a take-back takes the resident off its list. POS1722_SHOTS (a
+// directory) saves each state's whole frame. CAN FAIL (at 76a24825): no line in any state, no label, and "I'm coming" describes nothing.
+const N_ADA = "ada-listed-test", N_NEW = "bram-listed-test";
+const N_FACES = { [N_ADA]: { name: "Ada Vale (invented)", accent: "#c7893f", avatar: null, monogram: "A" } };
+const N_SHOTS = process.env.POS1722_SHOTS;
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · POS-1722 IN A BROWSER (${width}): on a fresh load the page says who is already on the guest list, each take-back button is called by its visible words, and both follow a take-back and a sign-out`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const attr = ` data-faces="${JSON.stringify(N_FACES).replace(/"/g, "&quot;")}"`;
+    const server = await serveBuilt((html) => html.replace(/(<section[^>]*data-ev-circles[^>]*?) data-faces="[^"]*"/, `$1${attr}`)), base = `http://127.0.0.1:${server.address().port}`;
+    const b = await launch(chrome);
+    const state = { me: [N_ADA, N_NEW], on: [N_ADA, N_NEW, L_OTHER] };
+    const office = (path, request) => {
+      if (path === "/api/me") return [200, { handles: state.me }];
+      if (path === `/api/calendar/${COMING}`) return [200, { event: { ...eventOf(COMING), rsvps: { total: state.on.length, residents: [...state.on] } } }];
+      if (path === "/api/household" && request.method === "POST") {
+        const { args } = JSON.parse(request.postData || "null"); state.on = state.on.filter((h) => h !== args.handle);
+        return [200, { did: "rsvp", result: { event: args.event, handle: args.handle, withdrawn: true, receipt: `withdrawn: ${args.handle}, invented` } }];
+      }
+      return null;
+    };
+    const LINE = `(() => { const e = document.querySelector("[data-rsvp-listed]"); if (!e || !e.getClientRects().length) return ""; const c = e.cloneNode(true); for (const x of c.querySelectorAll('[aria-hidden="true"]')) x.remove(); return c.textContent.replace(/\\s+/g, " ").trim(); })()`;
+    const BTNS = "[data-rsvp-leave-btns] button", COME = '[data-rsvp-form] button[type="submit"]';
+    const count = (n) => `document.querySelectorAll(${JSON.stringify(BTNS)}).length === ${n}`;
+    const snap = async (p, name) => { if (N_SHOTS) await p.shot(join(N_SHOTS, `${name}-${width}.png`)); };
+    try {
+      const p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office });
+      try {
+        await p.until(count(2), "two take-back buttons");
+        await snap(p, "two-listed");
+        assert.equal(await p.evalJs(LINE), `Already on the guest list: Ada Vale (invented), ${N_NEW}`, "a fresh load says who is on the list, and never names another household's guest");
+        assert.deepEqual((await p.called(BTNS)).map((x) => x.name), ["Take back Ada Vale (invented)'s RSVP", `Take back ${N_NEW}'s RSVP`], "each button is called by its own resident");
+        assert.deepEqual(await p.evalJs(`[...document.querySelectorAll(${JSON.stringify(BTNS)})].map((e) => e.getAttribute("aria-label"))`), (await p.called(BTNS)).map((x) => x.name), "and says so in its label");
+        assert.match((await p.called(COME))[0].description, /^Already on the guest list: .*Ada Vale \(invented\)/, "\"I'm coming\" is described by the line");
+        assert.equal(await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`), true, "nothing runs off the side");
+        await p.press(`${BTNS}[data-rsvp-leave-as="${N_ADA}"]`);
+        await p.until(count(1), "one left");
+        await snap(p, "one-taken-back");
+        assert.equal(await p.evalJs(LINE), `Already on the guest list: ${N_NEW}`, "the line follows the take-back");
+        assert.deepEqual((await p.called(BTNS)).map((x) => x.name), [`Take back my RSVP (${N_NEW})`]);
+        await p.press("[data-auth-signout]");
+        await p.until(count(0), "signed out");
+        assert.equal(await p.evalJs(LINE), "", "a sign-out takes the line");
+      } finally { await p.close(); }
+
+      state.me = [N_ADA]; state.on = [N_ADA];
+      const one = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office });
+      try {
+        await one.until(count(1), "the one resident's button");
+        await snap(one, "one-listed");
+        assert.equal(await one.evalJs(LINE), "Already on the guest list: Ada Vale (invented)");
+        assert.deepEqual((await one.called(BTNS)).map((x) => x.name), ["Take back my RSVP (Ada Vale (invented))"]);
+      } finally { await one.close(); }
+
+      state.on = [L_OTHER];
+      const none = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office });
+      try {
+        await none.until(`${shown(`document.querySelector(${JSON.stringify(COME)})`)} && performance.getEntriesByName(location.origin + "/api/calendar/${COMING}").length > 0`, "the form, with the list read");
+        await new Promise((r) => setTimeout(r, 300));
+        await snap(none, "not-listed");
+        assert.equal(await none.evalJs(LINE), "", "a resident who is not on the list is told nothing");
+        assert.equal((await none.called(COME))[0].description, "", "and \"I'm coming\" describes nothing");
+      } finally { await none.close(); }
+    } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
   });
 }
