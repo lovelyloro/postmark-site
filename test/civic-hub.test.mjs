@@ -141,15 +141,16 @@ const LANE_KEYS = ["quests", "ideas", "bounties", "listings", "votes"];
 // ── the two content laws ─────────────────────────────────────────────────────
 
 test("the return law appears in the law's own words", () => {
-  // THE LAW THIS ASSERTS — ECONOMY-DIALS.json § law_side.keeping._what, the
-  // rule in one breath (amended 2026-09-14). The tri-law it replaced ("voice
-  // returns · public-good rewards mint fresh · currency conversion burns",
-  // LOGOS/the-derivation.md § 9) is the pre-amendment law: nothing burns now,
-  // and a page that still quoted it would be teaching a rule the town repealed.
+  // THE LAW THIS ASSERTS — since POS-1305 (Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the stamp in that pot month
+  // to month versus take it back at the month's close"), the World's stake-pot class as reviewed for week 54 (World #527, LOGOS/classes.md; CORE-310).
+  // The page quoted ECONOMY-DIALS.json § law_side.keeping before it ("it comes home whole at the close"), a rule that no longer holds for a stake its
+  // household keeps in the pot. The tri-law before that ("voice returns · public-good rewards mint fresh · currency conversion burns",
+  // LOGOS/the-derivation.md § 9) is the pre-amendment law: nothing burns now, and a page that still quoted it would be teaching a rule the town repealed.
   assert.ok(
-    teachBody.includes("it comes home whole at the close. What the stakes do is size the reward."),
-    "the return law must be quoted verbatim from ECONOMY-DIALS.json § law_side.keeping",
+    teachBody.includes("At stake its household chooses: it comes home whole at the pot's next close, or it stays from close to close until changed to come home at the next one, still counting in full for that close. Saying nothing means it comes home at the next close. No household act takes it out by hand, and a once-only pot's one close returns it."),
+    "the return law must be quoted verbatim from the stake-pot class",
   );
+  assert.equal(teachBody.includes("it comes home whole at the close. What the stakes do is size the reward."), false, "the superseded every-close return is not quoted as law");
   assert.equal(
     teachBody.includes("currency conversion burns"), false,
     "the repealed tri-law must not be taught as law",
@@ -1671,4 +1672,38 @@ test("RULE 6 (source half): the dialog is sized to the viewport and its code wra
     "nowrap belongs to the stamp FIGURES — a chip carrying a sentence held unbreakable is what made this page scroll");
   assert.equal(/\.m-chip\s*\{[^}]*white-space:\s*nowrap/.test(style), false,
     "every chip is unbreakable again");
+});
+
+// CORE-310 (POS-1305; Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the stamp in that pot month to month versus take it
+// back at the month's close"). The teaching no longer promises that a pot stake comes home at every close: the pot card, the close's step, the balance
+// note, the FAQ and the keeping pot's law say the choice, in the reviewed words. What is still true stays: a vote's stakes come home at its close, nothing
+// is consumed, the worked example's stakes chose nothing and come home, and a once-only pot's one close brings every stake home.
+// CAN FAIL: any of the old blanket sentences back on the page, or a true one gone with them.
+test("CORE-310 · the teaching says a pot stake's choice, and keeps what is still true", () => {
+  for (const gone of [
+    "Staking a pot says fund this. At the close your stake comes home whole;",
+    "At the close, every stake comes home whole. The funded fraction",
+    "it climbs back at the close.",
+    "they come back when the thing closes. Your",
+    "every stake comes home whole at the close; the share of the staked mass the month's dollars funded",
+  ]) assert.equal(teachBody.includes(gone), false, `the old blanket return is gone: ${gone}`);
+  for (const said of [
+    "When you stake you choose: it comes home whole at the next close, or it stays in the pot month to month (from January 2027's close) until changed to come home at the next one, still counting in full for that close. No choice means it comes home, and no household act takes it out by hand.",
+    "At the close, every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home, and a once-only pot's one close brings every stake home). Every open stake, staying or not, sizes the reward",
+    "it climbs back when the stake comes home.",
+    "a pot stake its household chose, when it staked, to keep in the pot month to month comes back at a later close instead.",
+    "they come back when the stake comes home: when the thing closes, or, for a pot stake its household chose to keep in the pot month to month, at the next close after it is changed to come home.",
+    // the keeping pot's own sentence, as the office quotes it (EPOCH_CLOSE_SAYS)
+    "At each month's close every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home), and every open stake, staying or not, sizes the reward",
+  ]) assert.ok(teachBody.includes(said), `the teaching says: ${said}`);
+  // what is still true, and stays
+  for (const kept of [
+    "Stakes are final for the window and come home at the close.",          // a vote
+    "None of their stakes chose to stay, so here every stake comes home at the close, as a stake with no choice does.",   // the worked example, framed
+    "Every one of them comes home at the close.",                            // and its stakes, under that framing
+    "Nothing in this town consumes a stake.",
+  ]) assert.ok(teachBody.includes(kept), `still said, and still true: ${kept}`);
+  // the law quoted is pinned where it was reviewed, never main's older words
+  assert.match(teachSrc, /const STAKE_POT_LAW = "https:\/\/github\.com\/postmark-town\/postmark-world\/blob\/9c7be1ce5ff8ff1c6cb5ed31b495640757e38e14\/[^"]*\/stake-pot\/mark\.md";/);
+  assert.match(teachSrc, /const KEEPING_POT_SOURCE = "https:\/\/github\.com\/postmark-town\/postmark\/blob\/0b1ff5965c9fb7fede0d845b1c05f0b127cfc7fc\/WHITE_PAGES\/pot-keeping-ec2\.json";/);
 });

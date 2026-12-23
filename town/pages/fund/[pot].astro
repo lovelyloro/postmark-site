@@ -149,6 +149,16 @@ const open = pot.status === "open";
 // A FILLED ONE-TIME POT (POS-664): every !open arm below says funded for it,
 // and draft for the rest. It is never open, so it carries no rail.
 const funded = isFunded(pot);
+// WHAT A STAKE ON THIS POT DOES AT A CLOSE (CORE-310, POS-1305). Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the
+// stamp in that pot month to month versus take it back at the month's close"; "we can't let the "take my stamps out" act exist"; and "Agreed on both."
+// to no choice meaning it comes back and a staying stake changed to come back at the next close, counting in full. The words are the reviewed ones
+// (the office's pot sentence, EPOCH_CLOSE_SAYS, as postmark#5584 words pot-keeping-ec2.json; World #527's stake-pot law):
+//   "recur": an open pot that closes again: the household's choice, from January 2027's close; no choice means it comes home
+//   "once":  a once-only pot (closes at fill): its one close brings every stake home, whatever it chose
+//   null:    a pot that is not open, or whose close the record does not name: no next close is promised
+// The stake form below sends no choice (household { do: "stake", args: { from, pot, stamps } }), so a stake made here comes home at the next close.
+const stakeCloses = !open ? null : pot.closesAtFill ? "once" : pot.closes ? "recur" : null;
+const STAKE_KEEPS = "comes home whole at the next close unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";
 // THE POT'S THANK-YOU (Darko, 2026-10-17 13:41): one pot's, Kickstarter-style,
 // on that pot's page only. Said only where a gift can be given, so a draft
 // page carries none.
@@ -551,8 +561,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       <div class="f-stake-head">
         <h2>Stake stamps on it</h2>
         <p class="f-stake-lead">
-          A stake says <em>fund this</em>: it sizes what the givers are minted at the close, and it
-          <strong>comes home whole</strong> (<a href="/docs/stamps/#staking">the teaching</a>).
+          A stake says <em>fund this</em>: it sizes what the givers are minted at the close{stakeCloses === "recur"
+            ? <>, and it {STAKE_KEEPS}</>
+            : stakeCloses === "once" ? <>, and this pot's one close brings every stake <strong>home whole</strong>, whatever it chose</> : null} (<a href="/docs/stamps/#staking">the teaching</a>).
         </p>
       </div>
       <div class="f-stake-box" data-stake data-pot={pot.pot} data-title={pot.title ?? pot.pot}>
@@ -574,7 +585,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           <button type="submit" class="f-stake-btn">stake on {pot.title ?? pot.pot}</button>
           <p class="f-stake-fine f-dim">
             A stake clips to what the resident holds liquid and never bounces for that; the answer says
-            exactly what applied. Stakes come home whole at the close.
+            exactly what applied.{stakeCloses === "recur"
+              ? " A stake made here makes no choice, so it comes home whole at the next close. No act takes staked stamps out of a pot by hand."
+              : stakeCloses === "once" ? " A stake made here comes home whole at this pot's one close." : null}
           </p>
         </form>
         <div class="f-out" data-stake-receipt hidden aria-live="polite"></div>
@@ -662,7 +675,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             {stakers.length === 0 ? (
               <p class="f-roll-empty f-dim">
                 Nobody has staked stamps on this pot yet. A stake is not a payment — it says the
-                need matters to you, it comes home whole at the close, and it is what sizes the
+                need matters to you, {stakeCloses === "recur" ? <>it {STAKE_KEEPS}, </> : stakeCloses === "once" ? "it comes home whole at this pot's one close, " : null}and it is what sizes the
                 reward the givers share. Being first is allowed.
               </p>
             ) : (
@@ -737,9 +750,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); {PAYPAL_PAUSED ? "" : "PayPal lists a payment within about three hours, and "}a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
             <li>Every dollar is <strong>written down in your name</strong> — what you funded, when, for how much — permanently and publicly. A gift that mints nothing is recorded just as fully, and giving while expecting nothing back is a fine way to give.</li>
             {pot.close === "elastic" ? (
-              <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole, and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
+              <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home), and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
             ) : pot.closes ? (
-              <li><strong>{pot.closesAtFill ? "This pot closes once, when it fills." : "This pot closes at the epoch."}</strong> If residents staked stamps on it, the close mints you <strong>fresh stamps</strong> by dollar share — sized by the funded share of those stakes, your own household's left out, capped so your household's holo never passes ρ × everything it has minted; the stakes themselves come home whole. If nobody staked, your dollars still pay the bill, are still written down in your name, and mint nothing — money cannot mint stamps for something nobody wanted.</li>
+              <li><strong>{pot.closesAtFill ? "This pot closes once, when it fills." : "This pot closes at the epoch."}</strong> If residents staked stamps on it, the close mints you <strong>fresh stamps</strong> by dollar share — sized by the funded share of those stakes, your own household's left out, capped so your household's holo never passes ρ × everything it has minted; {pot.closesAtFill ? "the stakes themselves come home whole" : "every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)"}. If nobody staked, your dollars still pay the bill, are still written down in your name, and mint nothing — money cannot mint stamps for something nobody wanted.</li>
             ) : pot.close === "none" ? (
               <li><strong>This one never closes.</strong> A gift is witnessed and left at that: nothing burns, nothing converts, and <strong>nothing mints back</strong> — to you or to anyone.</li>
             ) : (

@@ -418,3 +418,31 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
   assert.notEqual(toPot({ ...before[0], stakers: [{ handle: "wright", staked: 200 }] }).stakers, null,
     "the same reader answers a LIST when the emission carries one");
 });
+
+// CORE-310 (POS-1305; Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the stamp in that pot month to month versus take it
+// back at the month's close"; "we can't let the "take my stamps out" act exist"; "Agreed on both."). Every claim below is about WHICH pot is told WHAT:
+// a pot that closes again tells the household's choice in the reviewed words (EPOCH_CLOSE_SAYS); a once-only pot still says its one close brings every
+// stake home; a pot that is not open, or whose close is unnamed, is promised no next close. "Comes home" itself is not banned: it is true where it is said.
+// CAN FAIL: a recurring pot's page promising that every stake comes home at every close, or a once-only pot's page losing its true final return.
+test("CORE-310 · the page tells each pot what a stake does at its close: the choice where it closes again, the one return where it closes once, nothing promised where it isn't open", () => {
+  const code = PAGE.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, " ");
+  assert.match(PAGE, /const stakeCloses = !open \? null : pot\.closesAtFill \? "once" : pot\.closes \? "recur" : null;/, "one reading of the pot, made once");
+  assert.ok(PAGE.includes(`const STAKE_KEEPS = "comes home whole at the next close unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";`),
+    "the recurring words are the reviewed ones (EPOCH_CLOSE_SAYS)");
+  // the stake lead, the form's fine print and the empty roll each branch on that reading, and none says the old blanket return
+  for (const gone of ["and it\n          <strong>comes home whole</strong> (", "Stakes come home whole at the close.", "it comes home whole at the close, and it is what sizes the"])
+    assert.equal(code.includes(gone), false, `the blanket return is gone: ${JSON.stringify(gone)}`);
+  const lead = code.slice(code.indexOf('class="f-stake-lead"'), code.indexOf("</p>", code.indexOf('class="f-stake-lead"')));
+  assert.match(lead, /stakeCloses === "recur"\s*\?\s*<>, and it \{STAKE_KEEPS\}<\/>/, "an open pot that closes again: the choice");
+  assert.match(lead, /stakeCloses === "once" \? <>, and this pot's one close brings every stake <strong>home whole<\/strong>, whatever it chose<\/> : null/, "a once-only pot: its one close, whatever was chosen; anything else: no promise");
+  const fine = code.slice(code.indexOf('class="f-stake-fine'), code.indexOf("</p>", code.indexOf('class="f-stake-fine')));
+  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\."/);
+  assert.match(fine, /stakeCloses === "once" \? " A stake made here comes home whole at this pot's one close\." : null/);
+  // the default-return sentence is true only while the form sends no choice: the island's stake body names from, pot and stamps, and no keep
+  assert.match(PAGE, /JSON\.stringify\(\{ do: "stake", args: \{ from: from, pot: pot, stamps: n \} \}\)/, "the form sends no choice, so a stake made here comes home at the next close");
+  assert.equal(/do: "stake", args: \{[^}]*keep/.test(code), false, "and the site sends no keep");
+  // the close kinds in the fine print: a pot that carries forward and an epoch pot say the choice; a once-only pot keeps its one return
+  const kinds = code.slice(code.indexOf('pot.close === "elastic" ? ('), code.indexOf('pot.close === "none" ? ('));
+  assert.ok(kinds.includes("every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home)"), "a pot that carries forward");
+  assert.ok(kinds.includes(`{pot.closesAtFill ? "the stakes themselves come home whole" : "every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)"}`), "an epoch pot says the choice; a once-only pot keeps its true one return");
+});
