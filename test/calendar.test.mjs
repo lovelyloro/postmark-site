@@ -131,7 +131,8 @@ test("resident words render as text: no calendar page or card writes set:html, b
   // Until 2026-12-13 this asserted no set:html at all. UI-85 (Darko, 2026-12-13: "the link to the atelier in the rei's event doesn't
   // work") makes an invitation's https addresses links, through text-links.mjs, which escapes the whole text first (its own tests,
   // test/text-links.test.mjs). So CalendarCard may write exactly that one set:html, on exactly that call, and nothing else may.
-  const ALLOWED = { "src/components/CalendarCard.astro": ["set:html={linkedText(e.invitation)}"] };
+  // UI-91 (Wright): a Spark's recounting links its https addresses the same way, so SparkCard may write that one too.
+  const ALLOWED = { "src/components/CalendarCard.astro": ["set:html={linkedText(e.invitation)}"], "src/components/SparkCard.astro": ["set:html={linkedText(recounting)}"] };
   for (const f of ["town/pages/calendar/index.astro", "town/pages/calendar/[host]/[slug].astro", "town/pages/calendar/[month].astro",
     "town/pages/events/index.astro", "town/pages/events/[host]/[slug].astro", "src/components/SparkCard.astro",
     "src/components/CalendarCard.astro", "src/components/CalendarMonth.astro", "src/components/CalendarPanel.astro"]) {
