@@ -3,8 +3,9 @@
 //
 // Every word here is the producer's: the headline is the spark's `body`, the recounting, the credit (`by`, `household`) and the picture are fields it carries. The
 // card works nothing out. A spark with NO picture still has its headline, its recounting and its credit, and draws no picture tile at all (CORE-82: "no empty
-// picture tile"). Resident-authored words render as TEXT through Astro's escaping, never set:html; a picture is drawn only from a site path or an https address
-// (calendar.mjs pictureOf).
+// picture tile"). Resident-authored words render as TEXT through Astro's escaping, never set:html, with ONE exception: the recounting goes through text-links.mjs's
+// linkedText (UI-91), which escapes the whole text first and then makes each plain https address a link, as an event's invitation does (UI-85). A picture is drawn
+// only from a site path or an https address (calendar.mjs pictureOf).
 //
 // THE WHOLE CARD IS THE LINK (Darko, 2026-11-18: "each card could be clicked to get the full info"; Wright: "go on the layout as drawn"). Real link semantics, ONE
 // anchor: the headline is the `<a href="/sparks/<canonical id>/">`, and its `::after` is stretched over the card, so the background, the picture and the text all
@@ -13,6 +14,7 @@
 // is nested in another. A card with no canonical id has no link and says nothing about it. `link={false}` is the detail page's own big card (it is already there).
 import { isRoomId, pictureOf, roomHref, roomIdOf, utcText } from "@/lib/calendar.mjs";
 import { CATALOGUE_WORDS, sparkHref } from "@/lib/sparks.mjs";
+import { linkedText } from "@/lib/text-links.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
 import { declaredHouse, registeredName } from "@/lib/household.mjs";
 import { creditHouse } from "@/lib/houses.mjs";
@@ -79,7 +81,7 @@ const brief = compact && !pic && !!href;
         ? <h2 class="spark-head" data-spark-headline>{href ? <a class="spark-open" href={href} data-spark-open>{headline ?? "Open this Spark"}</a> : headline}</h2>
         : <h3 class="spark-head" data-spark-headline>{href ? <a class="spark-open" href={href} data-spark-open>{headline ?? "Open this Spark"}</a> : headline}</h3>
     ) : null}
-    {recounting && <p class="spark-recounting" data-spark-recounting>{recounting}</p>}
+    {recounting && <p class="spark-recounting" data-spark-recounting set:html={linkedText(recounting)} />}
     <p class="spark-credit" data-spark-credit>
       {by
         ? <>by <ResidentMention handle={by} />{household && <span class="soft"> of {household.href ? <a href={household.href} data-spark-house>{household.name}</a> : <span data-spark-house>{household.name}</span>}</span>}</>
@@ -124,7 +126,8 @@ const brief = compact && !pic && !!href;
   /* the gallery's compact unpictured card (UI-43): the recounting as a short excerpt, three lines run together; its page draws it whole, as served */
   .spark-card.is-compact .spark-recounting { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: normal; }
   .spark-card .soft { color: var(--pm-ink-soft); }
-  .spark-card a { color: var(--pm-wax); text-decoration: underline; }
+  /* the recounting's links are linkedText's (set:html), which carry no scope attribute, so they are named :global under the card's own class */
+  .spark-card a, .spark-recounting :global(a) { color: var(--pm-wax); text-decoration: underline; }
   /* the whole-card link: the headline anchor's ::after covers the card (picture, background, text); the other links are lifted above it */
   .spark-card.is-link { cursor: pointer; }
   .spark-card.is-link:hover { box-shadow: 0 0 0 2px var(--pm-wax); }
@@ -134,6 +137,7 @@ const brief = compact && !pic && !!href;
   .spark-card.is-link:has(.spark-open:focus-visible) { outline: 3px solid var(--pm-wax); outline-offset: 2px; }
   .spark-card .spark-open:focus-visible { outline: none; text-decoration: underline; }
   .spark-credit a, .spark-rooms a { position: relative; z-index: 2; }
+  .spark-recounting :global(a) { position: relative; z-index: 2; }
   /* the pictured listing card: the picture fills the card edge to edge, one small caption line at the bottom (the card is still one whole link) */
   .spark-card.is-image-card { display: block; padding: 0; overflow: hidden; }
   .spark-card.is-image-card .spark-pic { margin: 0; }
