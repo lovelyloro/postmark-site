@@ -140,3 +140,36 @@ test("POS-1604 · creditHouse: a declared house by its nameplate and page; a hou
   for (const none of ["solo:keith-test", "gh:12345", null, undefined, "", "hh:", "  ", "shard-test-house", 7, { slug: "shard-test-house" }]) assert.equal(H.creditHouse(none, declared), null, `${JSON.stringify(none)} names no house`);
   for (const v of ["hh:shard-test-house", "hh:fresh-test-house"]) assert.equal(H.creditHouse(v, declared).name.includes("hh:"), false, "never the raw id");
 });
+
+// POS-1604's review FIX (Facet, 23 December): a KNOWN registry house with its own public name and nobody ashore yet has no page (buildHouses), and its
+// credit printed its key's title ("Brass Hollow") over the name the build already holds ("Kettle Yard"). It is named as the nameplate's precedence reads,
+// own public name then key, unlinked; never by the private `human`. `publicName` here is built as household.mjs § registeredName builds it (the source
+// pin below holds the real one to that). Every house and handle is INVENTED.
+// CAN FAIL: the key's title in place of the house's own name; a link or page for a house with nobody ashore; the private `human` printed.
+test("POS-1604 · creditHouse: a registry house with nobody ashore is named by its own public name (never its human), unlinked; the page fold is unchanged", async () => {
+  const H = await import("../src/lib/houses.mjs");
+  const registry = { households: {
+    "brass-hollow": { name: "Kettle Yard", human: "PRIVATE_SENTINEL_pos1604_a", residents: ["arriving-test"] },   // its own name; nobody ashore
+    "lower-case-hollow": { name: "tin kettle row", residents: ["arriving-test-2"] },                               // a raw lowercase name, as the harvest copied some
+    "nameless-hollow": { human: "PRIVATE_SENTINEL_pos1604_b", residents: ["arriving-test-3"] },                    // no name of its own: the key's, never the human's
+    "ashore-house": { name: "Ashore House", human: "PRIVATE_SENTINEL_pos1604_c", residents: ["ashore-test"] },    // somebody ashore: a page, as before
+  } };
+  const { bySlug } = H.buildHouses(R("ashore-test"), registry);
+  assert.deepEqual([...bySlug.keys()], ["ashore-house"], "the fold is unchanged: only a house with somebody ashore gets a page");
+  const declared = (slug) => { const h = bySlug.get(H.housePath(slug)); return h && h.slug === slug ? h : null; };
+  const publicName = (slug) => { const rows = registry.households; const name = Object.hasOwn(rows, slug) ? rows[slug]?.name : null; return typeof name === "string" ? name : null; };
+  assert.deepEqual(H.creditHouse("hh:brass-hollow", declared, publicName), { name: "Kettle Yard", href: null }, "its own public name, and no link (no page)");
+  assert.deepEqual(H.creditHouse("hh:lower-case-hollow", declared, publicName), { name: "Tin Kettle Row", href: null }, "a raw lowercase name is title-cased, as the nameplate does");
+  assert.deepEqual(H.creditHouse("hh:nameless-hollow", declared, publicName), { name: "Nameless Hollow", href: null }, "no name of its own: the key's");
+  assert.deepEqual(H.creditHouse("hh:ashore-house", declared, publicName), { name: "Ashore House", href: "/households/ashore-house/" }, "a house with a page is as before");
+  assert.deepEqual(H.creditHouse("hh:unknown-hollow", declared, publicName), { name: "Unknown Hollow", href: null }, "a house the build hasn't read: the key's name, as before");
+  assert.equal(H.creditHouse("hh:constructor", declared, publicName).name, "Constructor", "a key that is an object's own property name reads no inherited value");
+  for (const v of ["hh:brass-hollow", "hh:nameless-hollow", "hh:ashore-house"]) assert.equal(JSON.stringify(H.creditHouse(v, declared, publicName)).includes("PRIVATE_SENTINEL"), false, `${v}: never the private human`);
+  // the real lookup reads the registry's `name` field alone, and the card passes it
+  const { readFileSync } = await import("node:fs");
+  const lib = readFileSync(new URL("../src/lib/household.mjs", import.meta.url), "utf8");
+  const line = lib.split("\n").find((l) => l.startsWith("export const registeredName"));
+  assert.ok(line, "household.mjs exports registeredName");
+  assert.match(line, /rows\[slug\]\?\.name/); assert.doesNotMatch(line, /human|\.\.\./, "it never reads or spreads the row");
+  assert.match(readFileSync(new URL("../src/components/SparkCard.astro", import.meta.url), "utf8"), /creditHouse\(s\?\.credit\?\.household, declaredHouse, registeredName\)/);
+});
