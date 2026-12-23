@@ -1,0 +1,446 @@
+// world-cockpit-speech-browser.test.mjs — POS-1517: the World page's encounter cockpit, RENDERED on the built site with physical input: the human's
+// chat line wears UI-9's speak-beside box, and the recent-speech feed names a household's human as the World's shared reader does.
+//
+//   run-heavy node --test test/world-cockpit-speech-browser.test.mjs      (a browser test is a heavy run: CRAFT/LANE-DISCIPLINE, STAR-223)
+//
+// THE RULING (CORE-122, Darko: "I agree with all of the calls"): the box says "Speaking beside Kogane, in the Swallets"; a human's line says
+// "DARKO, of Starforge · beside Kogane". UI-9's calls (speak-beside.mjs's head): opening the box writes no presence (the place is the apex's bare
+// read), and with no World Act As choice the box says "choose a resident" and sends nothing until one is chosen.
+//
+// WHY A BUILT PAGE: the cockpit's real caller is src/components/WorldCockpit.astro on the World page (its boot read, its dispatch, its readPlace and
+// its conversations read), mounted over the staged World viewer, so this serves dist-town/ and lets the page boot as it does. THE TOWN IS INVENTED, in
+// the browser's own requests (every /api/* is answered here; nothing else leaves): a key holding Tern Hollow's two residents, moss-tern and ink-wren,
+// with its human Rowan standing in an invented portal's encounter; the apex's bare read of each resident; and the conversations door's recent lines.
+// INPUT IS SAID AS IT IS: "press" is a physical mouse click (1440) or touch tap (390), "key" is a physical key, "Tab" is the real key; a step that
+// sets focus or a value from script says "programmatic" in its own words. POS1517_SHOTS=<dir> saves the pictures.
+// WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
+
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const DIST = join(ROOT, "dist-town");
+const SKIP = existsSync(join(DIST, "world", "index.html")) ? false : "no built pages (dist-town/): nothing to render";
+const SHOTS = process.env.POS1517_SHOTS || null;
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
+function serveDist() {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent((req.url || "/").split("?")[0]);
+    let file = normalize(join(DIST, p));
+    if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403); return res.end(); }
+    try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
+    if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || (p.endsWith("/") ? MIME[".html"] : "application/octet-stream") });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+// ── the invented town ──
+const HUMAN = "rowan-invented";
+const ME = { handles: ["moss-tern", "ink-wren"], verified_github: { login: HUMAN, id: 990001 } };
+const PORTAL = { id: "tern-hollow/the-reed-ring", value: "tern-hollow/the-reed-ring", space: "arena" };
+const entry = (action, fields) => ({ action, blurb: null, blurb_from: `tern-hollow/${action}`, from: "tern-hollow/resident", class: "resident", fields, via: "ambient", channel: "ambient", grant: "yours" });
+const ANSWER = {
+  standpoint: { x: 812, y: -240, stance: "embodied-human", portal: PORTAL },
+  within: [{ id: PORTAL.id, by: "tern-hollow" }],
+  nearby: [],
+  actions: [
+    entry("say", { text: { type: "string", description: "what you say, at most 500 characters" }, reply_to: { type: "string", description: "the say you answer: its act number, or { handle, at }" } }),
+    entry("walk", { mark_id: { type: "string", description: "walk to this mark's ground" } }),
+  ],
+  encounter: { id: PORTAL.id, round: 1, turn: HUMAN, order: [
+    { id: "tern-hollow/the-heron", kind: "creature", label: "the heron", initiative: 15 },
+    { id: HUMAN, kind: "human", label: "Rowan", initiative: 12, hp: { now: 10, max: 10 }, you: true },
+    { id: "moss-tern", kind: "resident", label: "moss-tern", initiative: 9, hp: { now: 10, max: 10 } },
+  ] },
+  encounter_detail: { phase: "afoot", live: true, space: "arena", adversary: { id: "tern-hollow/the-heron", hp: 20, of: 20, body: "A grey heron, very still." } },
+};
+// where the apex's bare read says each resident stands (`you.here`, `you.at`)
+const PLACES = { "moss-tern": { here: "the Swallets", at: { x: 812, y: -240 } }, "ink-wren": { here: "aboard the Post Office", at: { x: 400, y: 90 } } };
+const OUT_OF_ROOM = "say 71001 is not in a conversation you can hear from where you stand";
+const MIN = 60_000;
+// one clock for the whole file, so a line read twice is the same line (the feed keys a say by its moment)
+const T0 = Date.now() - 2 * MIN;
+const v = (id, handle, said, k, over = {}) => ({ id, handle, standing: "resident", said, at: new Date(T0 + k * 1000).toISOString(), at_ms: T0 + k * 1000, x: 812, y: -240, circle: 71001, ...over });
+function voices(extra = []) {
+  const ROWAN = { speaker: "Rowan, of Tern Hollow", town_name: "Rowan", pronouns: "they/them", house: "Tern Hollow", house_slug: "tern-hollow" };
+  return [
+    v(71001, "pica", "Has anyone seen the heron move?", 1),
+    v(71002, "human-of-tern-hollow", "Not since the bell.", 2, { reply_to: 71001, ...ROWAN, beside: "moss-tern" }),
+    v(71003, "human-of-tern-hollow", "This one was said before the shoulder was kept.", 3, { reply_to: 71001, ...ROWAN }),
+    v(71004, "human-of-lantern-row", "Lantern Row's human, with no town name set.", 4, { speaker: "the human of Lantern Row", house: "Lantern Row", house_slug: "lantern-row" }),
+    v(71005, "human-of-reed-end", "A line the office could not present.", 5),
+    // the registry unread but the say's shoulder recorded: the office serves `beside` alone (speaker-line.mjs § lineSpeaker)
+    v(71006, "human-of-reed-end", "A shoulder kept while the registry was unread.", 6, { beside: "reed-warbler" }),
+    ...extra,
+  ];
+}
+/** The invented office. `acts` records every POST; `opts.refuse` makes the next act's answer a refusal of that kind. */
+function office(method, path, body, opts) {
+  const u = new URL(path, "http://x");
+  if (method === "GET" && u.pathname === "/api/me") return [200, ME];
+  if (method === "GET" && u.pathname === "/api/world/apex") {
+    const h = u.searchParams.get("handle");
+    if (u.searchParams.get("read_shape") === "v2") return PLACES[h] ? [200, { oriented: true, you: { handle: h, ...PLACES[h] } }] : [403, { defect: `"${h}" is not a resident of your household` }];
+    return [200, ANSWER];
+  }
+  if (method === "POST" && u.pathname === "/api/world/apex") {
+    let env = null; try { env = JSON.parse(body ?? "null"); } catch { /* not JSON */ }
+    if (env && env.read) return [200, { read: env.read, terms: null }];
+    if (opts.refuse === "room" && env?.args?.reply_to) return [422, { error: "bounce", code: 422, defect: OUT_OF_ROOM, hint: "reply from where that conversation can hear you" }];
+    if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
+    return [200, { did: env?.do ?? null, said: { id: 71010 } }];
+  }
+  if (method === "GET" && u.pathname === "/api/world/conversations") return [200, { now: Date.now(), fade_minutes: 30, live: [{ id: "t1-the-swallets", live: true, place: "the Swallets", at: { x: 812, y: -240 }, voices: voices(opts.extra) }], closed: [] }];
+  if (method === "GET" && /^\/api\/residents\/[a-z0-9-]+$/.test(u.pathname)) {
+    const handle = u.pathname.split("/").pop();
+    // a face that lands LATE: the card is held until the test lets it go, and then names a picture (so the feed's face changes)
+    if (opts.holdFaces) return new Promise((ok) => opts.heldFaces.push(() => ok([200, { handle, profile: { avatar: "face.png" } }])));
+    return [200, { handle, profile: { avatar: null } }];
+  }
+  return [404, { error: "bounce", code: 404, defect: "not in this invented office" }];
+}
+
+async function openPage(b, base, { width, height, mobile, actAs, holdFaces = false }) {
+  const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => b.send(m, p, sessionId);
+  await S("Page.enable"); await S("Runtime.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+  if (mobile) await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  // signed in (a fresh token), with the World page's Act As choice as the test sets it, or none
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 }));
+    ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as"); localStorage.removeItem("pm.world.last_resident");`} } catch {}` });
+  await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+  const calls = [];
+  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [] };
+  const listener = (m) => {
+    if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = m.params;
+    const u = new URL(request.url);
+    if (u.origin === base && u.pathname.startsWith("/api/")) {
+      calls.push({ method: request.method, path: u.pathname + u.search, body: request.postData ?? null, at: Date.now() });
+      // an answer may be held (a promise), so a test can let it land when it chooses
+      return Promise.resolve(office(request.method, u.pathname + u.search, request.postData ?? null, opts)).then(([status, value]) =>
+        S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
+          body: Buffer.from(JSON.stringify(value)).toString("base64") })).catch(() => {});
+    }
+    (u.origin === base ? S("Fetch.continueRequest", { requestId }) : S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
+  };
+  b.listeners.push(listener);
+  const evalJs = async (expression) => {
+    const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+    return r.result.value;
+  };
+  const until = async (expr, what, ms = 40_000) => {
+    const end = Date.now() + ms;
+    for (;;) { let v = null; try { v = await evalJs(expr); } catch { v = null; } if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 100)); }
+  };
+  const settle = () => evalJs(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`);
+  const point = async (expr, what) => {
+    await settle();
+    const c = await evalJs(`(() => { const e = ${expr}; if (!e || !e.getClientRects().length) return null; e.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      const r = e.getClientRects()[0]; const x = r.left + Math.min(r.width / 2, 14), y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { x, y, hit: !!hit && (hit === e || e.contains(hit)), over: hit ? hit.outerHTML.slice(0, 160) : "nothing", box: [r.left, r.top, r.width, r.height].map(Math.round) }; })()`);
+    assert.ok(c?.hit, `${what} is not under its own point: ${JSON.stringify(c)}`);
+    return c;
+  };
+  /** a physical press: a touch tap on a phone, a mouse click at a desk */
+  const press = async (expr, what) => {
+    const c = await point(expr, what);
+    if (mobile) { await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y }] }); await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
+    else for (const type of ["mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
+    await settle();
+  };
+  const hover = async (expr, what) => { const c = await point(expr, what); await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y }); };
+  const key = async (k, code, vk) => {
+    await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk });
+    if (k === "Enter") await S("Input.dispatchKeyEvent", { type: "char", text: "\r", key: k, code, windowsVirtualKeyCode: vk });
+    await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+    await settle();
+  };
+  /** physical typing: the keyboard's text input, as an IME or a keyboard puts it in */
+  const type = async (text) => { await S("Input.insertText", { text }); await settle(); };
+  const tabTo = async (expr, what, max = 120) => {
+    for (let i = 1; i <= max; i++) { await key("Tab", "Tab", 9); if (await evalJs(`document.activeElement === (${expr})`)) return i; }
+    throw new Error(`${what}: never reached with Tab`);
+  };
+  const shot = async (name) => {
+    if (!SHOTS) return;
+    await settle();
+    const { data } = await S("Page.captureScreenshot", { format: "png" });
+    mkdirSync(SHOTS, { recursive: true });
+    writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+  };
+  await S("Page.navigate", { url: `${base}/world/` });
+  return { S, evalJs, until, press, hover, key, type, tabTo, shot, calls, opts, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+}
+
+let browser = null, server = null, base = null;
+async function ready() {
+  if (!server) { server = await serveDist(); base = `http://127.0.0.1:${server.address().port}`; }
+  if (!browser) { const chrome = findChrome(); assert.ok(chrome, "no Chrome to render with: a browser test must not pass without one"); browser = await launch(chrome); }
+  return browser;
+}
+after(async () => { await browser?.close(); server?.close(); });
+
+const Q = {
+  cockpit: `document.querySelector("[data-pmc]")`,
+  humanFace: `document.querySelector('.pmc-face[data-actor="human:self"]')`,
+  saySlot: `document.querySelector('.pmc-slot[data-action="say"]')`,
+  chat: `document.querySelector(".pmc-chat")`,
+  line: `document.querySelector(".pmc-chat [data-field]")`,
+  row: `document.querySelector(".pmc-chat [data-beside-row]")`,
+  words: `document.querySelector(".pmc-chat [data-beside-words]")`,
+  pick: `document.querySelector(".pmc-chat [data-beside-pick]")`,
+  said: `document.querySelector(".pmc-chat .pmc-said")`,
+};
+const acts = (calls) => calls.filter((c) => c.method === "POST" && c.path.startsWith("/api/world/apex")).map((c) => JSON.parse(c.body)).filter((e) => e && e.do);
+/** every request the page made from `i` on that could write: a POST carrying an act, or any say/listen door */
+const writesSince = (calls, i) => calls.slice(i).filter((c) => (c.method !== "GET" && !(c.body && JSON.parse(c.body)?.read)) || /\/world\/(say|hear|listen|stream)/.test(c.path));
+
+/** The viewer's first-visit tour opens on its own over a fresh profile; a physical Escape is how a visitor puts it away (as the settlement
+ *  notice's World test does). A tour that never opens is no failure here. */
+async function putTourAway(p) {
+  const scrim = `(() => { const s = document.querySelector(".wv-tour-scrim"); return !!s && s.getClientRects().length > 0 && getComputedStyle(s).display !== "none"; })()`;
+  const opened = await p.until(scrim, "the viewer's tour", 6_000).then(() => true, () => false);
+  if (!opened) return;
+  await p.key("Escape", "Escape", 27);
+  await p.until(`!${scrim}`, "the tour put away", 6_000);
+}
+
+async function openHumanSay(p) {
+  await p.until(Q.cockpit, "the cockpit to mount over the World page");
+  await putTourAway(p);
+  await p.until(Q.humanFace, "the human's face in the dock");
+  if (!(await p.evalJs(`${Q.humanFace}.getAttribute("aria-pressed") === "true"`))) await p.press(Q.humanFace, "the human's face");
+  await p.until(Q.saySlot, "the SAY seat");
+  await p.press(Q.saySlot, "the SAY seat");
+  await p.until(Q.chat, "the human's chat line");
+}
+
+for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
+  test(`${vp.width}: the box defaults to the World page's Act As choice, says where the office says that resident stands, writes no presence on opening, and sends that resident as \`beside\``, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: "ink-wren" });
+    try {
+      await p.until(Q.cockpit, "the cockpit");
+      const opened = p.calls.length;
+      await openHumanSay(p);
+      await p.until(`${Q.words}?.textContent.includes("aboard the Post Office")`, "the place from the bare read");
+      assert.equal(await p.evalJs(`${Q.words}.textContent.trim()`), "Speaking beside ink-wren, aboard the Post Office", "the ruled sentence, with the office's place words");
+      assert.equal(await p.evalJs(`${Q.pick}.value`), "ink-wren", "the default is the Act As choice (not the key's first resident)");
+      assert.deepEqual(await p.evalJs(`[...${Q.pick}.options].map((o) => o.value)`), ["moss-tern", "ink-wren"], "the switch offers the household's residents, and no pending option once one is chosen");
+      assert.ok(await p.evalJs(`!!${Q.row}.querySelector(".pmc-face-sm")`), "with the resident's small face");
+      // NO PRESENCE: from the page's settle through opening the box, nothing that writes; the box's one ask is the bare read
+      assert.deepEqual(writesSince(p.calls, opened), [], "opening the box wrote nothing: no act, no say, no listen");
+      assert.ok(p.calls.slice(opened).some((c) => c.method === "GET" && c.path === "/api/world/apex?handle=ink-wren&read_shape=v2"), "the place came from the apex's bare read of the chosen resident");
+      await p.shot(`${vp.name}-box-act-as-choice`);
+      // physical typing and a physical Enter
+      await p.press(Q.line, "the chat line");
+      await p.type("The heron has not moved.");
+      const before = acts(p.calls).length;
+      await p.key("Enter", "Enter", 13);
+      await new Promise((r) => setTimeout(r, 400));
+      const sent = acts(p.calls).slice(before);
+      assert.equal(sent.length, 1, "one say left");
+      assert.deepEqual(sent[0], { do: "say", args: { text: "The heron has not moved." }, as: "human", handle: "moss-tern", beside: "ink-wren" }, "as the human, beside the chosen resident, from the seat");
+    } finally { await p.close(); }
+  });
+
+  test(`${vp.width}: no Act As choice — the box says "choose a resident", a line waits with its words kept, and the chosen resident (switched by physical input) is what is sent`, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: null });
+    try {
+      await openHumanSay(p);
+      assert.equal(await p.evalJs(`${Q.pick}.value`), "", "nobody chosen");
+      assert.equal(await p.evalJs(`${Q.pick}.selectedOptions[0].textContent`), "choose a resident");
+      assert.match(await p.evalJs(`${Q.words}.textContent`), /^Choose which of your residents you speak beside/);
+      assert.equal(await p.evalJs(`document.querySelector(".pmc-chat [data-chat-keys]").textContent`), "esc close", "no send key is offered while nothing can be sent");
+      assert.equal(p.calls.filter((c) => /read_shape=v2/.test(c.path)).length, 0, "no resident, no place asked: the office's own pick is never fished for");
+      await p.shot(`${vp.name}-box-no-choice`);
+      await p.press(Q.line, "the chat line");
+      await p.type("Waiting for a shoulder.");
+      const before = acts(p.calls).length;
+      await p.key("Enter", "Enter", 13);
+      await p.until(Q.said, "the reason the line waited");
+      assert.equal(await p.evalJs(`${Q.said}.textContent.trim()`), "choose a resident to speak beside — nothing was said.");
+      assert.equal(acts(p.calls).length, before, "nothing was sent");
+      assert.equal(await p.evalJs(`${Q.line}.value`), "Waiting for a shoulder.", "the draft is kept");
+      assert.equal(await p.evalJs(`document.activeElement === ${Q.pick}`), true, "focus moved to the switch (programmatic: the page's own focus, after the refused Enter)");
+      await p.shot(`${vp.name}-box-no-choice-refused`);
+      // the switch: on a desk, a physical arrow key on the focused select; on a phone, the select's value set (programmatic: a native picker
+      // sheet is the platform's, not the page's) and its change event, which is what the sheet's choice fires
+      if (!vp.mobile) {
+        await p.key("ArrowDown", "ArrowDown", 40);
+      } else {
+        await p.evalJs(`(() => { const s = ${Q.pick}; s.value = "moss-tern"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+      }
+      await p.until(`${Q.pick}?.value === "moss-tern"`, "moss-tern chosen");
+      await p.until(`${Q.words}?.textContent.includes("in the Swallets")`, "the new place");
+      assert.equal(await p.evalJs(`${Q.words}.textContent.trim()`), "Speaking beside moss-tern, in the Swallets");
+      assert.equal(await p.evalJs(`${Q.line}.value`), "Waiting for a shoulder.", "the draft survived the switch");
+      assert.equal(await p.evalJs(`${Q.said} === null`), true, "the reason went with the choice");
+      assert.equal(await p.evalJs(`localStorage.getItem("pm.world.act_as")`), null, "the box's choice wrote no Act As");
+      assert.equal(await p.evalJs(`${Q.humanFace}.getAttribute("aria-pressed")`), "true", "and moved no one: the human still acts");
+      await p.shot(`${vp.name}-box-switched`);
+      await p.press(Q.line, "the chat line");
+      await p.key("Enter", "Enter", 13);
+      await new Promise((r) => setTimeout(r, 400));
+      const sent = acts(p.calls).slice(before);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].beside, "moss-tern", "the switched resident is the one sent");
+      assert.equal(sent[0].as, "human");
+    } finally { await p.close(); }
+  });
+
+  test(`${vp.width}: a reply refused by the office as out of the room says "<name> isn't in this room."; any other refusal keeps the office's words; the draft comes back`, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: "moss-tern" });
+    try {
+      await openHumanSay(p);
+      await new Promise((r) => setTimeout(r, 1500));   // the first voices read
+      const hasReply = await p.evalJs(`(() => { const b = document.querySelector("[data-feed-reply]"); return !!b && b.getClientRects().length > 0; })()`);
+      if (hasReply) {
+        await p.press(`document.querySelector("[data-feed-reply]")`, "a line's reply");
+      } else {
+        // a phone has no rail (the viewer hides it below 720px), so the reply target comes by the page's own event (programmatic, labelled)
+        await p.evalJs(`window.dispatchEvent(new CustomEvent("pm:reply-target", { detail: { id: 71001, handle: "pica", said: "Has anyone seen the heron move?" } })), true`);
+      }
+      await p.until(`document.querySelector(".pmc-chat [data-reply-target]")`, "the reply target on the line");
+      p.opts.refuse = "room";
+      await p.press(Q.line, "the chat line");
+      await p.type("Over here, by the reeds.");
+      await p.key("Enter", "Enter", 13);
+      await p.until(`${Q.said}?.textContent.includes("isn't in this room")`, "the out-of-room words");
+      assert.equal(await p.evalJs(`${Q.said}.textContent.trim()`), "moss-tern isn't in this room. Nothing was said.");
+      assert.equal(await p.evalJs(`${Q.line}.value`), "Over here, by the reeds.", "the draft came back");
+      assert.ok(await p.evalJs(`!!document.querySelector(".pmc-chat [data-reply-target]")`), "and the reply target is kept");
+      assert.equal(await p.evalJs(`${Q.pick}.value`), "moss-tern", "and the choice");
+      assert.equal(acts(p.calls).at(-1).beside, "moss-tern");
+      await p.shot(`${vp.name}-box-not-in-room`);
+      p.opts.refuse = "other";
+      await p.press(Q.line, "the chat line");
+      await p.key("Enter", "Enter", 13);
+      await p.until(`${Q.said}?.textContent.includes("the reed ring is quiet")`, "the office's own words");
+      assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /isn't in this room/, "only the office's out-of-room refusal is reworded");
+    } finally { await p.close(); }
+  });
+
+  test(`${vp.width}: the recent-speech feed names a household's human as the shared reader does — "Name, of House", pronouns on hover and tap, "· beside X" only where recorded — and leaves a resident's row as it was`, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: "moss-tern" });
+    try {
+      await p.until(Q.cockpit, "the cockpit");
+      await putTourAway(p);
+      const lines = await p.until(`document.querySelectorAll(".pmc-fline.is-say").length >= 6`, "the feed's spoken lines", 20_000).then(() => true, () => false);
+      const shown = await p.evalJs(`(() => { const s = document.querySelector(".wv .wv-activity"); return !!s && s.getClientRects().length > 0 && getComputedStyle(s).display !== "none" && getComputedStyle(s).visibility !== "hidden"; })()`);
+      if (!lines) {
+        // no feed list at all: only where the viewer gives the cockpit no rail to draw into (a phone, below 720px)
+        assert.equal(vp.mobile, true, `the desktop feed drew no lines (rail ${shown ? "shown" : "absent or hidden"})`);
+        assert.equal(shown, false, "a phone with a visible rail would have drawn the feed");
+        await p.shot(`${vp.name}-feed-no-rail`);
+        return;
+      }
+      const row = (said) => `[...document.querySelectorAll(".pmc-fline.is-say")].find((li) => li.querySelector(".said")?.textContent === ${JSON.stringify(said)})`;
+      const read = (said) => p.evalJs(`(() => { const li = ${row(said)}; if (!li) return null; const who = li.querySelector(".who"); const b = li.querySelector(".pmc-beside");
+        return { tag: who?.tagName, name: who?.textContent, title: who?.getAttribute("title"), pron: li.querySelector(".pmc-pronouns")?.textContent ?? null,
+          beside: b ? [...b.childNodes].filter((n) => !n.classList?.contains("pmc-face-sm")).map((n) => n.textContent).join("").replace(/\\s+/g, " ").trim() : null,
+          face: !!b?.querySelector(".pmc-face-sm") }; })()`);
+      assert.deepEqual(await read("Not since the bell."), { tag: "BUTTON", name: "Rowan, of Tern Hollow", title: "they/them", pron: null, beside: "· beside moss-tern", face: true }, "the ruled line, with its recorded shoulder and its face (a letter: no picture)");
+      assert.deepEqual(await read("This one was said before the shoulder was kept."), { tag: "BUTTON", name: "Rowan, of Tern Hollow", title: "they/them", pron: null, beside: null, face: false }, "no recorded shoulder: none drawn, never guessed");
+      assert.deepEqual(await read("Lantern Row's human, with no town name set."), { tag: "SPAN", name: "the human of Lantern Row", title: null, pron: null, beside: null, face: false }, "the office's fallback name; no pronouns, so no button");
+      assert.deepEqual(await read("A line the office could not present."), { tag: "SPAN", name: "human-of-reed-end", title: null, pron: null, beside: null, face: false }, "nothing served: the canonical handle, as before");
+      assert.deepEqual(await read("A shoulder kept while the registry was unread."), { tag: "SPAN", name: "human-of-reed-end", title: null, pron: null, beside: "· beside reed-warbler", face: true }, "the registry unread, the shoulder recorded: the handle, and the recorded shoulder kept");
+      assert.deepEqual(await read("Has anyone seen the heron move?"), { tag: "SPAN", name: "pica", title: null, pron: null, beside: null, face: false }, "a resident's row, as it always was");
+      assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 0, "pronouns are on no line until asked for");
+      if (!shown) {
+        // the viewer hides its rail below 720px: the feed is in the page but not on screen, and nothing here makes a phone feed
+        assert.equal(vp.mobile, true, "only a phone hides the rail");
+        await p.shot(`${vp.name}-feed-rail-hidden`);
+        return;
+      }
+      const btn = `${row("Not since the bell.")}.querySelector("button.who")`;
+      await p.hover(btn, "Rowan's name");
+      assert.equal(await p.evalJs(`${btn}.title`), "they/them", "a hover shows the title");
+      await p.press(btn, "Rowan's name");
+      await p.until(`${row("Not since the bell.")}.querySelector(".pmc-pronouns")`, "the pronouns said beside the name");
+      assert.equal(await p.evalJs(`${row("Not since the bell.")}.querySelector(".pmc-pronouns").textContent`), "(they/them)");
+      assert.equal(await p.evalJs(`${btn}.getAttribute("aria-expanded")`), "true");
+      assert.equal(await p.evalJs(`${btn}.textContent`), "Rowan, of Tern Hollow", "never part of the name");
+      assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 1, "on that line only, not every line");
+      await p.shot(`${vp.name}-feed-pronouns-open`);
+      await p.press(btn, "Rowan's name, again");
+      assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 0, "a second tap closes them");
+      if (!vp.mobile) {
+        // the keyboard: a physical Tab reaches the name, and Enter opens the pronouns; the focus stays on the name through the redraw
+        const second = `${row("This one was said before the shoulder was kept.")}.querySelector("button.who")`;
+        await p.tabTo(second, "the second human line's name");
+        await p.key("Enter", "Enter", 13);
+        await p.until(`${row("This one was said before the shoulder was kept.")}.querySelector(".pmc-pronouns")`, "pronouns by the keyboard");
+        assert.equal(await p.evalJs(`document.activeElement === ${second}`), true, "focus kept on the name");
+      }
+    } finally { await p.close(); }
+  });
+}
+
+// ── the pronouns button's focus through the feed's ORDINARY redraws (the FIX round) ──
+// The feed's list is rewritten whenever a line arrives or a face lands, not only on a tap. A reader who reached a human's name by Tab must find
+// the focus on that same entry's new button afterwards, with its pronouns' open state and the feed's scroll kept. Desktop only: below 720px the
+// viewer hides the rail the feed is drawn in. The list's rewrites are counted by a MutationObserver the test installs (observation only).
+test("1440: a human's name reached by Tab keeps its focus through the feed's ordinary redraws — a new live line, then a late face — and Enter still opens its pronouns", { skip: SKIP, timeout: 120_000 }, async () => {
+  const p = await openPage(await ready(), base, { width: 1440, height: 900, mobile: false, actAs: "moss-tern", holdFaces: true });
+  try {
+    const rowOf = (said) => `[...document.querySelectorAll(".pmc-fline.is-say")].find((li) => li.querySelector(".said")?.textContent === ${JSON.stringify(said)})`;
+    const SAID = "This one was said before the shoulder was kept.";
+    const name = `${rowOf(SAID)}?.querySelector("button.who")`;
+    const feedGap = `(() => { const s = document.querySelector(".wv .wv-activity"); return s ? { top: Math.round(s.scrollTop), gap: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight) } : null; })()`;
+    await p.until(Q.cockpit, "the cockpit");
+    await putTourAway(p);
+    await p.until(`document.querySelectorAll(".pmc-fline.is-say").length >= 6`, "the feed's spoken lines", 20_000);
+    await p.evalJs(`(() => { window.__feedRewrites = 0; const list = document.querySelector("[data-pmc-feed-list]");
+      new MutationObserver((rs) => { if (rs.some((r) => r.type === "childList" && r.target === list)) window.__feedRewrites++; }).observe(list, { childList: true }); return true; })()`);
+    // physical Tab, key by key, until the name has the focus
+    await p.tabTo(name, "the human's name");
+    await p.evalJs(`(window.__nameBefore = ${name}, true)`);
+    const before = await p.evalJs(feedGap);
+
+    // ① a new live line: the office's next conversations answer carries it, and the feed's poll brings it in
+    p.opts.extra = [v(71007, "pica", "The heron has moved.", 7)];
+    await p.until(`!!${rowOf("The heron has moved.")}`, "the new line in the feed", 20_000);
+    assert.ok(await p.evalJs(`window.__feedRewrites >= 1`), "the feed's list was rewritten");
+    assert.equal(await p.evalJs(`${name} !== window.__nameBefore`), true, "so the name's button is a new node");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "and the focus is on the SAME entry's new button");
+    const after = await p.evalJs(feedGap);
+    if (before && after) {
+      if (before.gap <= 24) assert.ok(after.gap <= 24, `a feed that was following still follows (${JSON.stringify({ before, after })})`);
+      else assert.equal(after.top, before.top, "a feed scrolled up holds still");
+    }
+
+    // a physical Enter on the kept focus opens the pronouns on that line, in place
+    await p.key("Enter", "Enter", 13);
+    await p.until(`${rowOf(SAID)}?.querySelector(".pmc-pronouns")`, "the pronouns opened by Enter");
+    assert.equal(await p.evalJs(`${rowOf(SAID)}.querySelector(".pmc-pronouns").textContent`), "(they/them)");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "the focus stays on the name");
+
+    // ② a late face: the held cards land with a picture, the cockpit repaints, and the feed is rewritten again
+    const rewrites = await p.evalJs(`window.__feedRewrites`);
+    assert.ok(p.opts.heldFaces.length > 0, "the faces' cards were asked and are being held");
+    for (const go of p.opts.heldFaces.splice(0)) go();
+    await p.until(`window.__feedRewrites > ${rewrites}`, "the feed's redraw for the late face", 15_000);
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true, "the focus survives the face's redraw too");
+    assert.equal(await p.evalJs(`!!${rowOf(SAID)}.querySelector(".pmc-pronouns")`), true, "and the pronouns stay open");
+    assert.equal(await p.evalJs(`${name}.getAttribute("aria-expanded")`), "true");
+    assert.equal(await p.evalJs(`document.querySelectorAll(".pmc-pronouns").length`), 1, "on that line only");
+
+    // ③ the same name is still usable: Enter closes them
+    await p.key("Enter", "Enter", 13);
+    await p.until(`!${rowOf(SAID)}?.querySelector(".pmc-pronouns")`, "the pronouns closed by Enter");
+    assert.equal(await p.evalJs(`document.activeElement === ${name}`), true);
+  } finally { await p.close(); }
+});

@@ -457,7 +457,8 @@ test("an act names the SELECTED resident's standing, not the key's first handle"
   // Caught the moment the human could fight at all: the door refused a human's
   // strike in the candle vault with "not afforded where you stand", correctly —
   // the act had oriented from a looking-room that grants no arena verbs.
-  assert.match(mount, /const res = await o\.dispatch\(dispatchEnvelope\(\{ action, args, acting: state\.acting, handle: seat\(\) \}\)\);/,
+  // (POS-1517: the human's spoken line also carries its shoulder, `beside`, beside the seat; the seat is unchanged)
+  assert.match(mount, /const res = await o\.dispatch\(dispatchEnvelope\(\{ action, args, acting: state\.acting, handle: seat\(\)(, beside)? \}\)\);/,
     "the act carries the seat, not the first handle the key happens to list");
   assert.doesNotMatch(mount, /handle: orientingHandle\(o\.me\)/,
     "and the old first-handle rule is gone from the dispatch entirely");
