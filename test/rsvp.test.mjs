@@ -19,6 +19,7 @@ import {
   BUDGET_DEFAULT, BUDGET_MAX, OPEN_PHASES, SECRET_LINE, REBUILD_LINE,
 } from "../src/lib/rsvp.mjs";
 import { eventsOf, eventParams } from "../src/lib/calendar.mjs";
+import { identityProvider } from "../src/lib/resident-identity.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (...p) => readFileSync(join(ROOT, ...p), "utf8");
@@ -285,6 +286,7 @@ class El {
   set className(v) { this.attrs.class = v; } get className() { return this.attrs.class ?? ""; }
   set textContent(v) { this.children = [{ text: String(v) }]; }
   get textContent() { return this.children.map((c) => (c.text !== undefined ? c.text : c.textContent)).join(""); }
+  querySelector(sel) { const c = sel.replace(/^\./, ""); return this.find((n) => n !== this && n.className.split(" ").includes(c)); }
   find(pred) { if (pred(this)) return this; for (const c of this.children) { const f = c instanceof El ? c.find(pred) : null; if (f) return f; } return null; }
 }
 const DOC = { createElement: (t) => new El(t), createTextNode: (t) => ({ text: String(t) }) };
@@ -517,4 +519,66 @@ test("FACET 3rd · a sign-in with residents fills the choice, shows the form and
   assert.deepEqual(await run({ handles: ["leo-hart"] }), ["one", "form", ["leo-hart"]]);
   assert.deepEqual(await run({ residents: [] }), ["none", "none"]);
   assert.deepEqual(await run({ visitor: true, handles: ["x"] }), ["none", "none"], "a visitor holds no resident");
+});
+
+// ── POS-1722 · KOGANE AND EMILY'S K3 NOTES (week 52's test walk, Discussion #100) ───────────────────────────────────────────────────────────
+// (1) A page reader that takes only a button's own text read "Take back my RSVP ()": each button now says its visible words as its label too.
+// (2) After a refresh or a sign-in, "I'm coming" stood beside "Take back my RSVP" with nothing saying the resident was already on the list.
+// CAN FAIL: the first three arms fail at 76a24825 (no label, no line). The last holds the new line to the rule the buttons already keep, and fails if
+// the line is written before the late-list check. The mentions here are the site's real ones, from INVENTED faces.
+const FACES_1722 = { "ada-test": { name: "Ada Vale" }, "bram-test": { name: "Bram", accent: "#c7893f" }, "ada-two-test": { name: "Ada Vale" }, "long-test": { name: "L".repeat(60) } };
+const mentionOf = identityProvider(DOC, () => FACES_1722, { toFace: (f) => f });
+const nameOf1722 = (h) => mentionOf(h, { link: false });
+// what a person sees on the button: its text without the picture's initial, which is aria-hidden
+const visible = (n) => (n.text !== undefined ? n.text : n.getAttribute("aria-hidden") === "true" ? "" : n.children.map(visible).join(""));
+const painted1722 = async (mine, onList, nameOf = nameOf1722) => {
+  const box = new El("div"), list = new El("div"), listed = new El("p");
+  let answer = onList;
+  const painter = need("leavePainter")({ doc: DOC, box, list, listed, readList: async () => { if (answer instanceof Error) throw answer; return answer; }, nameOf, onPress() {} });
+  await painter.paint(mine);
+  return { box, list, listed, painter, say: (a) => { answer = a; }, labels: () => list.children.map((b) => b.getAttribute("aria-label")), seen: () => list.children.map(visible) };
+};
+
+test("POS-1722 · each take-back button's label is exactly the words it shows, for one resident, for several, and for one the faces don't name", async () => {
+  const one = await painted1722(["ada-test"], ["ada-test", "someone-else-test"]);
+  assert.deepEqual(one.labels(), ["Take back my RSVP (Ada Vale)"]);
+  assert.deepEqual(one.labels(), one.seen(), "the label is the visible words");
+  const two = await painted1722(["ada-test", "bram-test", "nobody-test"], ["ada-test", "bram-test", "nobody-test"]);
+  assert.deepEqual(two.labels(), ["Take back Ada Vale's RSVP", "Take back Bram's RSVP", "Take back nobody-test's RSVP"], "each its own resident; no face: the plain handle, as shown");
+  assert.deepEqual(two.labels(), two.seen());
+  const floor = await painted1722(["ada-test"], ["ada-test"], () => { throw new Error("no faces"); });
+  assert.deepEqual([floor.labels(), floor.seen()], [["Take back my RSVP (ada-test)"], ["Take back my RSVP (ada-test)"]], "a drawing that throws keeps the handle in both");
+  const long = await painted1722(["long-test"], ["long-test"]);
+  assert.deepEqual(long.labels(), long.seen(), "a shortened name is labelled as it is shown");
+});
+
+test("POS-1722 · two residents who show the same name still get two different labels, each beginning with the words on its button", async () => {
+  const twins = await painted1722(["ada-test", "ada-two-test", "bram-test"], ["ada-test", "ada-two-test", "bram-test"]);
+  assert.deepEqual(twins.labels(), ["Take back Ada Vale's RSVP (ada-test)", "Take back Ada Vale's RSVP (ada-two-test)", "Take back Bram's RSVP"]);
+  twins.labels().forEach((l, i) => assert.ok(l.startsWith(twins.seen()[i]), "the visible words come first"));
+});
+
+test("POS-1722 · the line names who is already on the list, from the office's list, and goes with the buttons", async () => {
+  const p = await painted1722(["ada-test", "bram-test", "ada-two-test"], ["bram-test", "ada-test"]);
+  assert.equal(visible(p.listed), "Already on the guest list: Ada Vale, Bram", "only the residents the office has on the list");
+  assert.equal(p.listed.find((n) => n.tagName === "A"), null, "drawn as the buttons draw them");
+  p.say(["bram-test"]); await p.painter.paint(["ada-test", "bram-test"]);
+  assert.equal(visible(p.listed), "Already on the guest list: Bram", "one taken back: the line follows");
+  p.say([]); await p.painter.paint(["ada-test", "bram-test"]);
+  assert.deepEqual([visible(p.listed), p.box.hidden], ["", true], "nobody on the list: no line");
+  p.say(["ada-test"]); await p.painter.paint(["ada-test"]);
+  p.say(new Error("office down")); await p.painter.paint(["ada-test"]);
+  assert.deepEqual([visible(p.listed), p.box.hidden], ["", true], "a list that can't be read says nothing, never a guess");
+  p.say(["ada-test"]); await p.painter.paint(["ada-test"]);
+  p.painter.clear();
+  assert.equal(visible(p.listed), "", "a sign-out takes the line with the buttons");
+});
+
+test("POS-1722 · a list that lands after a sign-out writes no line", async () => {
+  const box = new El("div"), list = new El("div"), listed = new El("p"), slow = later();
+  const painter = need("leavePainter")({ doc: DOC, box, list, listed, readList: () => slow.p, nameOf: nameOf1722, onPress() {} });
+  const first = painter.paint(["ada-test"]);
+  painter.clear(); slow.done(["ada-test"]);
+  assert.equal(await first, false);
+  assert.equal(visible(listed), "");
 });
