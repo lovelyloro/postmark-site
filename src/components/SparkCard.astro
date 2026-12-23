@@ -16,6 +16,8 @@ import { isRoomId, pictureOf, roomHref, roomIdOf, utcText } from "@/lib/calendar
 import { CATALOGUE_WORDS, sparkHref } from "@/lib/sparks.mjs";
 import { linkedText } from "@/lib/text-links.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { declaredHouse, registeredName } from "@/lib/household.mjs";
+import { creditHouse } from "@/lib/houses.mjs";
 
 interface Props {
   spark: any;
@@ -35,7 +37,8 @@ interface Props {
 const { spark: s, roll = new Set(), root = false, link = true, flares = true, eventLine = null, compact = false } = Astro.props;
 const pic = pictureOf(s);
 const by = typeof s?.credit?.by === "string" ? s.credit.by : null;
-const household = typeof s?.credit?.household === "string" ? s.credit.household : null;
+// the credited household by its name, linked to its page (POS-1604: never the raw `hh:` id; houses.mjs § creditHouse)
+const household = creditHouse(s?.credit?.household, declaredHouse, registeredName);
 const headline = typeof s?.body === "string" && s.body.trim() ? s.body.trim() : null;
 const recounting = typeof s?.recounting === "string" && s.recounting.trim() ? s.recounting.trim() : null;
 const rooms = Array.isArray(s?.rooms) ? s.rooms.map(roomIdOf).filter(isRoomId) : [];
@@ -81,7 +84,7 @@ const brief = compact && !pic && !!href;
     {recounting && <p class="spark-recounting" data-spark-recounting set:html={linkedText(recounting)} />}
     <p class="spark-credit" data-spark-credit>
       {by
-        ? <>by <ResidentMention handle={by} />{household && <span class="soft"> of {household}</span>}</>
+        ? <>by <ResidentMention handle={by} />{household && <span class="soft"> of {household.href ? <a href={household.href} data-spark-house>{household.name}</a> : <span data-spark-house>{household.name}</span>}</span>}</>
         : <span class="soft">credit not served</span>}
     </p>
     {!brief && s?.experienced_at && (
