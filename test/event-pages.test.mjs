@@ -1398,15 +1398,18 @@ test("BUILT · POS-1604: a Spark's credit names its credited household by its na
   assert.match(creditOf(cardOf(sparkPage(SORBET), SORBET)), SORBET_HOUSE, "the sorbet night's Spark names and links its house");
   // a Spark's own page (the big card, no whole-card link): the same name and page
   assert.match(creditOf(cardOf(sparkPage(SUPPER), SUPPER)), SUPPER_HOUSE, "the Spark's own page names and links its house");
-  // a `solo:` credit names no house; the resident's credit stands
+  // the pie argument's page draws the REGISTER's view of it (credited to the guests' house), not the event's (`solo:`): the register's house, unlinked.
+  // (A `solo:` credit, a resident in no house, names no house: houses.test.mjs; no page this fixture builds draws one.)
   const pie = creditOf(cardOf(sparkPage(PIE), PIE));
-  assert.match(pie, /by /); assert.equal(pie.includes("data-spark-house"), false, `a resident in no house: no house named (${pie})`);
+  assert.match(pie, /by /); assert.match(pie, /<span data-spark-house[^>]*>Guest Test House<\/span>/, "the register's credited house");
 });
 
 // IN A BROWSER, at 1440 and 390: the whole frames FIRST (POS1604_SHOTS, a directory; before any assertion, so the same run at the base gives the before
 // pictures), then REAL presses: the house's name opens the house's page; the card's own area still opens the Spark.
 const shot1604 = async (p, name) => { if (process.env.POS1604_SHOTS) await p.shot(join(process.env.POS1604_SHOTS, name)); };
 const receipt1604 = (name, value) => { if (process.env.POS1604_SHOTS) writeFileSync(join(process.env.POS1604_SHOTS, name), JSON.stringify(value, null, 1)); };
+// an inline link that wraps (the house's name on a phone) has no text at its bounding box's centre: it is pressed at the centre of its FIRST line box
+const lineOf = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const rs = e.getClientRects(), r = rs[0]; const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2); const h = document.elementFromPoint(x, y); return { control: ${JSON.stringify(sel)}, label: e.textContent.replace(/\\s+/g, " ").trim(), lines: rs.length, x, y, firstLine: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], underPointerInside: !!h && (h === e || e.contains(h)) }; })()`;
 for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
   test(`BUILT · POS-1604 IN A BROWSER (${width}): the household in a Spark's credit is its name, and pressing it opens its page; the rest of the card still opens the Spark`, async () => {
     const chrome = findChrome();
@@ -1426,11 +1429,11 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       const g = await open(SUPPER);
       try {
         await g.until(ready, "the supper");
-        const at = await g.evalJs(whereIs(`[data-spark="${SLICE}"] [data-spark-house]`));
+        const at = await g.evalJs(lineOf(`[data-spark="${SLICE}"] [data-spark-house]`));
         receipt1604(`press-house-gallery-${width}.json`, at);
         assert.equal(at?.label, "The Supper Test House", "CAN FAIL: the gallery card names the house");
         assert.equal(at?.underPointerInside, true, "the house's name is what the pointer is on, not the card's stretched link");
-        await g.press(`[data-spark="${SLICE}"] [data-spark-house]`);
+        await g.clickAt(at.x, at.y);
         await g.until(`location.pathname === "/households/supper-test-house/"`, "the house's page");
       } finally { await g.close(); }
       // (2) the same card's own area (its recounting) is still the whole-card link, and opens the Spark
@@ -1448,11 +1451,11 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         const p = await open(id, path);
         try {
           await p.until(ready, name);
-          const at = await p.evalJs(whereIs(`[data-spark="${id}"] [data-spark-house]`));
+          const at = await p.evalJs(lineOf(`[data-spark="${id}"] [data-spark-house]`));
           receipt1604(`press-house-${name}-${width}.json`, at);
           assert.equal(at?.label, house, `CAN FAIL: ${name} names the house`);
           assert.equal(at?.underPointerInside, true, `${name}: the house's name is under the pointer`);
-          await p.press(`[data-spark="${id}"] [data-spark-house]`);
+          await p.clickAt(at.x, at.y);
           await p.until(`location.pathname === "/households/${slug}/"`, `${name}: the house's page`);
         } finally { await p.close(); }
       }
