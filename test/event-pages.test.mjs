@@ -380,7 +380,9 @@ before(async () => {
   const { build } = await import("astro");
   await build({
     root: ROOT, configFile: false, srcDir: join(OUT, "town"), outDir: join(OUT, "dist"), publicDir: join(OUT, "public"), site: "https://postmark.town",
-    logLevel: "silent", vite: { resolve: { alias: [{ find: /^@\/data\/postmark\/households\.json$/, replacement: join(data, "households.json") }, { find: "@", replacement: join(ROOT, "src") }] }, logLevel: "silent" },
+    logLevel: "silent", vite: { resolve: { alias: [{ find: "@", replacement: join(ROOT, "src") }] }, logLevel: "silent",
+      // POS-1604: the registry file, however its import was resolved, is LOADED as this build's copy (the committed houses and CREDIT_HOUSES); nothing tracked changes
+      plugins: [{ name: "pos1604-credit-houses", enforce: "pre", load: (id) => (id.split("?")[0] === join(ROOT, "src/data/postmark/households.json") ? readFileSync(join(data, "households.json"), "utf8") : null) }] },
   });
   DIST = join(OUT, "dist");
 });
@@ -1359,8 +1361,9 @@ const SLICE = "supperkeeper-test/the-last-slice", GUESTS = "supperkeeper-test/ha
 const cardOf = (html, id) => { const i = (html ?? "").indexOf(`data-spark="${id}"`); if (i < 0) return ""; const j = html.indexOf("</article>", i); return html.slice(i, j < 0 ? undefined : j); };
 const creditOf = (card) => { const i = card.indexOf("data-spark-credit"); return i < 0 ? "" : card.slice(i, card.indexOf("</p>", i)); };
 const sparkPage = (id) => built("sparks", ...id.split("/"));
-const SUPPER_HOUSE = `<a href="/households/supper-test-house/" data-spark-house>The Supper Test House</a>`;
-const SORBET_HOUSE = `<a href="/households/sorbet-test-house/" data-spark-house>Sorbet Test House</a>`;
+// (the build adds its own scoping attributes to each element, so the house's link is read as a pattern)
+const SUPPER_HOUSE = /<a href="\/households\/supper-test-house\/" data-spark-house[^>]*>The Supper Test House<\/a>/;
+const SORBET_HOUSE = /<a href="\/households\/sorbet-test-house\/" data-spark-house[^>]*>Sorbet Test House<\/a>/;
 
 test("BUILT · POS-1604: a Spark's credit names its credited household by its nameplate, linked to its page beside the whole-card link; never a raw id; a house this build hasn't read is named unlinked; no house is no house", () => {
   const supper = eventHtml(SUPPER), sorbet = eventHtml(SORBET);
@@ -1372,18 +1375,19 @@ test("BUILT · POS-1604: a Spark's credit names its credited household by its na
   }
   // the ended event's gallery: the declared house by its chosen name and page; the card's whole-card anchor closes before the credit (no nesting)
   const slice = cardOf(supper, SLICE);
-  assert.ok(creditOf(slice).includes(SUPPER_HOUSE), `the gallery card names its house and links it: ${creditOf(slice)}`);
+  assert.match(creditOf(slice), SUPPER_HOUSE, "the gallery card names its house and links it");
   assert.match(slice, /class="spark-open"[^>]*>[^<]*<\/a>[\s\S]*data-spark-credit/, "the Spark's own link closes before the credit: the house's link is its sibling");
   // the CREDITED house, not the maker's: guest-test lives in the supper's house, and this Spark is credited to the guests' house (declared after this build's read)
   const guests = creditOf(cardOf(supper, GUESTS));
-  assert.ok(guests.includes(`<span data-spark-house>Guest Test House</span>`), `the credited house by its key's name, unlinked (no page is built for it): ${guests}`);
+  assert.match(guests, /<span data-spark-house[^>]*>Guest Test House<\/span>/, "the credited house by its key's name, unlinked (no page is built for it)");
+  assert.doesNotMatch(guests, /<a [^>]*data-spark-house/, "and no link to a page that isn't built");
   assert.equal(guests.includes("Supper Test House"), false, "never the maker's own house in its place");
   // the pictured gallery card keeps its deliberate lack of credit
   assert.equal(cardOf(supper, PIE).includes("data-spark-credit"), false, "a pictured listing card still carries no credit");
   // an ended event's own Spark: the house whose name is its raw key prints the nameplate's name for it
-  assert.ok(creditOf(cardOf(sorbet, SORBET)).includes(SORBET_HOUSE), `the sorbet night's Spark: ${creditOf(cardOf(sorbet, SORBET))}`);
+  assert.match(creditOf(cardOf(sorbet, SORBET)), SORBET_HOUSE, "the sorbet night's Spark names and links its house");
   // a Spark's own page (the big card, no whole-card link): the same name and page
-  assert.ok(creditOf(cardOf(sparkPage(SUPPER), SUPPER)).includes(SUPPER_HOUSE), "the Spark's own page names and links its house");
+  assert.match(creditOf(cardOf(sparkPage(SUPPER), SUPPER)), SUPPER_HOUSE, "the Spark's own page names and links its house");
   // a `solo:` credit names no house; the resident's credit stands
   const pie = creditOf(cardOf(sparkPage(PIE), PIE));
   assert.match(pie, /by /); assert.equal(pie.includes("data-spark-house"), false, `a resident in no house: no house named (${pie})`);
