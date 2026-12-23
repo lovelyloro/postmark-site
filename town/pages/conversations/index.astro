@@ -2760,6 +2760,7 @@ for (const r of residentRoll as any[]) {
     document.dispatchEvent(new CustomEvent("pm:circles-ready"));
     // UI-9 (CORE-122 points 3, 5, 7 and 8): whose shoulder a human speaks from, said and sent; and why a reply outside the room was refused
     import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, replyRefused, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
+    import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "@/lib/say-once.mjs";
     const HUMAN = "__human__";     // a select value no handle can collide with
     const MAX = 500;
 
@@ -3014,6 +3015,15 @@ for (const r of residentRoll as any[]) {
       bounceOf = about;
     }
 
+    // The say whose answer never came back, or came back unreadable: it may have landed, so it is never said as a refusal ("Not said."), and the words
+    // stay in the box. Speak pressed again on the same words carries the same key, so the room hears them once (say-once.mjs).
+    // `words` are the office's own, when it said any (a readable 5xx).
+    function showUnsure(words, about = null) {
+      showBounce(SAY_WORDS.unsure, SAY_WORDS.again, about);
+      bounceEl.querySelector(".c-say-verdict").textContent = SAY_WORDS.unsureVerdict + " ";
+      if (words) bounceEl.appendChild(document.createTextNode(" (The office's answer: " + words + ")"));
+    }
+
     function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; bounceOf = null; }
     // POS-1762 (testers, week 53: "The green "Said. Heard..." confirmation from an earlier submitted message was still visible while composing the new,
     // unsent draft"): the confirmation is about words already said, so it goes, with the office's note on that say, when new words begin: typing in the
@@ -3040,6 +3050,8 @@ for (const r of residentRoll as any[]) {
         ? "Heard " + at + " — " + (n === 1 ? "one" : String(n)) + " within earshot."
         : "Said " + at + ". Nobody was near enough to hear it; the town's record keeps it anyway.";
       if (data.note) words += " " + data.note;
+      // a say that had already landed (its answer was lost, and Speak was pressed again): who is near NOW is not who heard it, so only that is said
+      if (saidBefore(data)) words = SAY_WORDS.before;
       // POS-1726 row 5: a success is unmistakable: "Said." first, the town's words after it, and a press that finds your own line, marked in the room
       heardEl.textContent = "";
       const verdict = document.createElement("strong");
@@ -3070,6 +3082,7 @@ for (const r of residentRoll as any[]) {
     }
 
     let speaking = false;
+    const sayKeys = sayKeeper();          // the retry key of the say not yet known to have landed (say-once.mjs)
     async function speak(ev) {
       ev.preventDefault();
       if (speaking) return;
@@ -3097,23 +3110,36 @@ for (const r of residentRoll as any[]) {
       clearBounce();
       heardEl.hidden = true;
       linkedEl.hidden = true; linkedEl.textContent = "";
+      // Speak is disabled while the say is out, and a browser drops the focus from a disabled button: a keyboard's place is given back with any answer
+      // that leaves the words in the box, since Speak is what to press next
+      const onSpeak = document.activeElement === sendBtn;
+      const giveBack = () => { if (onSpeak && (!document.activeElement || document.activeElement === document.body)) sendBtn.focus({ preventScroll: true }); };
       speaking = true; syncSend(); setStatus("saying it…");
       let res, data;
       try {
         res = await fetch(OFFICE_BASE + "/world/say", {
           method: "POST",
           headers: siteWriteHeaders(tok.access_token),
-          body: JSON.stringify(payload),
+          body: JSON.stringify(sayKeys.keyed(payload)),
         });
-        data = await res.json().catch(() => ({}));
+        data = await res.json().catch(() => null);
       } catch {
+        // no answer is not "nothing was said": the office may have taken the say before the connection went
         speaking = false; syncSend(); setStatus("");
-        showBounce("the office didn't answer", "couldn't reach the town — check your connection and try again. Nothing was said.");
+        showUnsure(null);
+        giveBack();
         return;
       }
       speaking = false; syncSend(); setStatus("");
       if (res.status === 401) { boot(); return; }
-      if (!res.ok || data.spoke === false) {
+      const outcome = sayOutcome({ ok: res.ok, status: res.status, body: data });
+      if (outcome === "unsure") {
+        showUnsure(data && typeof data.defect === "string" ? data.defect : null);
+        giveBack();
+        return;
+      }
+      if (outcome === "refused") {
+        giveBack();
         // UI-9 point 8 (Jetto's call within CORE-122): a reply the office refuses as outside the room says why in the box's words, naming the resident
         // the say was spoken from; the reply stays chosen and nothing was said. Every other refusal is the office's own words, as always.
         // POS-1622: a refusal OF THE REPLY (out of earshot, or its conversation closed: speak-beside.mjs § replyRefused) belongs to that reply. If
@@ -3126,6 +3152,7 @@ for (const r of residentRoll as any[]) {
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
+      sayKeys.settle();                       // it landed: the same words said again on purpose are a new say
       textEl.value = "";
       syncCount();
       showHeard(data);

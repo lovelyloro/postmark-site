@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome, launch } from "./helpers/chrome.mjs";
 import { libFile } from "./helpers/lib-serve.mjs";
+import { SAY_WORDS } from "../src/lib/say-once.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PAGE_SRC = readFileSync(process.env.UI9_PAGE || join(ROOT, "town/pages/conversations/index.astro"), "utf8").replace(/\r\n/g, "\n");
@@ -129,7 +130,7 @@ const conversations = (threads, pinned = []) => ({ now: 1, earshot_m: 60, settle
 const PLACES = { "moss-tern": { at: { x: 812, y: -240 }, here: "the Swallets" }, "ink-wren": { at: { x: 1400, y: 5600 }, here: "aboard the Post Office" } };
 
 function makeOffice(state) {
-  state.said = []; state.listens = []; state.places = [];
+  state.said = []; state.keys = []; state.listens = []; state.places = [];
   return (method, path, body) => {
     if (path.startsWith("/world/conversations?closed=") || path === "/world/conversations") return { status: 200, body: conversations(state.live, state.pinned) };
     if (path === "/me" && state.signedOut) return { status: 401, body: { error: "bounce", code: 401, defect: "not signed in" } };
@@ -151,7 +152,15 @@ function makeOffice(state) {
       const b = JSON.parse(body);
       // a POST with no words is a LISTEN, and the office marks a listener present where they stand: the box must never send one
       if (!String(b.text ?? "").trim()) { state.listens.push(b); return { status: 200, body: { spoke: false, where: { place: "the Swallets", x: 812, y: -240 }, listeners: [], voices: [] } }; }
+      // the say's retry key rides beside the say, on every one (say-once.mjs): kept apart here, so a test compares the say itself
+      assert.ok(typeof b.nonce === "string" && b.nonce.trim(), "every say carries its retry key");
+      const key = b.nonce; delete b.nonce; state.keys.push(key);
+      // THE OFFICE'S RETRY KEY (postmark-office src/voices.mjs § THE RETRY KEY): a spent key answers with the first say's receipt and says nothing again
+      if (state.spent?.has(key)) return { status: 200, body: { spoke: true, duplicate: true, nonce: key, spoken_at: "2026-12-21T22:44:32.696Z", where: { place: "the Swallets", x: 812, y: -240 }, listeners: ["pica", "ink-wren"],
+        note: "this nonce was already spent, by a voice that landed at `spoken_at`. NOTHING WAS SAID A SECOND TIME — this is that voice's receipt, with the room as it stands now." } };
       state.said.push(b);
+      // `lose`: the office takes the say, writes it, and its answer never gets back
+      if (state.lose) { (state.spent ??= new Set()).add(key); return typeof state.lose === "function" ? state.lose() : state.lose; }
       if (state.refuseOther && b.reply_to != null) return { status: 422, body: { spoke: false, error: "bounce", code: 422, defect: "you just spoke", hint: "a voice every 15 seconds — try again in 9s" } };
       // POS-1622: the week-52 office's refusals of a reply (postmark-office src/circles.mjs § resolveReplyTo, § closedRoomRefusal), word for word;
       // `sayGate`, a promise, holds the answer until the test releases it
@@ -701,6 +710,106 @@ test("POS-1726 row 5: a refused say says 'Not said.' and keeps the draft in the 
   } finally { await p.close(); }
 });
 
+// ── A SAY WHOSE ANSWER GOT LOST (say-once.mjs) ───────────────────────────────────────────────────────────────────────────────────────────
+const LOST = [
+  ["the connection drops", () => "fail", null],
+  ["a gateway gives up (504, a page)", () => ({ status: 504, raw: "<html><body><h1>504 Gateway Time-out</h1></body></html>" }), null],
+  ["a 200 that can't be read", () => ({ status: 200, raw: "<html>half an answ" }), null],
+  ["the office trips after writing it (500)", () => ({ status: 500, body: { error: "bounce", code: 500, defect: "the world door tripped", hint: "it is in the log" } }), "the world door tripped"],
+];
+const NOTE = `document.querySelector("[data-say-bounce]").textContent`;
+test("a say whose answer is lost is never called unsaid; Speak pressed again on the same words says it once, and says so", async () => {
+  const { b, base } = await boot();
+  for (const [what, lose, office] of LOST) {
+    const state = { live: [thread()], lose };
+    const p = await openPage(b, base, { office: makeOffice(state), actAs: "moss-tern" });
+    try {
+      await p.until(SAY, "the speak box");
+      await asHuman(p);
+      await p.until(`${BESIDE}.send`, "the shoulder");
+      await OPEN(p);
+      await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+      await p.evalJs(`${ROW(61004)}.querySelector("[data-reply]").click(); true`);
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await sendSay(p, "light them");
+      await p.until(`!document.querySelector("[data-say-bounce]").hidden`, `${what}: a word about it`);
+      const note = await p.evalJs(NOTE);
+      assert.ok(note.startsWith(SAY_WORDS.unsureVerdict), `${what}: ${note}`);
+      assert.doesNotMatch(note, /Not said|[Nn]othing was said|the office said no/, `${what}: it is on the record, and the page doesn't deny it`);
+      assert.ok(note.includes(SAY_WORDS.again) && note.includes("Your words are still in the box."), `${what}: what to do now`);
+      if (office) assert.ok(note.includes(office), "the office's own words, when it had any");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "light them", `${what}: the draft is kept`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-reply]").hidden`), false, `${what}: and so is the line it answers`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-heard]").hidden`), true, "no success is claimed");
+      // THE SECOND PRESS, exactly what the note says to do
+      await p.evalJs(`document.querySelector("[data-say-form]").requestSubmit(); true`);
+      await p.until(`!document.querySelector("[data-say-heard]").hidden`, `${what}: the second press is answered`);
+      assert.equal(state.keys.length, 2, "two presses");
+      assert.equal(state.keys[0], state.keys[1], `${what}: one key`);
+      assert.deepEqual(state.said, [{ human: true, with: "moss-tern", text: "light them", reply_to: 61004 }], `${what}: said ONCE`);
+      const heard = await p.evalJs(`document.querySelector("[data-say-heard]").textContent`);
+      assert.equal(heard, "Said. " + SAY_WORDS.before, "plain words, not the office's note about nonces, and not today's listeners as if they had heard it");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "", "and the box is empty");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-bounce]").hidden`), true);
+    } finally { await p.close(); }
+  }
+});
+
+test("the keyboard keeps its place on Speak when a say is lost or refused, so the next press is right there", async () => {
+  const { b, base } = await boot();
+  for (const [what, set, note] of [["lost", { lose: "fail" }, SAY_WORDS.unsureVerdict], ["a page", { lose: { status: 504, raw: "<html></html>" } }, SAY_WORDS.unsureVerdict], ["refused", { refuseSay: true }, "Not said."]]) {
+    const state = { live: [thread()], ...set };
+    const p = await openPage(b, base, { office: makeOffice(state) });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.evalJs(`(() => { document.querySelector("[data-say-text]").value = "light them"; const s = document.querySelector("[data-say-send]"); s.focus(); s.click(); return true; })()`);
+      await p.until(`!document.querySelector("[data-say-bounce]").hidden`, `${what}: the answer`);
+      assert.ok((await p.evalJs(NOTE)).startsWith(note), what);
+      assert.equal(await p.evalJs(`document.activeElement === document.querySelector("[data-say-send]")`), true, `${what}: still on Speak`);
+    } finally { await p.close(); }
+  }
+});
+
+test("a lost say's key is that say's alone: changed words are a new say, and the same words said again after a landing are too", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()], lose: "fail" };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(SAY, "the speak box");
+    await sendSay(p, "first words");
+    await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "unsure");
+    state.lose = null;
+    await sendSay(p, "other words");
+    await p.until(`!document.querySelector("[data-say-heard]").hidden`, "the changed say lands");
+    assert.notEqual(state.keys[0], state.keys[1], "another key");
+    assert.deepEqual(state.said.map((x) => x.text), ["first words", "other words"], "and the office is never told it was the first one");
+    await sendSay(p, "other words");
+    await p.until(`document.querySelector("[data-say-text]").value === "" && !document.querySelector("[data-say-heard]").hidden`, "said again on purpose");
+    assert.equal(state.said.length, 3, "a line you mean to say twice, you can");
+    assert.equal(new Set(state.keys).size, 3);
+  } finally { await p.close(); }
+});
+
+test("a lost say that never reached the office is simply said by the second press; a real refusal is still 'Not said.'", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()], lose: "fail" };
+  const p = await openPage(b, base, { office: makeOffice(state) });
+  try {
+    await p.until(SAY, "the speak box");
+    await sendSay(p, "never arrived");
+    await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "unsure");
+    state.lose = null; state.spent = new Set(); state.said = [];        // the office never saw it
+    await p.evalJs(`document.querySelector("[data-say-form]").requestSubmit(); true`);
+    await p.until(`!document.querySelector("[data-say-heard]").hidden`, "said now");
+    assert.deepEqual(state.said.map((x) => x.text), ["never arrived"]);
+    assert.match(await p.evalJs(`document.querySelector("[data-say-heard]").textContent`), /^Said\. Heard/, "an ordinary success");
+    state.refuseSay = true;
+    await sendSay(p, "too soon");
+    await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
+    assert.match(await p.evalJs(NOTE), /^Not said\. you just spoke/, "control: the office's own refusal is a refusal");
+  } finally { await p.close(); }
+});
+
 test("POS-1726, Darko: 'Open Room and Open … open in a new tab': on the main page 'Open room' opens the room's tab, and a line's Open opens that room's tab on its circle", async () => {
   const { b, base } = await boot();
   const state = { live: [thread()] };
@@ -1135,7 +1244,7 @@ test("POS-1622: a refusal about the SAY, not the reply, still shows after Clear 
   // the say's answer is held until released, whatever it is
   const hold = () => { let open; state.sayGate = new Promise((r) => { open = r; }); return () => { state.sayGate = null; open(); }; };
   const reply = (id) => p.evalJs(`${ROW(id)}.querySelector("[data-reply]").click(); true`);
-  const RAW = "the office said no (502)";
+  const RAW = SAY_WORDS.unsure;       // no longer "the office said no (502)": a gateway's page may come after the office took the say
   try {
     await p.until(SAY, "the speak box");
     await asHuman(p);

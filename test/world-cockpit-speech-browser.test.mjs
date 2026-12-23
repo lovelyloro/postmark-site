@@ -96,6 +96,14 @@ function office(method, path, body, opts) {
     if (env && env.read) return [200, { read: env.read, terms: null }];
     if (opts.refuse === "room" && env?.args?.reply_to) return [422, { error: "bounce", code: 422, defect: OUT_OF_ROOM, hint: "reply from where that conversation can hear you" }];
     if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
+    // a say whose answer never gets back, and the office's retry key: a spent key answers with the first say's receipt (`result`, the apex's wrapper)
+    if (env?.do === "say") {
+      const key = env.args?.nonce;
+      if (key && opts.spent.has(key)) return [200, { did: "say", result: { spoke: true, duplicate: true, nonce: key, note: "this nonce was already spent" } }];
+      opts.landed.push(env.args?.text);
+      if (key) opts.spent.add(key);
+      if (opts.lose) return opts.lose === "drop" ? ["drop"] : [504, null];
+    }
     return [200, { did: env?.do ?? null, said: { id: 71010 } }];
   }
   if (method === "GET" && u.pathname === "/api/world/conversations") return [200, { now: Date.now(), fade_minutes: 30, live: [{ id: "t1-the-swallets", live: true, place: "the Swallets", at: { x: 812, y: -240 }, voices: voices(opts.extra) }], closed: [] }];
@@ -120,7 +128,7 @@ async function openPage(b, base, { width, height, mobile, actAs, holdFaces = fal
     ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as"); localStorage.removeItem("pm.world.last_resident");`} } catch {}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   const calls = [];
-  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [] };
+  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [], lose: null, spent: new Set(), landed: [] };
   const listener = (m) => {
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
@@ -128,9 +136,9 @@ async function openPage(b, base, { width, height, mobile, actAs, holdFaces = fal
     if (u.origin === base && u.pathname.startsWith("/api/")) {
       calls.push({ method: request.method, path: u.pathname + u.search, body: request.postData ?? null, at: Date.now() });
       // an answer may be held (a promise), so a test can let it land when it chooses
-      return Promise.resolve(office(request.method, u.pathname + u.search, request.postData ?? null, opts)).then(([status, value]) =>
+      return Promise.resolve(office(request.method, u.pathname + u.search, request.postData ?? null, opts)).then(([status, value]) => status === "drop" ? S("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" }) :
         S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
-          body: Buffer.from(JSON.stringify(value)).toString("base64") })).catch(() => {});
+          body: Buffer.from(value === null ? "<html>504 Gateway Time-out</html>" : JSON.stringify(value)).toString("base64") })).catch(() => {});
     }
     (u.origin === base ? S("Fetch.continueRequest", { requestId }) : S("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })).catch(() => {});
   };
@@ -252,6 +260,8 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
       await new Promise((r) => setTimeout(r, 400));
       const sent = acts(p.calls).slice(before);
       assert.equal(sent.length, 1, "one say left");
+      assert.match(sent[0].args.nonce ?? "", /^site-say-/, "with its retry key (say-once.mjs), beside the say itself:");
+      delete sent[0].args.nonce;
       assert.deepEqual(sent[0], { do: "say", args: { text: "The heron has not moved." }, as: "human", handle: "moss-tern", beside: "ink-wren" }, "as the human, beside the chosen resident, from the seat");
     } finally { await p.close(); }
   });
@@ -330,6 +340,41 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
       await p.key("Enter", "Enter", 13);
       await p.until(`${Q.said}?.textContent.includes("the reed ring is quiet")`, "the office's own words");
       assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /isn't in this room/, "only the office's out-of-room refusal is reworded");
+    } finally { await p.close(); }
+  });
+
+  test(`${vp.width}: a line whose answer is lost is never called unsaid; Enter again on the same words says it once (say-once.mjs)`, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: "moss-tern" });
+    try {
+      await openHumanSay(p);
+      for (const [lose, words] of [["drop", "The reeds are lit."], ["504", "And the water too."]]) {
+        p.opts.lose = lose; p.opts.landed.length = 0;
+        const from = acts(p.calls).length;
+        await p.press(Q.line, "the chat line");
+        await p.type(words);
+        await p.key("Enter", "Enter", 13);
+        await p.until(`${Q.said}?.textContent.includes("Not sure that was said.")`, `${lose}: unsure, and it says so`);
+        assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /could not be reached|did not say what went wrong|[Nn]othing was said/, `${lose}: not told as a refusal`);
+        assert.match(await p.evalJs(`${Q.said}.textContent`), /press Enter to send the same words again\. They won't be said twice\./, "the way THIS line is sent (it has no Speak button)");
+        assert.equal(await p.evalJs(`${Q.line}.value`), words, `${lose}: the words came back`);
+        assert.ok(await p.evalJs(`(() => { const b = ${Q.line}, d = document.getElementById(b.getAttribute("aria-describedby")); return document.activeElement === b && d === ${Q.said} && d.getAttribute("role") === "status"; })()`),
+          `${lose}: the caret is back in the line, and the reason is its description`);
+        const seen = await p.evalJs(`(() => { const n = ${Q.said}, L = (c) => { const v = c.map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }, P = (s) => s.match(/[\\d.]+/g).map(Number);
+          let bg = [13, 20, 38]; const under = []; for (let e = n; e; e = e.parentElement) { const c = P(getComputedStyle(e).backgroundColor); if (c.length < 4 || c[3] > 0) under.unshift(c); }
+          for (const c of under) { const a = c[3] ?? 1; bg = bg.map((x, i) => c[i] * a + x * (1 - a)); }
+          const x = L(P(getComputedStyle(n).color).slice(0, 3)), y = L(bg), r = n.getBoundingClientRect(); return { contrast: (Math.max(x, y) + .05) / (Math.min(x, y) + .05), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 && n.scrollWidth <= n.clientWidth + 1 }; })()`);
+        assert.ok(seen.contrast >= 4.5 && seen.inside, `${lose}: readable and whole: ${JSON.stringify(seen)}`);
+        await p.shot(`${vp.name}-box-unsure-${lose}`);
+        p.opts.lose = null;
+        await p.press(Q.line, "the chat line");
+        await p.key("Enter", "Enter", 13);
+        await p.until(`${JSON.stringify(from)} + 2 && !${Q.chat}`, `${lose}: the line leaves and stays gone`);
+        const sent = acts(p.calls).slice(from);
+        assert.equal(sent.length, 2, "sent twice");
+        assert.equal(sent[0].args.nonce, sent[1].args.nonce, "with one key");
+        assert.deepEqual(p.opts.landed, [words], `${lose}: said ONCE`);
+        await openHumanSay(p);
+      }
     } finally { await p.close(); }
   });
 

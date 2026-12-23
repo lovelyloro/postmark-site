@@ -30,6 +30,7 @@ import { orientingHandle } from "./world-cockpit-door.mjs";
 // WHOSE SHOULDER A HUMAN SPEAKS FROM (POS-1517): UI-9's one model, shared with the Conversations box — the World page's Act As choice as the
 // default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
 import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
+import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "./say-once.mjs";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -2420,7 +2421,7 @@ export function mountCockpit(o) {
     // sentence is not lost: the act's card still quotes it whole on hover.
     const prompt = String(f.description ?? f.name).split(/\s*[,—–]\s*/)[0];
     const said = state.said
-      ? `<p class="pmc-said${state.said.ok ? "" : " bad"}">${esc(state.said.text)}${(state.said.notes ?? []).map((n) => `<span class="hint" data-said-note>${esc(n)}</span>`).join("")}</p>`
+      ? `<p id="pmc-chat-said" role="status" class="pmc-said${state.said.ok ? "" : " bad"}">${esc(state.said.text)}${(state.said.notes ?? []).map((n) => `<span class="hint" data-said-note>${esc(n)}</span>`).join("")}</p>`
       : "";
     // THE REPLY TARGET (CORE-82): only on an act whose card declares a reply_to, shown in words with a Clear, never as a field to type into.
     const reply = state.replyTo && takesReply(slot?.card)
@@ -4119,6 +4120,8 @@ export function mountCockpit(o) {
     formValues = null;
     paint();
     const box = root.querySelector(".pmc-chat [data-field]");
+    // the reason is the line's own description, so a screen reader hears it as the caret comes back (a status drawn whole with its words may go unread)
+    if (box && root.querySelector("#pmc-chat-said")) box.setAttribute("aria-describedby", "pmc-chat-said");
     if (box) { box.value = text; box.focus(); box.setSelectionRange?.(text.length, text.length); }
   }
 
@@ -4147,12 +4150,20 @@ export function mountCockpit(o) {
     try { w.dispatchEvent(new w.CustomEvent("pm:stood-out", { detail: { left } })); } catch { /* the clock will */ }
   }
 
+  // A SPOKEN LINE'S RETRY KEY (say-once.mjs): the same line sent again after a lost answer carries the same key, so the room hears it once.
+  const sayKeys = sayKeeper();
+
+  /** A spoken line whose answer was lost, or can't be read: it may have landed, so it is never said as a refusal. The words come back to the box. All of it
+   *  is `text`: the chat line draws a note's `text` alone, never its `hint`, and what to do next must be read. */
+  const unsureSaid = (words) => ({ ok: false, text: [SAY_WORDS.unsureVerdict, SAY_WORDS.unsure, SAY_WORDS.againByEnter, ...(words ? [`(The door's answer: ${words})`] : [])].join(" ") });
+
   async function sendAct(action, args, form = null) {
     // READ BEFORE THE ACT, because after it the answer is the new standpoint and
     // the room we left is no longer in it. `leavingName` is the same reader the
     // panel printed — so the pane is told the room the reader was told, and the
     // two cannot name different places.
     const leftRoom = action === "exit" ? leavingName(state.answer)?.id ?? null : null;
+    const spoken = action === "say";
     try {
       // The resident the door was READ as travels with every act, the human's
       // included: `as` says who acts, `handle` says whose standing the key is
@@ -4160,6 +4171,8 @@ export function mountCockpit(o) {
       // refused at orient before the human seam is reached.
       // POS-1517: and the human's spoken line carries the shoulder its box showed (`beside`), the one place a shoulder is shown
       const beside = state.acting === HUMAN_ACTOR && opensAsChat(action) ? besideNow() : null;
+      // the say's key among its fields, where the apex reads a say's `nonce` (postmark-office src/world-apex.mjs): one per line, voice and shoulder
+      if (spoken) args = { ...args, nonce: sayKeys.keyed({ args, acting: state.acting, handle: seat(), beside }).nonce };
       const res = await o.dispatch(dispatchEnvelope({ action, args, acting: state.acting, handle: seat(), beside }));
       // THE THROW IS SHOWN WHETHER THE ACT LANDED OR NOT. A blow that misses still
       // threw the die, and a bounce can carry the roll that caused it — hiding the
@@ -4197,6 +4210,7 @@ export function mountCockpit(o) {
         // here. They sit under the receipt line, and in the feed too, because a chat line closes its form the moment it is sent.
         const notes = saidNotes(res.body);
         state.said = { ok: true, text: chat ? "sent." : "done — the door took it.", notes };
+        if (spoken) { sayKeys.settle(); if (saidBefore(res.body?.result ?? res.body)) state.said.text = SAY_WORDS.before; }
         for (const n of notes) ingest([{ id: `n:${Date.now()}:${n}`, seq: null, at: Date.now(), kind: "note", tone: "plain", who: null, text: n }]);
         // a reply is answered once: the target goes with the say that carried it (a refused say keeps it, below)
         if (REPLY_FIELD in args) state.replyTo = null;
@@ -4252,12 +4266,14 @@ export function mountCockpit(o) {
       } else {
         const b = readBounce(res.body, res.status);
         state.said = { ok: false, text: b.defect, hint: b.hint, terms: b.terms };
+        if (spoken && sayOutcome(res) === "unsure") state.said = unsureSaid(defect);
         // UI-9 point 8 (POS-1517): ONLY the office's own refusal of a reply aimed outside the room this resident's say would be heard in
         // (speak-beside.mjs § notInRoom, its words) is said as "<name> isn't in this room."; every other refusal keeps the office's words
         if (beside && notInRoom(res.body)) state.said = { ok: false, text: `${notHereWords(residentLabel(beside))} Nothing was said.`, hint: b.defect, terms: b.terms };
       }
     } catch (err) {
       state.said = { ok: false, text: "the door could not be reached", hint: String(err?.message ?? err).slice(0, 200) };
+      if (spoken) state.said = unsureSaid(null);
     }
     paint();
   }
