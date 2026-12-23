@@ -50,6 +50,16 @@ function serve() {
     const send = (code, type, body) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(body); };
     if (path === "/world-engine/residents-meta.json") return send(200, "application/json", JSON.stringify(RESIDENTS_META));
     if (path === "/conversations/") return send(200, "text/html; charset=utf-8", HARNESS);
+    // POS-1762 (P2): an invented page elsewhere on the site, to leave Conversations for by a real link and come back from by another (`back`: a
+    // Conversations address, nothing else)
+    if (path === "/elsewhere/") {
+      const back = new URL(req.url, "http://x").searchParams.get("back") || "/conversations/";
+      const href = back.startsWith("/conversations/") ? back.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`) : "/conversations/";
+      return send(200, "text/html; charset=utf-8", `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>elsewhere</title></head>
+<body style="margin:0;font:18px/1.5 sans-serif"><p style="margin:16px">An invented page elsewhere on the site.</p><a href="${href}" data-back style="display:block;margin:16px;padding:14px 18px;background:#333;color:#fff">Back to Conversations</a></body></html>`);
+    }
+    // POS-1762: the counterfactual's room drawing (POS1762_DRAWING, a file path), served in the tree's place, as UI9_PAGE serves a page
+    if (path === "/src/lib/room-drawing.mjs" && process.env.POS1762_DRAWING) return send(200, "text/javascript", readFileSync(process.env.POS1762_DRAWING));
     // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
     const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && READER_FILE) return send(200, "text/javascript", readFileSync(READER_FILE));
@@ -68,8 +78,11 @@ async function openPage(b, base, { hash = "", office, actAs = null, width = 1000
   await S("Page.enable"); await S("Runtime.enable");
   await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   // signed in, with the World page's Act As choice as the test sets it (or none)
+  // POS-1762 (P2): the box's words are kept in the profile's localStorage, which every tab of this run shares, so a new tab starts with none kept;
+  // within a tab they are kept across its navigations, as a reader's are
   await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 }));
     ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as");`}
+    if (!sessionStorage.getItem("pos1762.tab")) { for (const k of Object.keys(localStorage)) if (k.startsWith("pm.conversations.draft")) localStorage.removeItem(k); sessionStorage.setItem("pos1762.tab", "1"); }
     ${init}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
   const calls = [];
@@ -163,8 +176,13 @@ function makeOffice(state) {
         : null;
       if (replyRefusal) return state.sayGate ? state.sayGate.then(() => replyRefusal) : replyRefusal;
       if (state.refuseRoom && b.reply_to != null) return { status: 422, body: { spoke: false, error: "bounce", code: 422, defect: `say ${b.reply_to} is not in the room you are speaking into`, hint: "a reply must come from the same room as the say it answers (call 21)" } };
+      // POS-1762 (P2): a say that never reaches the office, and a sign-in the office no longer takes
+      if (state.failSay) return "fail";
+      if (state.say401) return { status: 401, body: { error: "bounce", code: 401, defect: "not signed in" } };
       const who = b.human ? b.with : b.handle;
       if (typeof state.onSaid === "function") state.onSaid(b, 61100 + state.said.length);   // a test that wants the said line to land in the room (POS-1726)
+      // POS-1762 (P2): `okGate`, a promise, holds a say's success until the test releases it
+      if (state.okGate) { const gate = state.okGate, n = 61100 + state.said.length, at = PLACES[who]; return gate.then(() => ({ status: 200, body: { spoke: true, where: { place: at?.here ?? "the Swallets", ...(at?.at ?? { x: 812, y: -240 }) }, listeners: ["pica"], said: { id: n } } })); }
       return { status: 200, body: { spoke: true, where: { place: PLACES[who]?.here ?? "the Swallets", ...(PLACES[who]?.at ?? { x: 812, y: -240 }) }, listeners: ["pica"], ...(b.human ? { standing_with: who } : {}), said: { id: 61100 + state.said.length, ...(b.reply_to ? { reply_to: b.reply_to } : {}) } } };
     }
     return { status: 404, body: { error: "bounce", code: 404 } };
@@ -1278,6 +1296,360 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       await press(p, `${ROW(61002)}.querySelector("[data-reply]")`, how, "Reply");
       await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the new reply target");
       assert.deepEqual(await p.evalJs(HEARD), { shown: false, text: "" }, "THE LAST SAY'S 'Said.' IS GONE once a reply is begun");
+    } finally { await p.close(); }
+  });
+}
+
+// ── POS-1762, P2 and P3: the half-written reply is kept, and opening the replies keeps your place ────────────────────────────────────────────────
+// CrimsonLace, week 53, on Android: a reply draft "disappeared after leaving Conversations and returning", and "Clicking View 1 reply automatically
+// changed the page's scroll position". THE RULING (Darko, 23 December, POS-1762/keep-the-draft-and-the-place, "yes to both"; Jetto): "the half-written
+// reply is still there when you come back, and opening the replies keeps your place. Drafts are kept apart between households … and gone once sent."
+// Leaving and coming back is real here: a real press on a link to an invented page elsewhere on the site, and a real press on its link back, so the
+// page comes back as a new document. The link away is the test's own, put at the top of the page (the harness page carries no site header). Every press
+// is REAL input at the control's centre (press above): a CDP mouse click at 1440, a touch tap at 390; words are typed as CDP text input (Input.insertText)
+// into the box the press focused. The households, residents and words are invented. POS1762_SHOTS saves the deciding frames before they are judged.
+const BOX_TEXT = `document.querySelector("[data-say-text]").value`;
+const REPLY_ROW = `(() => { const r = document.querySelector("[data-say-reply]"); return { shown: !r.hidden, words: r.querySelector("[data-say-reply-text]")?.textContent ?? "" }; })()`;
+const KEPT = (login) => `localStorage.getItem(${JSON.stringify("pm.conversations.draft:" + login)})`;
+const STATUS = `(() => { const s = document.querySelector("[data-say-status]"); return s.hidden ? "" : s.textContent; })()`;
+async function leave(p, how, back = "/conversations/") {
+  await p.evalJs(`(() => { const a = document.createElement("a"); a.href = "/elsewhere/?back=" + encodeURIComponent(${JSON.stringify(back)}); a.textContent = "Somewhere else"; a.setAttribute("data-leave", "");
+    a.style.cssText = "position:fixed;top:8px;right:8px;z-index:2147483647;padding:12px 16px;background:#222;color:#fff;font:16px sans-serif"; document.body.appendChild(a); return true; })()`);
+  await press(p, `document.querySelector("[data-leave]")`, how, "a link away from Conversations");
+  await p.until(`location.pathname === "/elsewhere/" && !!document.querySelector("[data-back]")`, "the page elsewhere");
+}
+async function comeBack(p, how, width) {
+  await press(p, `document.querySelector("[data-back]")`, how, "the link back to Conversations");
+  await p.until(`location.pathname === "/conversations/" && ${SAY}`, "Conversations again, with its box");
+  await p.styled();
+  await atWidth(p, width);
+  await new Promise((r) => setTimeout(r, 300));
+}
+// the harness's <body> wears `convo` as well as its <main>, where the site's body wears no class (BaseLayout, PostmarkLayout's `div.pm.pm-shell`): in
+// the one-conversation view the page's own rule (`html.c-selecting .convo > *:not(.c-head):not([data-selected])`) then hides the harness's whole <main>,
+// so nothing in it can be pressed. A test that presses in that view takes the class off the body, as the site lays the page out.
+const AS_THE_SITE = (p) => p.evalJs(`(() => { document.body.classList.remove("convo"); return true; })()`);
+const TERN_ME = { handles: ["ink-wren", "moss-tern"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" }, "moss-tern": { slug: "tern-hollow" } } };
+const REED_ME = { handles: ["pica"], household: "reed-login", households: { pica: { slug: "reed-end" } } };
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-1762 P2 (${how}, ${width} wide): a half-written reply is still there after leaving Conversations and coming back, still answering its line; Speak sends it there, and once said it is gone`, async () => {
+    const TYPED = "an invented reply, half-written";
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    landInRoom(state);
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await p.until(`!!${FOLD}`, "the room's replies button");
+      await press(p, FOLD, how, "the replies button");
+      await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+      await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`${BOX}.closest(".c-voice")?.dataset.say === "61004"`, "the box under the pressed line");
+      await p.S("Input.insertText", { text: TYPED });
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "typed into the box");
+      await shot1762(p, `p2-typed-${width}`);
+      await leave(p, how);
+      await comeBack(p, how, width);
+      await shot1762(p, `p2-returned-${width}`);
+      const back = { words: await p.evalJs(BOX_TEXT), reply: await p.evalJs(REPLY_ROW) };
+      // CAN FAIL: the page that came back started blank
+      assert.equal(back.words, TYPED, "THE HALF-WRITTEN REPLY IS STILL THERE after leaving and coming back");
+      assert.equal(back.reply.shown, true, "and it is still a reply");
+      assert.match(back.reply.words, /^replying to (Moss Tern|moss-tern): And it left again at noon\.$/, `to the line it was written for (${back.reply.words})`);
+      // the box goes back under that line once the line is drawn: the reader opens its circle (a real press)
+      await press(p, FOLD, how, "the replies button, after coming back");
+      await p.until(`${BOX}.closest(".c-voice")?.dataset.say === "61004"`, "the box back under the line it answers");
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "with its words");
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown`, "the say landed");
+      assert.deepEqual({ text: state.said.at(-1).text, reply_to: state.said.at(-1).reply_to }, { text: TYPED, reply_to: 61004 }, "the words said, to the line they answer");
+      assert.equal(await p.evalJs(BOX_TEXT), "", "the box is empty once said");
+      assert.equal(await p.evalJs(KEPT("tern-login")), null, "and nothing is kept in this browser");
+      // gone once sent: leave and come back, and the box starts empty
+      await leave(p, how);
+      await comeBack(p, how, width);
+      assert.equal(await p.evalJs(BOX_TEXT), "", "SAID WORDS DO NOT COME BACK");
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "nor the reply they answered");
+      NO_PRESENCE(state, "a draft kept across leaving and coming back");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 P2 (${how}, ${width} wide): drafts are kept apart between households: another household signed in on this browser never gets them, and each comes back to its own`, async () => {
+    const TERN_WORDS = "Tern Hollow's invented words, not sent", REED_WORDS = "Reed End's own invented words";
+    const { b, base } = await boot();
+    const state = { live: [thread()], me: TERN_ME };
+    const p = await openPage(b, base, { office: makeOffice(state), width, height });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await press(p, `document.querySelector("[data-say-text]")`, how, "the box");
+      await p.S("Input.insertText", { text: TERN_WORDS });
+      await leave(p, how);
+      state.me = REED_ME;                          // another household signs in on this browser while Conversations is away
+      await comeBack(p, how, width);
+      await p.until(`document.querySelector("[data-say-as]").value === "pica"`, "Reed End's voices");
+      await shot1762(p, `p2-other-household-${width}`);
+      const reed = { words: await p.evalJs(BOX_TEXT), anywhere: await p.evalJs(`document.body.innerText.includes(${JSON.stringify(TERN_WORDS)})`) };
+      assert.equal(reed.words, "", "ANOTHER HOUSEHOLD NEVER GETS THEM: Reed End's box is empty");
+      assert.equal(reed.anywhere, false, "and Tern Hollow's words are nowhere on its page");
+      assert.ok(String(await p.evalJs(KEPT("tern-login"))).includes(TERN_WORDS), "Tern Hollow's words are kept, under its own login");
+      assert.equal(await p.evalJs(KEPT("reed-login")), null, "and nothing under Reed End's");
+      await press(p, `document.querySelector("[data-say-text]")`, how, "Reed End's box");
+      await p.S("Input.insertText", { text: REED_WORDS });
+      await leave(p, how);
+      state.me = TERN_ME;
+      await comeBack(p, how, width);
+      await p.until(`document.querySelector("[data-say-as]").value === "ink-wren"`, "Tern Hollow's voices");
+      await shot1762(p, `p2-own-household-${width}`);
+      // CAN FAIL: the page that came back started blank
+      assert.equal(await p.evalJs(BOX_TEXT), TERN_WORDS, "TERN HOLLOW COMES BACK TO ITS OWN WORDS, not Reed End's");
+      assert.ok(String(await p.evalJs(KEPT("reed-login"))).includes(REED_WORDS), "Reed End's are kept under its own login");
+      await leave(p, how);
+      state.me = REED_ME;
+      await comeBack(p, how, width);
+      await p.until(`document.querySelector("[data-say-as]").value === "pica"`, "Reed End's voices again");
+      assert.equal(await p.evalJs(BOX_TEXT), REED_WORDS, "and Reed End comes back to its own");
+      NO_PRESENCE(state, "two households on one browser");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 P2 (${how}, ${width} wide): a refusal, a say that never reached the office and a 401 keep the words; a say that lands late keeps words typed since; a say that lands removes only what it said`, async () => {
+    const WORDS = "invented words the office will not take yet", MORE = " and more, typed while it was out";
+    const { b, base } = await boot();
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: makeOffice(state), width, height });
+    const kept = async (why) => { await leave(p, how); await comeBack(p, how, width); assert.equal(await p.evalJs(BOX_TEXT), WORDS, why); };
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await press(p, `document.querySelector("[data-say-text]")`, how, "the box");
+      await p.S("Input.insertText", { text: WORDS });
+      // refused by the office
+      state.refuseSay = true;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`document.querySelector("[data-say-bounce] b")?.textContent === "you just spoke"`, "the office's refusal");
+      await shot1762(p, `p2-refused-${width}`);
+      assert.equal(await p.evalJs(BOX_TEXT), WORDS, "the refusal leaves the words in the box");
+      // CAN FAIL: the page that came back started blank
+      await kept("A REFUSED SAY'S WORDS ARE STILL THERE after leaving and coming back");
+      // never reached the office
+      state.refuseSay = false; state.failSay = true;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`document.querySelector("[data-say-bounce] b")?.textContent === "the office didn't answer"`, "the failed send");
+      await kept("a say that never reached the office keeps its words");
+      // the office no longer takes the sign-in: the page asks who is signed in again, and the words stay
+      state.failSay = false; state.say401 = true;
+      const asked = state.said.length;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      for (const t0 = Date.now(); state.said.length === asked && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 50));
+      await p.until(`!document.querySelector("[data-say-send]").disabled`, "the 401 answered");
+      await new Promise((r) => setTimeout(r, 300));          // the page asks /me again (boot), and stands
+      assert.equal(state.said.length, asked + 1, "the say went out and was answered 401");
+      assert.equal(await p.evalJs(BOX_TEXT), WORDS, "a 401 leaves the words in the box");
+      await kept("a 401's words are kept");
+      // a say whose success lands late: words typed while it was out are not what was said, and stay
+      state.say401 = false;
+      let open; state.okGate = new Promise((r) => { open = r; });
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`document.querySelector("[data-say-send]").disabled`, "the say out");
+      await p.evalJs(`(() => { const t = document.querySelector("[data-say-text]"); t.setSelectionRange(t.value.length, t.value.length); return true; })()`);
+      await press(p, `document.querySelector("[data-say-text]")`, how, "the box, while the say is out");
+      await p.evalJs(`(() => { const t = document.querySelector("[data-say-text]"); t.setSelectionRange(t.value.length, t.value.length); return true; })()`);
+      await p.S("Input.insertText", { text: MORE });
+      state.okGate = null; open();
+      await p.until(`${HEARD}.shown`, "the late success");
+      assert.equal(state.said.at(-1).text, WORDS, "what was said");
+      assert.equal(await p.evalJs(BOX_TEXT), WORDS + MORE, "WORDS TYPED WHILE THE SAY WAS OUT ARE KEPT in the box");
+      assert.ok(String(await p.evalJs(KEPT("tern-login"))).includes(WORDS + MORE), "and in this browser");
+      await leave(p, how);
+      await comeBack(p, how, width);
+      assert.equal(await p.evalJs(BOX_TEXT), WORDS + MORE, "and still there after leaving and coming back");
+      // a say that lands removes what it said
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown && document.querySelector("[data-say-text]").value === ""`, "the say landed");
+      assert.equal(state.said.at(-1).text, WORDS + MORE);
+      assert.equal(await p.evalJs(KEPT("tern-login")), null, "nothing is kept once said");
+      NO_PRESENCE(state, "refused, failed, 401 and late says");
+    } finally { await p.close(); }
+  });
+}
+
+test("POS-1762 P2 (mouse, 1440 wide): a reply chosen in another conversation comes back as words only, and the box says so; nothing is sent to another line", async () => {
+  const TYPED = "an invented reply chosen in the lists";
+  const { b, base } = await boot();
+  const state = { live: [thread(DEEP_LINES())] };
+  const p = await openPage(b, base, { office: makeOffice(state), width: 1440, height: 900, init: CIRCLES });
+  try {
+    await p.until(SAY, "the speak box");
+    await p.styled();
+    await atWidth(p, 1440);
+    await press(p, FOLD, "mouse", "the replies button");
+    await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+    await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, "mouse", "Reply");
+    await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+    await p.S("Input.insertText", { text: TYPED });
+    // back to the one conversation's own view, not the lists the reply was chosen in
+    await leave(p, "mouse", "/conversations/#circle-61001");
+    await comeBack(p, "mouse", 1440);
+    await AS_THE_SITE(p);
+    await shot1762(p, "p2-reply-left-behind-1440");
+    assert.equal(await p.evalJs("location.hash"), "#circle-61001", "the one conversation's view");
+    assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words came back");
+    assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "NOT AS A REPLY: it was chosen in another view");
+    assert.match(await p.evalJs(STATUS), /^Your unsent words are back\. They answered (Moss Tern|moss-tern) in another conversation, so here they are not a reply: press Reply on that line to answer it\.$/, "and the box says so");
+    // choosing a line here makes it a reply to that line, and the note is spent
+    if (READER_FILE) {
+      await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, "the reader's lines, with Reply");
+      await press(p, `document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, "mouse", "Reply in the one conversation");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply chosen here");
+      assert.equal(await p.evalJs(STATUS), "", "the note is spent once a reply is chosen");
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words stay");
+    }
+    assert.equal(state.said.length, 0, "nothing was sent");
+  } finally { await p.close(); }
+});
+
+test("POS-1762 P2 (mouse, 1440 wide): a browser that keeps nothing still lets the reader write and speak: storage that throws breaks nothing, and a refusal still says Not said", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const THROWS = `(() => { const S = Storage.prototype, set = S.setItem, get = S.getItem, del = S.removeItem, mine = (k) => String(k).startsWith("pm.conversations.draft");
+    S.setItem = function (k, v) { if (mine(k)) throw new DOMException("full", "QuotaExceededError"); return set.call(this, k, v); };
+    S.getItem = function (k) { if (mine(k)) throw new DOMException("denied", "SecurityError"); return get.call(this, k); };
+    S.removeItem = function (k) { if (mine(k)) throw new DOMException("denied", "SecurityError"); return del.call(this, k); };
+    window.__errs = []; addEventListener("error", (e) => __errs.push(String(e.message))); addEventListener("unhandledrejection", (e) => __errs.push(String(e.reason))); })();`;
+  const p = await openPage(b, base, { office: makeOffice(state), width: 1440, height: 900, init: THROWS });
+  try {
+    await p.until(SAY, "the speak box");
+    await p.styled();
+    await atWidth(p, 1440);
+    await press(p, `document.querySelector("[data-say-text]")`, "mouse", "the box");
+    await p.S("Input.insertText", { text: "words this browser cannot keep" });
+    state.refuseSay = true;
+    await press(p, `document.querySelector("[data-say-send]")`, "mouse", "Speak");
+    await p.until(`document.querySelector("[data-say-bounce] b")?.textContent === "you just spoke"`, "the refusal");
+    assert.match(await p.evalJs(`document.querySelector("[data-say-bounce]").textContent`), /^Not said\. /, "a refusal still says Not said");
+    assert.equal(await p.evalJs(`${HEARD}.shown`), false, "and never Said");
+    state.refuseSay = false;
+    await press(p, `document.querySelector("[data-say-send]")`, "mouse", "Speak");
+    await p.until(`${HEARD}.shown`, "the say landed");
+    assert.equal(await p.evalJs(BOX_TEXT), "", "the box empties once said, as ever");
+    assert.equal(state.said.at(-1).text, "words this browser cannot keep");
+    assert.deepEqual(await p.evalJs("window.__errs"), [], "nothing threw");
+  } finally { await p.close(); }
+});
+
+// P3: a long circle (an opening message and twelve answers) whose newest answer lands after the reader arrived, so the circle holds a reply they have not
+// been shown: the case where the replies button used to bring that reply into view. "N new" is the other control on a folded circle; it asks to be
+// shown what is new, and still does (test/conversations-circles.test.mjs § B · N NEW). In the one conversation the World's reader draws "View N replies"
+// (the tester's words): a pressed control's focus was carried to the thread's circle, at the opened thread's midpoint, and the page scrolled to it.
+const P3_LINES = () => [line(70001, "pica", "An invented question that gathers many answers.", 1, { circle: 70001 }),
+  ...Array.from({ length: 12 }, (_, i) => line(70002 + i, i % 2 ? "moss-tern" : "ink-wren", `An invented answer, number ${i + 1}, long enough to take a line or two of the pane.`, 2 + i, { reply_to: 70001, circle: 70001 }))];
+const P3_NEW = () => line(70020, "pica", "An invented answer that landed after the reader arrived.", 30, { reply_to: 70001, circle: 70001 });
+const FOLD3 = `${CARD}.querySelector('button.c-fold[data-fold="s70001"]')`;
+// where the reader is: the page's scroll, the pane's, and where the opening message and its replies button stand on screen
+const PLACE3 = `(() => { const pane = ${CARD}.querySelector(".c-voices");
+  return { page: Math.round(scrollY), pane: Math.round(pane.scrollTop), opener: Math.round(${ROW(70001)}.getBoundingClientRect().top), button: Math.round(${FOLD3}.getBoundingClientRect().top) }; })()`;
+// a real press at a control's centre that does not first bring it into view (press above does), so what is measured before it is the reader's place
+// (`nearTop`: a point just inside the control's top, for a tall one whose centre is off the screen, as a thread's line is once its thread is open)
+async function pressWhereItIs(p, sel, how, what, { nearTop = false } = {}) {
+  const at = await p.evalJs(`(() => { const el = ${sel}; const r = el.getBoundingClientRect(); const x = Math.round(r.left + r.width / 2), y = Math.round(${nearTop} ? Math.max(r.top, 0) + 6 : r.top + r.height / 2);
+    const hit = document.elementFromPoint(x, y); let why = "";
+    for (let e = el; e && !why; e = e.parentElement) { const cs = getComputedStyle(e); if (e.hidden || cs.display === "none" || cs.visibility === "hidden") why = e.tagName + "." + e.className + (e.hidden ? " [hidden]" : " " + cs.display + "/" + cs.visibility); }
+    return { x, y, w: Math.round(r.width), h: Math.round(r.height), why, hit: hit ? hit.tagName + "." + hit.className : null, inside: !!hit && (hit === el || el.contains(hit)) }; })()`);
+  assert.equal(at.inside, true, `${what}: the centre of the control (${at.x}, ${at.y}; ${at.w}x${at.h}${at.why ? "; not laid out under " + at.why : ""}; hit ${at.hit}) is inside it, on screen`);
+  if (how === "touch") {
+    await p.S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    await p.S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await p.S("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
+    await p.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 });
+  }
+}
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-1762 P3 (${how}, ${width} wide): opening a circle's replies keeps the reader's place, an unseen reply in it too: neither the page nor the pane moves, and the message it opens stays where it was read`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread(P3_LINES())] };
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await p.until(`!!${FOLD3}`, "the circle's replies button");
+      // an answer lands while the circle is folded: it holds a reply the reader has not been shown
+      state.live = [thread([...P3_LINES(), P3_NEW()])];
+      await p.poll();
+      await p.until(`!!${CARD}.querySelector('[data-new="s70001"]')`, "the folded circle offers what is new");
+      // the reader is reading the opening message, its replies button in view (put there before anything is measured)
+      await p.evalJs(`(() => { ${FOLD3}.scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await new Promise((r) => setTimeout(r, 300));
+      const before = await p.evalJs(PLACE3);
+      await shot1762(p, `p3-before-${width}`);
+      await pressWhereItIs(p, FOLD3, how, "the replies button");
+      await p.until(`!!${ROW(70020)}`, "the circle opened, its unseen reply drawn");
+      await new Promise((r) => setTimeout(r, 600));
+      await shot1762(p, `p3-after-${width}`);
+      const after = await p.evalJs(PLACE3);
+      const fresh = await p.evalJs(`(() => { const row = ${ROW(70020)}, r = row.getBoundingClientRect(), pane = ${CARD}.querySelector(".c-voices").getBoundingClientRect();
+        return { isNew: row.classList.contains("is-new"), offScreen: r.top >= Math.min(pane.bottom, innerHeight) - 1 }; })()`);
+      assert.equal(await p.evalJs(`${FOLD3}.getAttribute("aria-expanded")`), "true", "the circle is open");
+      assert.equal(fresh.isNew, true, "its unseen reply is drawn, marked new");
+      // CAN FAIL: the old press brought the unseen reply into view, moving the pane (and the page) off the message being read
+      assert.deepEqual(after, before, "OPENING THE REPLIES KEEPS THE READER'S PLACE: the page, the pane, the opening message and its button stand where they were");
+      assert.equal(fresh.offScreen, true, "control: the unseen reply sits below what is on screen, so a press that brought it into view would have moved them");
+      // folded and opened again, with nothing unseen: in place as well
+      await pressWhereItIs(p, FOLD3, how, "the replies button, folding");
+      await p.until(`${FOLD3}.getAttribute("aria-expanded") === "false"`, "folded");
+      const folded = await p.evalJs(PLACE3);
+      await pressWhereItIs(p, FOLD3, how, "the replies button, opening again");
+      await p.until(`${FOLD3}.getAttribute("aria-expanded") === "true"`, "open again");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.deepEqual(await p.evalJs(PLACE3), folded, "a circle with nothing unseen opens in place too");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 P3 (${how}, ${width} wide, ${READER_FILE ? "the pinned World reader" : "NO reader: the pinned World predates it"}): in the one conversation, "View N replies" keeps the reader's place too`, async () => {
+    if (!READER_FILE) return;
+    const { b, base } = await boot();
+    const state = { live: [thread([...P3_LINES(), P3_NEW()])] };
+    const p = await openPage(b, base, { office: makeOffice(state), hash: "#circle-70001", width, height });
+    const VIEW = `document.querySelector("[data-selected-card] [data-thread='t-70001'] [data-thread-view]")`;
+    const OPENER = `document.querySelector("[data-selected-card] li.cr-say[data-say='70001']")`;
+    const PLACE = `(() => { let n = ${OPENER}, s = []; for (let e = n.parentElement; e; e = e.parentElement) if (e.scrollTop) s.push(Math.round(e.scrollTop));
+      return { page: Math.round(scrollY), scrolled: s, opener: Math.round(n.getBoundingClientRect().top) }; })()`;
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await p.until(`!!${VIEW}`, "the reader's 'View N replies'");
+      await p.evalJs(`(() => { ${VIEW}.scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await new Promise((r) => setTimeout(r, 300));
+      const before = await p.evalJs(PLACE);
+      await shot1762(p, `p3-reader-before-${width}`);
+      await pressWhereItIs(p, VIEW, how, "View N replies");
+      await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='70020']")`, "the replies, open");
+      await new Promise((r) => setTimeout(r, 600));
+      await shot1762(p, `p3-reader-after-${width}`);
+      // CAN FAIL: the reader carried the pressed control's focus to the thread's circle, at the opened thread's midpoint, and the page scrolled to it
+      assert.deepEqual(await p.evalJs(PLACE), before, "\"VIEW N REPLIES\" KEEPS THE READER'S PLACE: the page and the opening message stand where they were");
+      // folded again with its line (a real press near the line's top: the open thread is taller than the screen, its circle below it): in place too
+      const LINE = `document.querySelector("[data-selected-card] [data-thread='t-70001'] > [data-thread-line]")`;
+      await pressWhereItIs(p, LINE, how, "the thread's line, folding", { nearTop: true });
+      await p.until(`!!${VIEW}`, "folded");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.deepEqual(await p.evalJs(PLACE), before, "folding keeps it too");
+      // the keyboard is unchanged: Enter on a focused "View N replies" (focused by script here, then a real key) carries focus to the circle, as the reader means it to
+      await p.evalJs(`(() => { ${VIEW}.focus({ preventScroll: true }); return true; })()`);
+      await p.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+      await p.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+      await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='70020']")`, "opened by the keyboard");
+      assert.equal(await p.evalJs(`document.activeElement?.hasAttribute("data-thread-dot") === true`), true, "the keyboard's focus followed to the circle");
     } finally { await p.close(); }
   });
 }

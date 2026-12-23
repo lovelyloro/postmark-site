@@ -2287,6 +2287,16 @@ for (const r of residentRoll as any[]) {
           .catch(function () { if (!stale()) couldNot(); });
       }
       // SELECTED-VIEW:END
+      // POS-1762 (P3, Darko, 23 December, "yes to both": "opening the replies keeps your place"; CrimsonLace: "Clicking View 1 reply automatically changed
+      // the page's scroll position"): in the one conversation, the World's reader draws "View N replies" and the line and small circle that open and fold
+      // a thread. A press that focuses one of them has the reader carry that focus to the circle once the thread is redrawn (circle-reader.mjs § threadEl,
+      // restore), and the circle sits at the thread's midpoint, so the browser scrolled the page to it: a long thread took the message being read off the
+      // screen. So a mouse or touch press on those controls does not move the focus there; the thread opens or folds where it is and the page stands.
+      // Their keyboard use (Enter or Space on a focused control) is unchanged: focus follows to the circle as the reader means it to.
+      if (selBox && typeof selBox.addEventListener === "function") selBox.addEventListener("mousedown", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest("[data-thread-view],[data-thread-line],[data-thread-dot]") : null;
+        if (t && ev.button === 0) ev.preventDefault();
+      });
       // POS-1726: a room's tab whose room the drawing drew after the answer goes to its newest line then
       ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) { document.addEventListener(e, function () { if (typeof fullToNewest === "function") window.setTimeout(fullToNewest, 0); }); });
 
@@ -2383,6 +2393,24 @@ for (const r of residentRoll as any[]) {
         dockSay(String(t.id), t.line || null);
       });
       document.addEventListener("pm:reply-cleared", homeSay);
+      // POS-1762 (P2): a reply put back with the reader's unsent words when they come back (the module script below, pm:reply-restored) goes under its
+      // line as a Reply press put it, once that line is drawn (a room's pane or the one conversation's reader may draw it after the box is back). Only
+      // the box moves: nothing is focused and the page is not scrolled. Another Reply, or the reply's clearing, ends the wait.
+      var dockWanted = null, wantWatch = null;
+      function stopWant() { dockWanted = null; if (wantWatch) { wantWatch.disconnect(); wantWatch = null; } }
+      document.addEventListener("pm:reply-restored", function (ev) {
+        var t = ev.detail, form = sayEl && sayEl.querySelector("[data-say-form]");
+        stopWant();
+        if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
+        if (dockSay(String(t.id), null) || typeof MutationObserver !== "function") return;
+        dockWanted = String(t.id);
+        wantWatch = new MutationObserver(function () { if (dockWanted !== null && dockSay(dockWanted, null)) stopWant(); });
+        wantWatch.observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
+      });
+      document.addEventListener("pm:reply-target", stopWant);
+      document.addEventListener("pm:reply-cleared", stopWant);
+      // the view a reply is chosen in, for the module's kept draft: the selected conversation, else "" for the lists (a room's own tab, by its address)
+      window.__pmSayView = function () { return FULL ? "full:" + location.search + location.hash : selected ? selectedKey(selected) || "" : ""; };
       // DOCK:END
 
       // A TAP SHOWS PRONOUNS IN PLACE (Facet's fix round on UI-9 point 2; withPronouns above): a resident's name is a link to their page, so on a
@@ -2654,6 +2682,8 @@ for (const r of residentRoll as any[]) {
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
     // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
     import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
+    // POS-1762 (P2): the box's unsent words, kept in this browser under the signed-in login, and gone once said
+    import { draftKey, draftText, restoredDraft, keptIsSaid } from "@/lib/conversations-draft.mjs";
 
     const OFFICE_BASE = officeBase();
 
@@ -2826,14 +2856,17 @@ for (const r of residentRoll as any[]) {
       replyTarget = null; renderReply();
       if (was && bounceOf === was) clearBounce();
       document.dispatchEvent(new CustomEvent("pm:reply-cleared"));
+      keepDraft();                          // POS-1762 (P2): the words stay kept, now answering nothing
     }
     document.addEventListener("pm:reply-target", (ev) => {
       const t = ev.detail;
       if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
       if (bounceOf) clearBounce();          // the last reply's refusal is not this one's
       clearHeard();                         // POS-1762: nor is the last say's "Said."
+      if (lostShown) { lostShown = false; setStatus(""); }   // POS-1762 (P2): a reply is chosen now: the note about the one left behind is spent
       replyTarget = { id: t.id, handle: String(t.handle ?? ""), said: String(t.said ?? "") };
       renderReply();
+      keepDraft();
       // UI-9 point 5: the inline script has moved the box in under the pressed line (DOCK); the caret follows it there, without moving the page
       form.scrollIntoView?.({ block: "nearest" });
       textEl?.focus({ preventScroll: true });
@@ -2962,6 +2995,59 @@ for (const r of residentRoll as any[]) {
       const kept = voiceChoiceText(voiceLogin, asEl.value);
       if (kept) { try { sessionStorage.setItem(VOICE_KEY, kept); } catch { /* nothing kept: the choice lasts this page */ } }
     }
+
+    // ── THE UNSENT WORDS (POS-1762, P2: Darko, 23 December, "yes to both": "the half-written reply is still there when you come back … Drafts are kept
+    // apart between households … and gone once sent") ─────────────────────────────────────────────────────────────────────────────────────────────
+    // The box's words and the line they answer are kept in this browser as they change, under the login boot read from /me (conversations-draft.mjs),
+    // and put back when the same login comes back to this page. Another login's words are never put in this box. A say that lands removes what it said,
+    // and only that; a refusal, a failed send or a 401 removes nothing. A browser that keeps nothing keeps the words for this visit only.
+    let draftLogin = null;           // the login the box keeps words under: set at boot, once /me has said who is signed in
+    let lostShown = false;           // the box says a restored draft's reply was left behind in another conversation
+    // where a reply is chosen now (the inline script's view: the selected conversation, else "" for the lists)
+    const sayView = () => { try { return typeof window.__pmSayView === "function" ? String(window.__pmSayView() ?? "") : ""; } catch { return ""; } };
+    function keepDraft() {
+      const key = draftKey(draftLogin);
+      if (!key || !textEl) return;
+      const kept = draftText({ login: draftLogin, text: textEl.value, reply: replyTarget, view: sayView() });
+      try { if (kept) localStorage.setItem(key, kept); else localStorage.removeItem(key); } catch { /* this browser keeps nothing: the words last this visit */ }
+    }
+    // a say that landed: its words leave this browser, unless the entry is no longer those words (typed since)
+    function forgetSaid(login, said) {
+      const key = draftKey(login);
+      if (!key) return;
+      try { if (keptIsSaid(localStorage.getItem(key), login, said)) localStorage.removeItem(key); } catch { /* nothing kept, nothing to forget */ }
+    }
+    // boot's login: this login's words come back, as they were left. A different login than the box last kept words for empties the box first (those
+    // words stay kept under their own login, for its return), and the reply goes with them.
+    function restoreDraft(login) {
+      if (login === draftLogin) return;              // the same login booted again (a renewed sign-in): the box already holds its words
+      if (draftLogin !== null) {
+        draftLogin = null;                            // nothing is kept while the last login's words leave the box
+        textEl.value = ""; syncCount();
+        if (replyTarget) clearReply();
+        if (lostShown) { lostShown = false; setStatus(""); }
+      }
+      draftLogin = login;
+      const key = draftKey(login);
+      if (!key) return;
+      let kept = null;
+      try { kept = localStorage.getItem(key); } catch { return; }
+      const back = restoredDraft(kept, { login, view: sayView() });
+      if (!back) return;
+      textEl.value = back.text; syncCount();
+      if (back.reply) {
+        // the line these words answer, as it was chosen in this same view: the reply row says so again, and the box is put back under the line once it
+        // is drawn (the inline script, pm:reply-restored); nothing is focused and the page is not moved
+        replyTarget = back.reply; renderReply();
+        document.dispatchEvent(new CustomEvent("pm:reply-restored", { detail: { id: back.reply.id } }));
+      } else if (back.lost) {
+        // chosen in another conversation: here the words are not a reply, and the box says so rather than send them anywhere else
+        lostShown = true;
+        setStatus("Your unsent words are back. They answered " + (nameOf(back.lost.handle) || "a line") + " in another conversation, so here they are not a reply: press Reply on that line to answer it.");
+      }
+    }
+    textEl?.addEventListener("input", keepDraft);
+
     asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
     withEl?.addEventListener("change", () => { if (!withEl.value) return; beside = withEl.value; syncSend(); refreshShoulder(); });
     // the faces landed after the box was drawn: its resident's name and face become the ones the lines wear
@@ -3087,6 +3173,8 @@ for (const r of residentRoll as any[]) {
       // POS-1622: the reply this say answers, and the resident it is spoken from, as they are NOW: the answer is about these, whatever is chosen
       // by the time it lands
       const sentFor = replyTarget;
+      // POS-1762 (P2): the words as they stand in the box, and the login they are kept under, so that only a say that lands removes them, and only them
+      const sentWords = textEl.value, sentLogin = draftLogin;
       const speaker = as === HUMAN ? beside : as;
       const payload = sayPayload({ human: as === HUMAN, handle: as, beside, text, replyTo: replyTarget ? replyTarget.id : null });
       if (!payload) {
@@ -3126,8 +3214,10 @@ for (const r of residentRoll as any[]) {
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
-      textEl.value = "";
-      syncCount();
+      // the say landed: its words leave the box and this browser. POS-1762 (P2): words typed while it was out, or another login's box, are not what was
+      // said, so they stay where they are
+      if (textEl.value === sentWords && draftLogin === sentLogin) { textEl.value = ""; syncCount(); }
+      forgetSaid(sentLogin, sentWords);
       showHeard(data);
       // the office's own sentence about the link (`said.note`: "linked by name"; `said.id_note`: why a say has no act number), as served
       const notes = [data.said?.note, data.said?.id_note].filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
@@ -3196,6 +3286,7 @@ for (const r of residentRoll as any[]) {
       seedBeside(me.handles);                // UI-9: whom the human speaks beside, among these same residents
       syncCount();
       only(form);
+      restoreDraft(voiceLogin);              // POS-1762 (P2): this login's unsent words, as they were left; never another household's
       if (isHuman()) refreshShoulder(); else syncSend();
     }
 
