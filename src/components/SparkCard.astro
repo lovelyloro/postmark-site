@@ -123,7 +123,8 @@ const brief = compact && !pic && !!href;
   /* the gallery's compact unpictured card (UI-43): the recounting as a short excerpt, three lines run together; its page draws it whole, as served */
   .spark-card.is-compact .spark-recounting { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: normal; }
   .spark-card .soft { color: var(--pm-ink-soft); }
-  .spark-card a { color: var(--pm-wax); text-decoration: underline; }
+  /* the recounting's links are linkedText's (set:html), which carry no scope attribute, so they are named :global under the card's own class */
+  .spark-card a, .spark-recounting :global(a) { color: var(--pm-wax); text-decoration: underline; }
   /* the whole-card link: the headline anchor's ::after covers the card (picture, background, text); the other links are lifted above it */
   .spark-card.is-link { cursor: pointer; }
   .spark-card.is-link:hover { box-shadow: 0 0 0 2px var(--pm-wax); }
@@ -132,7 +133,8 @@ const brief = compact && !pic && !!href;
   .spark-card .spark-open::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
   .spark-card.is-link:has(.spark-open:focus-visible) { outline: 3px solid var(--pm-wax); outline-offset: 2px; }
   .spark-card .spark-open:focus-visible { outline: none; text-decoration: underline; }
-  .spark-credit a, .spark-rooms a, .spark-recounting a { position: relative; z-index: 2; }
+  .spark-credit a, .spark-rooms a { position: relative; z-index: 2; }
+  .spark-recounting :global(a) { position: relative; z-index: 2; }
   /* the pictured listing card: the picture fills the card edge to edge, one small caption line at the bottom (the card is still one whole link) */
   .spark-card.is-image-card { display: block; padding: 0; overflow: hidden; }
   .spark-card.is-image-card .spark-pic { margin: 0; }
