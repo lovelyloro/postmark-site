@@ -426,7 +426,7 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
 // CAN FAIL: a recurring pot's page promising that every stake comes home at every close, or a once-only pot's page losing its true final return.
 test("CORE-310 · the page tells each pot what a stake does at its close: the choice where it closes again, the one return where it closes once, nothing promised where it isn't open", () => {
   const code = PAGE.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, " ");
-  assert.match(PAGE, /const stakeCloses = !open \? null : pot\.closesAtFill \? "once" : pot\.closes \? "recur" : null;/, "one reading of the pot, made once");
+  assert.match(PAGE, /const stakeCloses = !open \? null : pot\.closesAtFill \? "once" : closeRecurs \? "recur" : null;/, "one reading of the pot, made once");
   assert.ok(PAGE.includes(`const STAKE_KEEPS = "comes home whole at the next close unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";`),
     "the recurring words are the reviewed ones (EPOCH_CLOSE_SAYS)");
   // the stake lead, the form's fine print and the empty roll each branch on that reading, and none says the old blanket return
@@ -444,5 +444,33 @@ test("CORE-310 · the page tells each pot what a stake does at its close: the ch
   // the close kinds in the fine print: a pot that carries forward and an epoch pot say the choice; a once-only pot keeps its one return
   const kinds = code.slice(code.indexOf('pot.close === "elastic" ? ('), code.indexOf('pot.close === "none" ? ('));
   assert.ok(kinds.includes("every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home)"), "a pot that carries forward");
-  assert.ok(kinds.includes(`{pot.closesAtFill ? "the stakes themselves come home whole" : "every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)"}`), "an epoch pot says the choice; a once-only pot keeps its true one return");
+  assert.ok(kinds.includes("{closeStakeLine ? `; ${closeStakeLine}` : \"\"}"), "the epoch/fill arm says the page's one close-stake line, or nothing");
+});
+
+// CORE-310's review FIX: the words key on the DECLARED close, never the row's shape. `toPot` reads a target-backed pot with no close word (absent, blank
+// or one the site doesn't know) as closes: true and close: null; nothing in its record says it closes again, so it is told no choice and no next close.
+// The page's OWN expressions are lifted from its source and run against the REAL toPot's rows (synthetic, INVENTED rows; no shipped pot or data).
+// CAN FAIL: a pot whose close word is unnamed told the recurring choice or a next close; an epoch, elastic or once-only pot losing its own words.
+test("CORE-310 · through the real toPot: only a declared recurring close gets the choice; an unnamed close, a closed or uncapped-silent pot is promised nothing; once-only keeps its one return", () => {
+  const lift = (re, what) => { const m = re.exec(PAGE); assert.ok(m, `the page computes ${what}`); return m[1]; };
+  const recurs = lift(/const closeRecurs = ([^;\n]+);/, "closeRecurs");
+  const reading = lift(/const stakeCloses = ([^;\n]+);/, "stakeCloses");
+  const line = lift(/const closeStakeLine = ([\s\S]*?\n\s*: null);/, "closeStakeLine");
+  const page = new Function("pot", "open", `const closeRecurs = ${recurs}; return { stakeCloses: ${reading}, closeStakeLine: ${line} };`);
+  const read = (extra) => { const pot = toPot({ pot: "core310-test", title: "An invented pot", status: "open", epoch: "2026-12", target_usd_per_epoch: 100, received_usd: 0, beneficiary: "the-town", ...extra });
+    assert.notEqual(pot.ok, false, `toPot accepts ${JSON.stringify(extra)}`); return page(pot, pot.status === "open"); };
+  const CHOICE = "every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";
+  // the case the review found: a target-backed open pot whose close word is absent, blank or unknown reads closes: true, and is promised nothing
+  for (const unnamed of [{}, { close: "" }, { close: "   " }, { close: "monthly" }]) {
+    assert.deepEqual(read(unnamed), { stakeCloses: null, closeStakeLine: null }, `no choice and no next close for ${JSON.stringify(unnamed)}`);
+  }
+  // a declared recurring close: the choice, the epoch's fine print saying it; an elastic pot's choice is its own arm's (it carries forward)
+  assert.deepEqual(read({ close: "epoch" }), { stakeCloses: "recur", closeStakeLine: CHOICE });
+  assert.deepEqual(read({ close: "elastic" }), { stakeCloses: "recur", closeStakeLine: null });
+  // a once-only pot keeps its one return, whatever its close word says
+  for (const close of [undefined, "epoch"]) assert.deepEqual(read({ closes_at_fill: true, close }), { stakeCloses: "once", closeStakeLine: "the stakes themselves come home whole" });
+  // a pot that isn't open is promised no next close; one that never closes, and an uncapped one with no close word, are promised nothing
+  for (const status of ["closed", "draft"]) assert.equal(read({ status, close: "epoch" }).stakeCloses, null, `${status}: no next close`);
+  assert.deepEqual(read({ close: "none" }), { stakeCloses: null, closeStakeLine: null });
+  assert.deepEqual(read({ uncapped: true, target_usd_per_epoch: undefined }), { stakeCloses: null, closeStakeLine: null }, "an uncapped pot whose close is silent");
 });
