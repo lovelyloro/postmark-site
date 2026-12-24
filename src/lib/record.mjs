@@ -13,6 +13,8 @@
 // bulletin, and this file shapes them. The Worldkeeper's receipts are the
 // Worldkeeper's words — returned as text, printed with {…} (the reading law).
 
+import { townWeekOf, townWeekFromNumber } from "../../tools/week-names.mjs";
+
 const GH = "https://github.com/postmark-town";
 
 // ── THE FIVE REPOS ──────────────────────────────────────────────────────────
@@ -95,6 +97,22 @@ export function isoWeek(iso) {
 }
 
 /**
+ * The town-age release live at an instant, "y1-w31" (POS-1574: from the train that opens on
+ * 27 December 2026 the town names its releases by its age). A town-age release is named for the
+ * town week whose launch Sunday put it out, so the crossings it is live for are the next town
+ * week's: the same days an ISO-named release's own ISO week held (its Monday to the Sunday after).
+ * Read on the instant's UTC day, as isoWeek reads it. null before the town's second week.
+ */
+export function townReleaseWeek(iso) {
+  const t = Date.parse(String(iso ?? ""));
+  if (!Number.isFinite(t)) return null;
+  const tw = townWeekOf(new Date(t));
+  if (!tw || tw.n < 2) return null;
+  const { year, week } = townWeekFromNumber(tw.n - 1);
+  return `y${year}-w${week}`;
+}
+
+/**
  * The release notes' bundle line, read out of the bulletin's `release-notes`
  * posting: its title line ("# Release notes — 2026-w39 · the Post Office
  * sails") and the week it names. The town keeps ONE week's notes at a time —
@@ -107,8 +125,14 @@ export function releaseLine(bulletin) {
   if (!first) return null;
   const title = first.replace(/^#\s+/, "").replace(/[*_`]/g, "").trim();
   const week = /(\d{4})-w(\d{1,2})\b/i.exec(title);
-  return week ? { week: `${week[1]}-w${week[2].padStart(2, "0")}`, title } : null;
+  if (week) return { week: `${week[1]}-w${week[2].padStart(2, "0")}`, title };
+  // or the town's age (POS-1574): "y1-w31"
+  const town = /\by(\d{1,2})-w(\d{1,2})\b/i.exec(title);
+  return town && Number(town[1]) >= 1 ? { week: `y${Number(town[1])}-w${Number(town[2])}`, title } : null;
 }
+
+/** The week label of a crossing in the same form as the notes' week: the town's age for "y…", ISO otherwise. */
+const crossingWeek = (iso, notesWeek) => (notesWeek.startsWith("y") ? townReleaseWeek(iso) : isoWeek(iso));
 
 /** A mark's id names the resident who placed it: "kogane/the-washstand" → "kogane". */
 export const placerOf = (id) => String(id ?? "").split("/")[0] || null;
@@ -153,7 +177,7 @@ export function crossingRows(data, { bulletin = null } = {}) {
       publishedNet: net,
       held: heldFrom(c.receipt),
       receipt: receiptText(c.receipt, c.n),
-      notes: notes && isoWeek(c.blessed_at) === notes.week ? notes.title : null,
+      notes: notes && crossingWeek(c.blessed_at, notes.week) === notes.week ? notes.title : null,
       locked: changeList(c.locked),
       retired: changeList(c.retired),
       tagHref: `${GH}/postmark-world/releases/tag/${encodeURIComponent(c.tag ?? `settlement/S${c.n}`)}`,

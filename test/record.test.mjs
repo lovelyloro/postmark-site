@@ -13,7 +13,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  REPOS, heldFrom, receiptText, isoWeek, releaseLine, crossingRows,
+  REPOS, heldFrom, receiptText, isoWeek, townReleaseWeek, releaseLine, crossingRows,
 } from "../src/lib/record.mjs";
 import { fetchCrossings } from "../tools/lib/fetch-town-data.mjs";
 
@@ -54,6 +54,32 @@ test("releaseLine reads the release notes' own title and week", () => {
   assert.deepEqual(releaseLine(b), { week: "2026-w39", title: "Release notes — 2026-w39 · the Post Office sails" });
   assert.equal(releaseLine([]), null);
   assert.equal(releaseLine([{ slug: "release-notes", body: "# Release notes, undated" }]), null);
+});
+
+// POS-1574 (Darko, 2026-12-22): "Switch now, as ruled: `train/y1-w31`, with every tool reading both forms."
+test("both forms: the notes' week in the town's age, and the crossings that release was live for (POS-1574)", () => {
+  const b = [{ slug: "release-notes", body: "# Release notes — y1-w31 · the first town-age week" }];
+  assert.deepEqual(releaseLine(b), { week: "y1-w31", title: "Release notes — y1-w31 · the first town-age week" });
+  assert.equal(releaseLine([{ slug: "release-notes", body: "# Release notes — y0-w31" }]), null, "y0 is before the town");
+  // y1-w31 launches on Sunday 2027-01-10, the end of town week 31; it is live from the Monday to the Sunday after
+  assert.equal(townReleaseWeek("2027-01-11T00:00:00Z"), "y1-w31");   // Monday
+  assert.equal(townReleaseWeek("2027-01-17T12:00:00Z"), "y1-w31");   // Sunday after
+  assert.equal(townReleaseWeek("2027-01-10T12:00:00Z"), "y1-w30");   // its launch Sunday still reads the week before, as isoWeek's does
+  assert.equal(townReleaseWeek("2027-06-07T00:00:00Z"), "y1-w52");   // the town's year rolls after 52
+  assert.equal(townReleaseWeek("nope"), null);
+  const data = { crossings: [
+    { n: 300, blessed_at: "2027-01-10T12:00:20Z", receipt: "S300." },
+    { n: 301, blessed_at: "2027-01-11T00:00:20Z", receipt: "S301." },
+    { n: 312, blessed_at: "2027-01-17T12:00:20Z", receipt: "S312." },
+    { n: 313, blessed_at: "2027-01-18T00:00:20Z", receipt: "S313." },
+  ] };
+  const rows = crossingRows(data, { bulletin: b });
+  assert.deepEqual(rows.map((r) => [r.n, r.notes]), [
+    [313, null], [312, "Release notes — y1-w31 · the first town-age week"], [301, "Release notes — y1-w31 · the first town-age week"], [300, null],
+  ]);
+  // and an ISO title on the same crossings still reads by ISO week, as before
+  const iso = crossingRows(data, { bulletin: [{ slug: "release-notes", body: "# Release notes — 2027-w02" }] });
+  assert.deepEqual(iso.map((r) => [r.n, Boolean(r.notes)]), [[313, false], [312, true], [301, true], [300, false]]);
 });
 
 // ── THE ROWS ────────────────────────────────────────────────────────────────
