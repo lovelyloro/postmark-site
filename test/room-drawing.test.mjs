@@ -431,6 +431,25 @@ test("POS-1666 · arrivals WITHOUT CIRCLES are shown at once, at the end, marked
   assert.equal(own.drawing.roomOf(o.c).land.own, "s50200");
 });
 
+test("POS-1835 · THE READER'S OWN LINE IS THEIRS BY ITS ID: a neighbour's reply landing after it in the same answer is never taken for it, with circles or without", () => {
+  // Leo Hart's lead (week 53): "`land.own` is the last new reply to arrive, not necessarily yours"
+  const mine = { handle: "noe", said: "Mine, sent just now.", at: "2026-11-14T21:00:00.000Z", at_ms: 1794690000000, id: 50300, reply_to: 50102 };
+  const theirs = { handle: "claran", said: "A neighbour, in the same answer.", at: "2026-11-14T21:00:30.000Z", at_ms: 1794690030000, id: 50301, reply_to: 50102 };
+  const landOf = (make, over) => {
+    const doc = makeDoc(); const { drawing } = make(doc, { pinNext: () => true, ...over }); const { c } = card(doc);
+    c.__t = thread(LINES); drawing.drawRoom(c, c.__t);
+    c.__t = thread([...LINES, mine, theirs]); drawing.drawRoom(c, c.__t);
+    return drawing.roomOf(c).land.own;
+  };
+  for (const [label, make] of [["circles", hostOf], ["flat", flatHost]]) {
+    assert.equal(landOf(make, { ownSay: () => "50300" }), "s50300", `${label}: the line with the office's id for the say just spoken`);
+    assert.equal(landOf(make, { ownSay: () => "50301" }), "s50301", `${label}: by id, not by order`);
+    assert.equal(landOf(make, { ownSay: () => "" }), null, `${label}: the office gave no id, so no line is claimed`);
+    assert.equal(landOf(make, { ownSay: () => "59999" }), null, `${label}: the say has not landed in this room, so none of its lines is the reader's`);
+    assert.equal(landOf(make, {}), "s50301", `${label}: a host that gives no ownSay (the event pages) draws as before`);
+  }
+});
+
 test("POS-1666 · pressing the marker shows the line it answers IN THIS PANE and marks it; nothing else is pressed or asked", () => {
   const doc = makeDoc(); const { drawing, state } = flatHost(doc); const { c, list } = card(doc);
   state.reply = true; c.__t = thread(LINES); drawing.drawRoom(c, c.__t);

@@ -344,18 +344,23 @@ export function createRoomDrawing(host) {
     if (first) st.seen = {};
     var landed = null;
     var pinNext = host.pinNext();
+    // THE READER'S OWN LINE IS THEIRS BY ITS ID (POS-1835; Leo Hart's lead in the testers' thread, week 53: "`land.own` is the last new reply to arrive,
+    // not necessarily yours"). A host that knows the say it just spoke (`host.ownSay()`, the office's id, or "" when the office gave none) has its own
+    // reply found by that id alone, and a neighbour's reply landing in the same answer is never taken for it. A host that gives no `ownSay` draws as before.
+    var ownSay = typeof host.ownSay === "function" ? host.ownSay() : null;
+    var landedOwn = null;
     var flat = viewNow() === VIEWS.flat;
     shape.nodes.forEach(function (n) {
       if (st.seen[n.key]) return;
       // POS-1666, without circles: there is no fold to keep a line behind, so every line that arrives after the reader did is shown at once, in its
       // place at the end, and marked new
-      if (flat) { st.seen[n.key] = true; if (!first) { st.lit[n.key] = true; landed = n.key; } return; }
+      if (flat) { st.seen[n.key] = true; if (!first) { st.lit[n.key] = true; landed = n.key; if (ownSay && n.id === ownSay) landedOwn = n.key; } return; }
       // what the reader arrived to is not "new"; and a new OPENING message is simply shown, in its place at the end, as this page always showed new talk
       if (first || !n.parent) { st.seen[n.key] = true; return; }
       var top = topOf(n);
       if (pinNext) st.open[top.key] = true;                  // the reader just spoke: a reply that lands now is shown wherever it sits
       // an OPEN circle takes its new reply at once, marked; a folded one keeps it behind "N new" (foldRow)
-      if (st.open[top.key]) { st.seen[n.key] = true; st.lit[n.key] = true; landed = n.key; }
+      if (st.open[top.key]) { st.seen[n.key] = true; st.lit[n.key] = true; landed = n.key; if (ownSay && n.id === ownSay) landedOwn = n.key; }
     });
     var anchor = !press && !first ? anchorOf(list) : null;
     var focus = doc.activeElement && list.contains(doc.activeElement) ? doc.activeElement.getAttribute("data-key") : null;
@@ -373,7 +378,7 @@ export function createRoomDrawing(host) {
     if (typeof host.afterDraw === "function") host.afterDraw(list, kept);
     if (focus) focusKeyed(list, focus);
     // for the paint that called: where the reader's line was, and their own reply if one just landed (the host places the pane)
-    st.land = { anchor: anchor, own: pinNext ? landed : null };
+    st.land = { anchor: anchor, own: pinNext ? (ownSay === null ? landed : landedOwn) : null };
     return true;
   }
 
@@ -421,8 +426,10 @@ export function createRoomDrawing(host) {
     st.land = null;
     list.scrollTop = top;                       // everything above the button is as it was, so the button stays under the reader's finger
     focusKeyed(list, "fold-" + key);
-    // "N new" (and a circle opened while it held new replies): the first new reply is ON SCREEN after the press, not merely in the page
-    var row = firstNew !== null ? keyed(list, firstNew) : null;
+    // "N new" (the reader asked to be shown what is new): the first new reply is ON SCREEN after the press, not merely in the page.
+    // POS-1762 (P3, Darko, 23 December, "yes to both": "opening the replies keeps your place"): the replies button opens its circle where it is, new
+    // replies and all, and moves neither the pane nor the page; the message it opens stays where the reader was reading it.
+    var row = showNew && firstNew !== null ? keyed(list, firstNew) : null;
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
 
