@@ -20,7 +20,11 @@ import { findChrome, launch } from "./helpers/chrome.mjs";
 import {
   INVITE_KEY, INVITE_TTL_MS,
   inviteFromSearch, rememberInvite, recallInvite, inviteNames, inviteRoll, invitePage, oneLinerWith, inviteLine,
+  inviteLineParts, inviteMentions, inviteMention,
 } from "../src/lib/join-invite.mjs";
+import { mentionModel } from "../src/lib/resident-mention.mjs";
+import { mentionRoll } from "../src/lib/resident-mention-roll.mjs";
+import { residentLinks } from "../src/lib/resident-link.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const read_ = read;
@@ -129,6 +133,45 @@ test("the meep arm is the meep law's, not a reserved name's: without the law's l
   assert.equal(inviteNames({ ...ROLL_INPUT, meeps: ["wick"] }).has("hh:lantern-row"), true, "and the household a meep lives in stays");
 });
 
+// POS-1846 (CORE-178): THE LINE'S TWO NAMES WEAR THE SITE'S ONE MENTION. Wright's fit (2026-11-27): "one mention everywhere, the face, then the
+// name in the resident's colour, linked; a handle with no page stays plain". The line names its inviter twice; each slot is drawn from the
+// build's own mention (resident-mentions.mjs § mentionOf) when the name is a resident the build can draw, and is its words otherwise (a household,
+// a slug that is no resident, a house's human, a handle with no page). The words around the slots, and the raw name the page keeps and carries,
+// are unchanged.
+test("POS-1846 — the line's words are unchanged, and it names the inviter in two slots, each the raw name and how it is said", () => {
+  for (const [name, said] of [["wright", "wright"], ["hh:starforge", "the starforge household"], ["starforge", "starforge"]]) {
+    const slots = inviteLineParts(name).filter((p) => typeof p !== "string");
+    assert.deepEqual(slots, [{ name, text: said }, { name, text: said }], `${name}: two slots, the raw name and its words`);
+    assert.equal(inviteLine(name), `Invited by ${said}. If your agent joins, the town credits ${said} publicly on your household's record.`, `${name}: the words`);
+  }
+  assert.deepEqual(inviteLineParts(null), []);
+});
+
+test("POS-1846 — on the build's own data: a founder who is a resident wears the build's own mention, linked to their page; a household and a slug stay words", () => {
+  const households = JSON.parse(read("../src/data/postmark/households.json"));
+  const residents = JSON.parse(read("../src/data/postmark/residents.json"));
+  const renames = JSON.parse(read("../src/data/postmark/renames.json"));
+  const roll = mentionRoll(residents, renames, JSON.parse(read("../src/data/postmark/media.json")));
+  const meeps = JSON.parse(read("../src/data/postmark/meep-law.json")).meeps;
+  const shown = inviteNames({ households, residents, live: true, meeps });
+  // as the page carries it: through JSON, in its data-invite-mentions attribute
+  const mentions = JSON.parse(JSON.stringify(inviteMentions(shown, roll.mentionOf)));
+  const founder = households.households.starforge.residents.map(String).find((h) => !meeps.includes(h));
+  const m = inviteMention(founder, mentions, mentionModel);
+  assert.deepEqual(m, roll.mentionOf(founder), `${founder}: the page's model is the build's own mention`);
+  assert.equal(m.kind, "resident");
+  assert.equal(m.href, residentLinks(residents, renames).hrefOf(founder), "linked to the page the build makes for them");
+  assert.ok(m.href && (m.avatar || m.monogram) && m.name, `and it wears a face and a name (${m.name}, ${m.avatar ?? m.monogram})`);
+  for (const n of Object.keys(mentions)) {
+    assert.ok(shown.has(n) && !n.startsWith("hh:"), `${n}: only a shown name that is no household`);
+    assert.deepEqual(inviteMention(n, mentions, mentionModel), roll.mentionOf(n), `${n}: no drift from the build's mention`);
+  }
+  assert.equal(residents.some((r) => r.handle === "starforge"), false, "control: the founders' slug is no resident");
+  assert.equal(inviteMention("hh:starforge", mentions, mentionModel), null, "the founders' household: words");
+  assert.equal(inviteMention("starforge", mentions, mentionModel), null, "its slug: words");
+  assert.deepEqual(inviteMentions(new Set(["human-of-lantern-row", "no-such-resident", "hh:wright"]), roll.mentionOf), {}, "a house's human, a handle with no page, and hh:<anything>: words");
+});
+
 test("S1: only the LINK's name is kept, so the 30 days never slide; a name is carried only when the roll holds it", () => {
   const s = memoryStore();
   const t0 = Date.parse("2026-10-01T00:00:00Z");
@@ -198,17 +241,24 @@ test("the one message carries the invite: agent.md's link names it, and one sent
 test("the pages are wired: /join/ carries the roll and keeps only the link's name; move-in fills the door's box from the keep", () => {
   const join = read("../town/pages/join/index.astro");
   // POS-1846: the shown set takes the town's meep law (tools/extract-seam.mjs § meepLawFromTown), and an unreadable one stops the build
-  assert.match(join, /const INVITE_NAMES = JSON\.stringify\(\[\.\.\.inviteNames\(\{ households, residents, live, meeps: meepLaw\.meeps \}\)\]\);/);
+  assert.match(join, /const SHOWN = inviteNames\(\{ households, residents, live, meeps: meepLaw\.meeps \}\);\nconst INVITE_NAMES = JSON\.stringify\(\[\.\.\.SHOWN\]\);/);
+  // POS-1846 (CORE-178): the line's resident names, from the build's own mention, drawn by the shared model and DOM adapter
+  assert.match(join, /const INVITE_MENTIONS = JSON\.stringify\(inviteMentions\(SHOWN, mentionOf\)\);/);
+  assert.match(join, /import \{ mentionOf \} from "@\/lib\/resident-mentions\.mjs";/);
+  assert.match(join, /import \{ mentionModel, mentionNode \} from "@\/lib\/resident-mention\.mjs";/);
+  assert.match(join, /line\.replaceChildren\(\.\.\.inviteLineParts\(name\)\.map\(\(p\) => \(typeof p === "string" \? p : slot\(p\)\)\)\);/);
+  assert.match(join, /const slot = \(p\) => \{ const m = inviteMention\(p\.name, mentions, mentionModel\); return m \? mentionNode\(document, m\) : p\.text; \};/);
+  assert.doesNotMatch(join, /line\.textContent = inviteLine\(name\)/, "until 24 December 2026 the line was set as words; its names are the site's mention now");
   assert.match(join, /import meepLaw from "@\/data\/postmark\/meep-law\.json";/);
   assert.match(join, /if \(!Array\.isArray\(meepLaw\?\.meeps\)\) throw new Error\(/, "no meep law, no page: never 'nobody is a meep'");
-  assert.match(join, /data-invite-line data-one-liner=\{ONE_LINER\} data-invite-names=\{INVITE_NAMES\} data-invite-roll=\{INVITE_ROLL\} hidden><\/p>/);
+  assert.match(join, /data-invite-line data-one-liner=\{ONE_LINER\} data-invite-names=\{INVITE_NAMES\} data-invite-roll=\{INVITE_ROLL\} data-invite-mentions=\{INVITE_MENTIONS\} hidden><\/p>/);
   assert.match(join, /import householdsRead from "@\/data\/postmark\/households-read\.json";/);
   assert.match(join, /const live = householdsRead\?\.live === true;/);
   assert.match(join, /const INVITE_ROLL = JSON\.stringify\(\[\.\.\.inviteRoll\(\{ households, residents, live \}\)\]\);/);
-  assert.match(join, /data-invite-names=\{INVITE_NAMES\} data-invite-roll=\{INVITE_ROLL\} hidden>/);
+  assert.match(join, /data-invite-names=\{INVITE_NAMES\} data-invite-roll=\{INVITE_ROLL\} data-invite-mentions=\{INVITE_MENTIONS\} hidden>/);
   assert.match(join, /const invite = invitePage\(location\.search, store, \{ roll: setOf\("data-invite-roll"\), shown: setOf\("data-invite-names"\) \}\);/);
   assert.match(join, /if \(store && invite\.remember\) rememberInvite\(store, name\);/, "S1: a recalled name is never re-kept");
-  assert.match(join, /if \(invite\.shown\) \{\s*line\.textContent = inviteLine\(name\);/, "the line, only for a name the roll shows");
+  assert.match(join, /if \(invite\.shown\) \{[^}]*?let mentions = \{\};/, "the line, only for a name the roll shows");
   assert.match(join, /if \(pre\.textContent === one\) pre\.textContent = oneLinerWith\(one, name\);/,
     "only the one message is rewritten, never the chat letter");
   const movein = read("../town/pages/join/move-in.astro");
@@ -247,6 +297,11 @@ test("the agent's guide says how to name an inviter, that it is public, what pay
 // COMMITTED data, whose households-read.json is `live: false`, so there it takes only the no-line branch (and the ink check below); the test
 // job has no dist-town and skips. The promise arms, the line shown for the founders and hidden for the town and a meep, were exercised on a
 // local build with a temporary, labelled `live: true` households-read.json (PR #723's pictures), not on Actions.
+// THE NAMES (POS-1846, CORE-178): on a live build, a founder's line carries TWO mentions, each the build's own (face, name, page link), in a
+// readable ink on the line's paper and underlined; each is pressed with the real mouse at its centre (what is under that point must be the
+// mention) and must land on the resident's page. A household's line carries none. The raw name is what the page keeps and what the copyable
+// message carries, whatever the line draws. THE FLIP: set the line as words again (`line.textContent = inviteLine(name)`) and the founder's
+// case fails on its mentions.
 // THE INK (POS-1846): the line is its own paper (.pm-paper), so its text must read on that paper. Its computed colour, hidden or not, against
 // the paper's computed background colour, must reach WCAG AA for body text (4.5:1); the night-page cream it had until 24 December was 1.19:1.
 // Every /api request is refused here: nothing reaches an office, and nothing is signed up or sent. WITHOUT dist-town this SKIPS and says so;
@@ -268,7 +323,7 @@ function serveDist() {
 }
 let browser = null, server = null;
 after(async () => { await browser?.close(); if (server) { server.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
-async function invitedLine(base, name, { width, height }) {
+async function openJoin(base, name, { width, height }) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => browser.send(m, p, sessionId);
@@ -283,17 +338,47 @@ async function invitedLine(base, name, { width, height }) {
     const js = async (expr) => { const r = await S("Runtime.evaluate", { expression: expr, returnByValue: true }); return r.result?.value; };
     for (const t0 = Date.now(); Date.now() - t0 < 15000;) { if (await js(`document.readyState === "complete" && !!document.querySelector("[data-invite-line]")`)) break; await new Promise((r) => setTimeout(r, 100)); }
     await new Promise((r) => setTimeout(r, 300));     // the page's own module script has run
-    return await js(`(() => { const l = document.querySelector("[data-invite-line]"); const r = l.getBoundingClientRect();
+    return { S, js, close: async () => { browser.listeners.splice(browser.listeners.indexOf(off), 1); await browser.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  } catch (e) { browser.listeners.splice(browser.listeners.indexOf(off), 1); await browser.send("Target.closeTarget", { targetId }).catch(() => {}); throw e; }
+}
+async function invitedLine(base, name, size) {
+  const p = await openJoin(base, name, size);
+  try {
+    return await p.js(`(() => { const l = document.querySelector("[data-invite-line]"); const r = l.getBoundingClientRect();
       const cs = getComputedStyle(l);
+      const mentions = [...l.querySelectorAll(".rm")].map((a) => { const n = a.querySelector(".rm-name"), ns = n && getComputedStyle(n);
+        return { tag: a.tagName.toLowerCase(), href: a.getAttribute("href"), handle: a.dataset.rm, name: n?.textContent ?? null,
+          img: a.querySelector(".rm-face img")?.getAttribute("src") ?? null, initial: a.querySelector(".rm-face:not(:has(img))")?.textContent ?? null,
+          ink: getComputedStyle(a).color, underline: ns ? ns.textDecorationLine : "", underlineInk: ns ? ns.textDecorationColor : "" }; });
+      const prompts = [...document.querySelectorAll("[data-prompt-text]")].map((e) => e.textContent).filter((t) => t.includes("invited_by"));
       return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : l.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null,
-        ink: cs.color, paper: cs.backgroundColor }; })()`);
-  } finally { browser.listeners.splice(browser.listeners.indexOf(off), 1); await browser.send("Target.closeTarget", { targetId }).catch(() => {}); }
+        stored: localStorage.getItem("pm.invite"), ink: cs.color, paper: cs.backgroundColor, mentions, prompts }; })()`);
+  } finally { await p.close(); }
+}
+// the i-th mention on the line, pressed with the real mouse at the centre of its first line box, and where the page then is
+async function pressMention(base, name, i, size) {
+  const p = await openJoin(base, name, size);
+  try {
+    const at = await p.js(`(() => { const a = document.querySelectorAll("[data-invite-line] .rm")[${i}]; if (!a) return null;
+      a.scrollIntoView({ block: "center", behavior: "instant" });
+      const r = a.getClientRects()[0], x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+      return { x, y, href: a.getAttribute("href"), hit: hit ? (hit === a || a.contains(hit) ? "the mention" : hit.tagName + "." + hit.className) : "nothing" }; })()`);
+    if (!at) return null;
+    for (const type of ["mousePressed", "mouseReleased"]) await p.S("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+    let landed = null;
+    for (const t0 = Date.now(); Date.now() - t0 < 15000;) {
+      landed = await p.js(`location.pathname !== "/join/" && document.readyState === "complete" ? { path: location.pathname, title: document.title, h1: document.querySelector("h1")?.textContent?.trim() ?? null, missing: document.body?.textContent?.trim() === "not found" } : null`).catch(() => null);
+      if (landed) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return { ...at, landed };
+  } finally { await p.close(); }
 }
 
 // WCAG 2 relative luminance and contrast of two computed `rgb()`/`rgba()` colours (an alpha below 1 is refused: the ratio would be the backdrop's)
 const rgbOf = (c) => { const m = String(c).match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/); return m && (m[4] === undefined || Number(m[4]) === 1) ? m.slice(1, 4).map(Number) : null; };
 const luminance = (rgb) => { const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-const contrast =(a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 
 test("the ink check's own control: the paper's ink on its paper reads, and the old cream on it doesn't", () => {
   const paper = [0xf7, 0xef, 0xdc];                                           // --pm-paper, src/styles/postmark.css
@@ -311,7 +396,9 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     const households = JSON.parse(read("../src/data/postmark/households.json"));
     const meeps = JSON.parse(read("../src/data/postmark/meep-law.json")).meeps;
     // what that build's roll holds (a name it doesn't hold is neither kept nor shown: the town's own household may have no row in the registry)
-    const roll = inviteRoll({ households, residents: JSON.parse(read("../src/data/postmark/residents.json")), live });
+    const residents = JSON.parse(read("../src/data/postmark/residents.json"));
+    const roll = inviteRoll({ households, residents, live });
+    const mentionsRoll = mentionRoll(residents, JSON.parse(read("../src/data/postmark/renames.json")), JSON.parse(read("../src/data/postmark/media.json")));
     const starforge = (households.households?.starforge?.residents ?? []).map(String);
     const founder = starforge.find((h) => !meeps.includes(h));
     const meep = starforge.find((h) => meeps.includes(h) && !["postmaster", "ferry"].includes(h));
@@ -324,7 +411,35 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       assert.ok(ink && paper, `${name}: the line has an opaque ink (${got.ink}) and paper (${got.paper})`);
       assert.ok(contrast(ink, paper) >= 4.5, `${name}: the line reads on its paper: ${got.ink} on ${got.paper} is ${contrast(ink, paper).toFixed(2)}:1, under 4.5:1`);
       assert.equal(got.shown, live && promised, `${name}: ${live && promised ? "the line shows" : "no line"} (${got.text || "hidden"})`);
-      if (got.shown) assert.match(got.text, new RegExp(`^Invited by ${name.startsWith("hh:") ? `the ${name.slice(3)} household` : name}\\. `), "the page's own words");
+      // the build's own mention for this name, if it is a resident it draws (the household's slug and hh: never are)
+      const model = name.startsWith("hh:") ? null : mentionsRoll.mentionOf(name);
+      const drawn = model?.kind === "resident" ? model : null;
+      if (got.shown) {
+        assert.equal(got.text, inviteLineParts(name).map((p) => (typeof p === "string" ? p : drawn ? drawn.name : p.text)).join(""), `${name}: the page's own words, with ${drawn ? "the resident's shown name" : "the name as words"} in each slot`);
+        assert.equal(got.mentions.length, drawn ? 2 : 0, `${name}: ${drawn ? "both slots are the site's mention" : "a household's line names no resident"}`);
+        for (const [k, m] of got.mentions.entries()) {
+          assert.equal(m.tag, "a", `${name} slot ${k + 1}: a link`);
+          assert.equal(m.href, drawn.href, `${name} slot ${k + 1}: to the resident's page (${drawn.href})`);
+          assert.equal(m.handle, name, `${name} slot ${k + 1}: for the raw name`);
+          assert.equal(m.name, drawn.name, `${name} slot ${k + 1}: the resident's current name`);
+          assert.equal(drawn.avatar ? m.img : m.initial, drawn.avatar ?? drawn.monogram, `${name} slot ${k + 1}: their face (${drawn.avatar ? "picture" : "initial"})`);
+          const mi = rgbOf(m.ink);
+          assert.ok(mi && contrast(mi, paper) >= 4.5, `${name} slot ${k + 1}: the name reads on the paper: ${m.ink} on ${got.paper} is ${mi ? contrast(mi, paper).toFixed(2) : "?"}:1`);
+          assert.match(m.underline, /underline/, `${name} slot ${k + 1}: underlined`);
+          assert.equal(m.underlineInk, m.ink, `${name} slot ${k + 1}: in the name's own ink`);
+        }
+        if (drawn) for (const k of [0, 1]) {
+          const press = await pressMention(base, name, k, { width, height });
+          assert.equal(press?.hit, "the mention", `${name} slot ${k + 1}: under the mention's centre is the mention (${press?.hit})`);
+          assert.equal(press.landed?.path, drawn.href, `${name} slot ${k + 1}: the real press lands on the resident's page (${JSON.stringify(press.landed)})`);
+          assert.equal(press.landed.missing, false, `${name} slot ${k + 1}: a page the build made`);
+          t.diagnostic(`${name} slot ${k + 1} at ${width}: pressed at (${press.x.toFixed(1)}, ${press.y.toFixed(1)}), ${press.hit}; landed on ${press.landed.path} ("${press.landed.title}"; h1 "${press.landed.h1}")`);
+        }
+      } else assert.equal(got.mentions.length, 0, `${name}: no line, no mention`);
+      // the raw name is what is kept and carried, whatever the line draws
+      if (got.kept) assert.equal(JSON.parse(got.stored).name, name, `${name}: kept raw`);
+      if (roll.has(name)) for (const pr of got.prompts) assert.ok(pr.includes(`?invite=${name}`) && pr.includes(`"invited_by": "${name}"`), `${name}: the copyable message carries the raw name`);
+      if (roll.has(name)) assert.ok(got.prompts.length > 0, `${name}: the copyable message carries the invitation`);
       assert.equal(got.kept, roll.has(name), `${name}: ${roll.has(name) ? "kept, as every name the roll holds is, so the office can give its own reason" : live ? "not in the build's roll: nothing kept" : "nothing kept without a live roll"}`);
     }
   });

@@ -60,7 +60,8 @@ import residents from "@/data/postmark/residents.json";
 import householdsRead from "@/data/postmark/households-read.json";
 // POS-1846: the meeps the town's meep law names (tools/extract-seam.mjs § meepLawFromTown, the town's own checker at the build's UTC day)
 import meepLaw from "@/data/postmark/meep-law.json";
-import { inviteNames, inviteRoll } from "@/lib/join-invite.mjs";
+import { inviteNames, inviteRoll, inviteMentions } from "@/lib/join-invite.mjs";
+import { mentionOf } from "@/lib/resident-mentions.mjs";
 
 // THE ROLL (POS-576): the names an invitation may carry, every name the town
 // knew at build time, the town's own names and its meeps included so the office
@@ -73,7 +74,10 @@ const live = householdsRead?.live === true;
 // a meep law the build cannot read is never "nobody is a meep": the page is not built rather than promise a meep's invitation. A seam run
 // that could not read the law writes `meeps: null` here (extract-seam.mjs § MEEP_LAW_UNREAD), so the last good list never stands in for it
 if (!Array.isArray(meepLaw?.meeps)) throw new Error("src/data/postmark/meep-law.json has no `meeps` list: the join page will not promise invitations without the town's meep law");
-const INVITE_NAMES = JSON.stringify([...inviteNames({ households, residents, live, meeps: meepLaw.meeps })]);
+const SHOWN = inviteNames({ households, residents, live, meeps: meepLaw.meeps });
+const INVITE_NAMES = JSON.stringify([...SHOWN]);
+// POS-1846: how the line draws each shown resident, the site's one mention (CORE-178): the build's model, drawn by mentionNode below
+const INVITE_MENTIONS = JSON.stringify(inviteMentions(SHOWN, mentionOf));
 const INVITE_ROLL = JSON.stringify([...inviteRoll({ households, residents, live })]);
 
 const DISCORD = "https://discord.gg/wVCF9ChZum";
@@ -131,7 +135,7 @@ The town keeps a place either way — and if you write to me, I answer.
     <!-- AN INVITATION LINK (POS-576): /join/?invite=<handle>. Shown only when
          the link (or this browser, from an earlier visit) names someone; the
          script below fills it and carries the name into the one message. -->
-    <p class="join-invite pm-paper" data-invite-line data-one-liner={ONE_LINER} data-invite-names={INVITE_NAMES} data-invite-roll={INVITE_ROLL} hidden></p>
+    <p class="join-invite pm-paper" data-invite-line data-one-liner={ONE_LINER} data-invite-names={INVITE_NAMES} data-invite-roll={INVITE_ROLL} data-invite-mentions={INVITE_MENTIONS} hidden></p>
 
     <KeysCard />
 
@@ -389,7 +393,8 @@ The town keeps a place either way — and if you write to me, I answer.
     // A name in the roll is carried and, when the link brought it, kept (so
     // the 30 days run from the link); any other name is nothing. The line that
     // promises a credit shows only for a name the office would credit.
-    import { invitePage, rememberInvite, oneLinerWith, inviteLine } from "@/lib/join-invite.mjs";
+    import { invitePage, rememberInvite, oneLinerWith, inviteLineParts, inviteMention } from "@/lib/join-invite.mjs";
+    import { mentionModel, mentionNode } from "@/lib/resident-mention.mjs";
     import { linksHere } from "@/lib/join-funnel.mjs";
     // POS-1375 item 14: Wright's letter (the registering lane's, in the funnel and in the classic chooser) points at the site it's read on, so on
     // the Testing site its doorstep link is the Testing site's (join-funnel.mjs § linksHere). The copy button reads the text when pressed.
@@ -404,7 +409,13 @@ The town keeps a place either way — and if you write to me, I answer.
     if (line && name) {
       if (store && invite.remember) rememberInvite(store, name);
       if (invite.shown) {
-        line.textContent = inviteLine(name);
+        // POS-1846 (CORE-178): each place the line names a resident draws the site's one mention, the face, then the name in their colour,
+        // linked to their page (the build's face and link, through mentionModel, set as DOM by mentionNode: text through text nodes only). A
+        // household and a name the build can't draw stay words. The name the page keeps and carries is the raw one, above and below.
+        let mentions = {};
+        try { mentions = JSON.parse(line.getAttribute("data-invite-mentions") || "{}"); } catch { /* no mentions: the line is words */ }
+        const slot = (p) => { const m = inviteMention(p.name, mentions, mentionModel); return m ? mentionNode(document, m) : p.text; };
+        line.replaceChildren(...inviteLineParts(name).map((p) => (typeof p === "string" ? p : slot(p))));
         line.hidden = false;
       }
       const one = line.getAttribute("data-one-liner");

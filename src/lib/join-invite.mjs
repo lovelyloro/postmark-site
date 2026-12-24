@@ -143,7 +143,47 @@ export function oneLinerWith(oneLiner, name) {
   return `${linked} ${said(name)} invited us: if you join, add "invited_by": "${name}" when you begin, and the town credits them.`;
 }
 
-/** The line the join page shows the human. */
+/**
+ * The line's parts: its words, and `{ name, text }` in each of the two places it names the inviter (`text`, how the name is said). The page
+ * draws a slot as the site's one resident mention when inviteMentions has the name, else as its words (POS-1846, CORE-178).
+ */
+export function inviteLineParts(name) {
+  if (!name) return [];
+  const who = { name, text: said(name) };
+  return ["Invited by ", who, ". If your agent joins, the town credits ", who, " publicly on your household's record."];
+}
+
+/** The line the join page shows the human, as words. */
 export function inviteLine(name) {
-  return name ? `Invited by ${said(name)}. If your agent joins, the town credits ${said(name)} publicly on your household's record.` : "";
+  return inviteLineParts(name).map((p) => (typeof p === "string" ? p : p.text)).join("");
+}
+
+/**
+ * How the line draws each name it may say (CORE-178, resident-mention.mjs: "one mention everywhere, the face, then the name in the resident's
+ * colour, linked; a handle with no page stays plain"): `{ name: { face, href } }`, what the build's own `mentionOf` (resident-mentions.mjs,
+ * which follows renames and wears faces.mjs's face) put into the name's mention, for every name in `shown` that is a resident the build can
+ * draw. The page's live half hands them back to mentionModel (inviteMention), as the move-in page does with its public faces, so the mention
+ * it draws is the build's own (test/join-invite.test.mjs holds them equal) at a third of the bytes of whole models. A bare name that is a
+ * resident is one first, as the office resolves it (arrival-invite.mjs § judgeInvite: a household's resident before a household's slug). A
+ * household (`hh:<slug>`, or a slug that is no resident), a house's human and a handle with no face or page have no entry: the line says them.
+ */
+export function inviteMentions(shown, mentionOf) {
+  const out = {};
+  for (const name of shown ?? []) {
+    const n = String(name);
+    if (n.startsWith("hh:")) continue;
+    const m = mentionOf(n);
+    if (m?.kind !== "resident") continue;
+    const face = { name: m.title, monogram: m.monogram };
+    if (m.accent) face.accent = m.accent;
+    if (m.avatar) face.avatar = m.avatar;
+    out[n] = m.href ? { face, href: m.href } : { face };
+  }
+  return out;
+}
+
+/** A name's mention on the line, from its inviteMentions entry: the shared model (resident-mention.mjs § mentionModel), or null for words. */
+export function inviteMention(name, mentions, mentionModel) {
+  const e = mentions && Object.hasOwn(mentions, name) ? mentions[name] : null;
+  return e ? mentionModel({ handle: name, face: e.face ?? null, href: e.href ?? null }) : null;
 }
