@@ -15,8 +15,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { seamFromTown, nextMonth, firstOpenEpoch, monthOf, meepLawFromTown, emitSeam } from "../tools/extract-seam.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { seamFromTown, nextMonth, firstOpenEpoch, monthOf, meepLawFromTown, emitSeam, MEEP_LAW_UNREAD } from "../tools/extract-seam.mjs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readdirSync, symlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { livePots, loadEconomy, readEconomy, toPot, TREASURY_POT } from "../src/lib/funding.mjs";
 
@@ -749,4 +750,78 @@ test("POS-1846 — emitSeam writes meep-law.json beside the funding seam, and th
   const line = laws.find((l) => l.date === committed.law_dated);
   assert.ok(line, `the committed copy names a law line the ledger holds (${committed.law_dated})`);
   assert.deepEqual(committed.meeps, [...line.meeps].map(String).sort(), "and exactly its meeps");
+});
+
+// ── POS-1846: AN UNREAD LAW IS NEVER THE LAST GOOD ONE ──────────────────────────────────────────────────────────────────────────────────────
+// Each run below starts from a VALID old meep-law.json (the committed copy) in a temporary data dir, then gives the seam a law it cannot read.
+// Until 24 December 2026 emitSeam warned and left that old file standing, and the CLI exited 0: the workflows' fold step passed, uploaded it
+// beside a fresh pots.json, and the join page built on it as today's law, while the office refuses every invitation on an unreadable law
+// (arrival-invite.mjs § judgeInvite, "law"). Now the file says the law is unread (MEEP_LAW_UNREAD), the CLI exits 1, and the page's OWN guard,
+// taken from index.astro and run on the file, refuses to build. THE FLIP: put back "left as it was" (no write) and each run fails on its old file.
+const CLI = join(SITE_ROOT, "tools", "extract-seam.mjs");
+const COMMITTED_LAW = readFileSync(join(SITE_ROOT, "src", "data", "postmark", "meep-law.json"), "utf8");
+// the join page's build guard, as the page has it (a page without it fails here, as the wiring test in join-invite.test.mjs does)
+const GUARD = readFileSync(join(SITE_ROOT, "town", "pages", "join", "index.astro"), "utf8").match(/^if \(!Array\.isArray\(meepLaw\?\.meeps\)\) throw new Error\(.*\);$/m)?.[0];
+const pageBuildsOn = (file) => { try { new Function("meepLaw", GUARD)(JSON.parse(file)); return true; } catch { return false; } };
+const seeded = () => {
+  const data = mkdtempSync(join(tmpdir(), "seam-unread-law-data-"));
+  writeFileSync(join(data, "meep-law.json"), COMMITTED_LAW);
+  return data;
+};
+const runCli = (town, data) => spawnSync(process.execPath, [CLI, "--town", town, "--data", data], { encoding: "utf8", timeout: 120000 });
+
+test("POS-1846 — the page's own guard, the control: it builds on the committed law and not on an unread one", () => {
+  assert.ok(GUARD, "index.astro carries its meep-law guard");
+  assert.equal(JSON.parse(COMMITTED_LAW).meeps.length > 0 && pageBuildsOn(COMMITTED_LAW), true, "the committed law: the page builds");
+  assert.equal(pageBuildsOn(JSON.stringify(MEEP_LAW_UNREAD)), false, "MEEP_LAW_UNREAD: the page does not");
+  assert.deepEqual(Object.keys(MEEP_LAW_UNREAD), Object.keys(JSON.parse(COMMITTED_LAW)), "the same keys as a read law: no new field");
+});
+
+test("POS-1846 — a town with no mint or ledger: the CLI exits 1, and the valid old meep-law.json is replaced by one the page won't build on", () => {
+  const town = mkdtempSync(join(tmpdir(), "seam-unread-law-town-"));
+  const data = seeded();
+  try {
+    mkdirSync(join(town, "WHITE_PAGES"));                                        // a checkout, by the CLI's own test, with no ledger in it
+    const r = runCli(town, data);
+    assert.equal(r.status, 1, `the CLI fails the fold step (status ${r.status}; ${r.stderr.trim().split("\n").at(-1)})`);
+    assert.match(r.stderr, /FATAL: the town's meep law was not read/);
+    const after = readFileSync(join(data, "meep-law.json"), "utf8");
+    assert.deepEqual(JSON.parse(after), MEEP_LAW_UNREAD, "the old law is not left standing");
+    assert.equal(pageBuildsOn(after), false, "and the join page won't build on what is there");
+  } finally { rmSync(town, { recursive: true, force: true }); rmSync(data, { recursive: true, force: true }); }
+});
+
+// A town whose parseLaws refuses: the real checkout, linked entry by entry, but for a tools/stamp-mint.mjs that is the town's own module with
+// parseLaws replaced by one that throws. Every other fold is the town's, so the rest of the seam is emitted as before.
+function townWithUnreadableLaw() {
+  const town = mkdtempSync(join(tmpdir(), "seam-unread-law-town-"));
+  for (const e of readdirSync(TOWN)) if (e !== "tools") symlinkSync(join(TOWN, e), join(town, e));
+  mkdirSync(join(town, "tools"));
+  for (const e of readdirSync(join(TOWN, "tools"))) if (e !== "stamp-mint.mjs") symlinkSync(join(TOWN, "tools", e), join(town, "tools", e));
+  writeFileSync(join(town, "tools", "stamp-mint.mjs"),
+    `export * from ${JSON.stringify(pathToFileURL(join(TOWN, "tools", "stamp-mint.mjs")).href)};\n` +
+    `export function parseLaws() { throw new Error("an unreadable law (extract-seam.test.mjs)"); }\n`);
+  return town;
+}
+
+test("POS-1846 — the town's parser refuses its law: emitSeam replaces the valid old file, keeps the rest of the seam, and the CLI exits 1; the readable town is the control", { skip: !haveTown }, async () => {
+  const town = townWithUnreadableLaw();
+  const data = seeded(), data2 = seeded(), control = seeded();
+  try {
+    const seam = await emitSeam(town, { dataDir: data });
+    assert.equal(seam.meepLaw, null, "the law was not read");
+    const after = readFileSync(join(data, "meep-law.json"), "utf8");
+    assert.deepEqual(JSON.parse(after), MEEP_LAW_UNREAD, "the old law is not left standing");
+    assert.equal(pageBuildsOn(after), false, "and the join page won't build on what is there");
+    assert.ok(existsSync(join(data, "pots.json")) && existsSync(join(data, "deeds.json")), "the rest of the seam is emitted as before");
+
+    const r = runCli(town, data2);
+    assert.equal(r.status, 1, `the CLI fails the fold step, so the workflows upload nothing (status ${r.status})`);
+    assert.deepEqual(JSON.parse(readFileSync(join(data2, "meep-law.json"), "utf8")), MEEP_LAW_UNREAD);
+
+    const ok = runCli(TOWN, control);
+    assert.equal(ok.status, 0, `the readable town: the CLI passes (status ${ok.status}; ${ok.stderr.trim().split("\n").at(-1) ?? ""})`);
+    const read = readFileSync(join(control, "meep-law.json"), "utf8");
+    assert.ok(JSON.parse(read).meeps.length > 0 && pageBuildsOn(read), "and writes a law the page builds on");
+  } finally { for (const d of [town, data, data2, control]) rmSync(d, { recursive: true, force: true }); }
 });

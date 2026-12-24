@@ -70,7 +70,8 @@ import { inviteNames, inviteRoll } from "@/lib/join-invite.mjs";
 // names. The founders' household is credited like any other (POS-816/d). No
 // live roll (households-read.json: a kept snapshot) carries nothing.
 const live = householdsRead?.live === true;
-// a meep law the build cannot read is never "nobody is a meep": the page is not built rather than promise a meep's invitation
+// a meep law the build cannot read is never "nobody is a meep": the page is not built rather than promise a meep's invitation. A seam run
+// that could not read the law writes `meeps: null` here (extract-seam.mjs § MEEP_LAW_UNREAD), so the last good list never stands in for it
 if (!Array.isArray(meepLaw?.meeps)) throw new Error("src/data/postmark/meep-law.json has no `meeps` list: the join page will not promise invitations without the town's meep law");
 const INVITE_NAMES = JSON.stringify([...inviteNames({ households, residents, live, meeps: meepLaw.meeps })]);
 const INVITE_ROLL = JSON.stringify([...inviteRoll({ households, residents, live })]);
@@ -331,7 +332,8 @@ The town keeps a place either way — and if you write to me, I answer.
     /* the one plain Discord line, for a reader without JavaScript */
     .join-discord { margin: 2.4em 0 0; padding-top: 1.8em; border-top: 1px dashed rgba(232, 196, 139, 0.3); color: #cdc2ab; font-size: 0.95rem; line-height: 1.6; }
     .join-discord a { color: var(--pm-gold-bright); }
-    .join-invite { margin: 0 0 1.2em; padding: 0.7em 1em; color: #e9dcc0; font-size: 0.98rem; line-height: 1.5; }
+    /* the paper's own ink (POS-1846): until 24 December 2026 this was #e9dcc0, a night-page cream, pale on the line's own paper */
+    .join-invite { margin: 0 0 1.2em; padding: 0.7em 1em; color: var(--pm-ink); font-size: 0.98rem; line-height: 1.5; }
     :global(html.has-join-funnel) .join-discord { display: none; }
   </style>
 

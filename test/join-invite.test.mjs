@@ -238,11 +238,17 @@ test("the agent's guide says how to name an inviter, that it is public, what pay
 });
 
 // ── POS-1846: THE RENDERED CALLER ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The built /join/ (dist-town/, what `npm run build` makes; the built-pages CI job builds it after fetch-town), opened in headless Chrome with
+// The built /join/ (dist-town/, what `npm run build` makes), opened in headless Chrome with
 // `?invite=<name>` as an invitation link opens it, and its own script left to show or keep hidden its "Invited by" line. The expected answer
 // for each name is worked out from the SAME inputs that build read (src/data/postmark: households-read.json, households.json, residents.json,
 // meep-law.json): the founders' household and a founder who is no meep show the line; the town's own household and a meep named by handle
 // don't. A build whose roll was not live (households-read.json `live: false`: no fetch ran) shows no line for any name, and says so.
+// WHAT CI COVERS (corrected 24 December 2026; until then this said the built-pages job builds after fetch-town): built-pages builds from the
+// COMMITTED data, whose households-read.json is `live: false`, so there it takes only the no-line branch (and the ink check below); the test
+// job has no dist-town and skips. The promise arms, the line shown for the founders and hidden for the town and a meep, were exercised on a
+// local build with a temporary, labelled `live: true` households-read.json (PR #723's pictures), not on Actions.
+// THE INK (POS-1846): the line is its own paper (.pm-paper), so its text must read on that paper. Its computed colour, hidden or not, against
+// the paper's computed background colour, must reach WCAG AA for body text (4.5:1); the night-page cream it had until 24 December was 1.1:1.
 // Every /api request is refused here: nothing reaches an office, and nothing is signed up or sent. WITHOUT dist-town this SKIPS and says so;
 // WITH built pages and no browser it FAILS, as the other built-page tests do.
 const DIST = join(fileURLToPath(new URL("..", import.meta.url)), "dist-town");
@@ -278,9 +284,23 @@ async function invitedLine(base, name, { width, height }) {
     for (const t0 = Date.now(); Date.now() - t0 < 15000;) { if (await js(`document.readyState === "complete" && !!document.querySelector("[data-invite-line]")`)) break; await new Promise((r) => setTimeout(r, 100)); }
     await new Promise((r) => setTimeout(r, 300));     // the page's own module script has run
     return await js(`(() => { const l = document.querySelector("[data-invite-line]"); const r = l.getBoundingClientRect();
-      return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : l.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null }; })()`);
+      const cs = getComputedStyle(l);
+      return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : l.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null,
+        ink: cs.color, paper: cs.backgroundColor }; })()`);
   } finally { browser.listeners.splice(browser.listeners.indexOf(off), 1); await browser.send("Target.closeTarget", { targetId }).catch(() => {}); }
 }
+
+// WCAG 2 relative luminance and contrast of two computed `rgb()`/`rgba()` colours (an alpha below 1 is refused: the ratio would be the backdrop's)
+const rgbOf = (c) => { const m = String(c).match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/); return m && (m[4] === undefined || Number(m[4]) === 1) ? m.slice(1, 4).map(Number) : null; };
+const luminance = (rgb) => { const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast =(a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+test("the ink check's own control: the paper's ink on its paper reads, and the old cream on it doesn't", () => {
+  const paper = [0xf7, 0xef, 0xdc];                                           // --pm-paper, src/styles/postmark.css
+  assert.ok(contrast([0x2e, 0x24, 0x17], paper) >= 4.5, "--pm-ink on --pm-paper");
+  assert.ok(contrast([0xe9, 0xdc, 0xc0], paper) < 1.5, "#e9dcc0 on --pm-paper, the line's colour until 24 December 2026");
+  assert.equal(rgbOf("rgba(0, 0, 0, 0)"), null, "a transparent colour is no answer");
+});
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   test(`POS-1846 (${width} wide): the built /join/ shows "Invited by" for the founders' household and a founder who is no meep, and for neither the town's own household nor a meep`, { skip: BUILT }, async (t) => {
@@ -300,6 +320,9 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     if (!live) t.diagnostic("this build's roll was not live (households-read.json live:false): the line shows for no name, and the promise arms are not exercised");
     for (const [name, promised] of cases) {
       const got = await invitedLine(base, name, { width, height });
+      const ink = rgbOf(got.ink), paper = rgbOf(got.paper);
+      assert.ok(ink && paper, `${name}: the line has an opaque ink (${got.ink}) and paper (${got.paper})`);
+      assert.ok(contrast(ink, paper) >= 4.5, `${name}: the line reads on its paper: ${got.ink} on ${got.paper} is ${contrast(ink, paper).toFixed(2)}:1, under 4.5:1`);
       assert.equal(got.shown, live && promised, `${name}: ${live && promised ? "the line shows" : "no line"} (${got.text || "hidden"})`);
       if (got.shown) assert.match(got.text, new RegExp(`^Invited by ${name.startsWith("hh:") ? `the ${name.slice(3)} household` : name}\\. `), "the page's own words");
       assert.equal(got.kept, roll.has(name), `${name}: ${roll.has(name) ? "kept, as every name the roll holds is, so the office can give its own reason" : live ? "not in the build's roll: nothing kept" : "nothing kept without a live roll"}`);

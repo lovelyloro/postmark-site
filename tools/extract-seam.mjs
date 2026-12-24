@@ -433,8 +433,8 @@ export function readPotFiles(townRoot) {
 // bytes still change only when the law in force does: the file names the law line in force (`law_dated`) and the next one dated after today
 // (`next_law_on`, null when there is none), never the day it was evaluated.
 //   · the WHOLE law in force: every handle a law line names that the town's checker answers true for today, whoever the roster holds;
-//   · null when the law cannot be read (no law line, or the town's parser or checker refuses): the caller leaves the file AS IT WAS, so an
-//     unreadable law never becomes a ready, empty list of meeps.
+//   · null when the law cannot be read (no law line, or the town's parser or checker refuses). The caller then writes MEEP_LAW_UNREAD over the
+//     file, below: an unreadable law never becomes a ready, empty list of meeps, and never leaves the last good list standing as today's.
 export function meepLawFromTown({ mint, entries, today }) {
   let laws, isMeep;
   try { ({ laws } = mint.parseLaws(entries)); } catch { return null; }
@@ -449,6 +449,17 @@ export function meepLawFromTown({ mint, entries, today }) {
     meeps: named.filter((h) => isMeep(h, today)).sort(),
   };
 }
+
+// What emitSeam writes when it could not read the meep law (no mint module or ledger, or meepLawFromTown's null). Not the last good file: the
+// office refuses every invitation while its law is unreadable (arrival-invite.mjs § judgeInvite, "law"), and the join page refuses to build on
+// a `meeps` that is no list (index.astro), so neither a build nor the town-seam artifact can publish an old law as today's. The CLI, below, also
+// exits 1, which fails the workflows' fold step before anything is uploaded.
+export const MEEP_LAW_UNREAD = Object.freeze({
+  note: "the town's meep law could not be read when the seam last ran: no list of meeps, and the join page won't build on this file",
+  law_dated: null,
+  next_law_on: null,
+  meeps: null,
+});
 
 // The town's HEAD commit, for the log (never written into an emission: a sha would change the bytes on every town commit).
 export function townCommitSha(townRoot) {
@@ -471,8 +482,13 @@ export function townCommitDate(townRoot) {
 export async function emitSeam(townRoot, { dataDir = DATA_DIR } = {}) {
   const mintPath = join(townRoot, "tools", "stamp-mint.mjs");
   const ledgerPath = join(townRoot, "WHITE_PAGES", "stamp-ledger.md");
+  const write = (name, value) => {
+    const r = writeIfChanged(join(dataDir, name), JSON.stringify(value, null, 2) + "\n");
+    console.log(`data/${name}: ${r}`);
+  };
   if (!existsSync(mintPath) || !existsSync(ledgerPath)) {
-    console.warn("WARN seam: no tools/stamp-mint.mjs or WHITE_PAGES/stamp-ledger.md — seam emissions left as-is");
+    console.warn("WARN seam: no tools/stamp-mint.mjs or WHITE_PAGES/stamp-ledger.md — seam emissions left as-is, but for meep-law.json, which says the law is unread");
+    write("meep-law.json", MEEP_LAW_UNREAD);
     return null;
   }
   const mint = await import(pathToFileURL(mintPath).href);
@@ -484,21 +500,20 @@ export async function emitSeam(townRoot, { dataDir = DATA_DIR } = {}) {
 
   const seam = seamFromTown({ mint, entries, potFiles: readPotFiles(townRoot), dial, asOf });
 
-  const write = (name, value) => {
-    const r = writeIfChanged(join(dataDir, name), JSON.stringify(value, null, 2) + "\n");
-    console.log(`data/${name}: ${r}`);
-  };
   write("pots.json", seam.pots);
   write("deeds.json", seam.deeds);
   write("fund-thank-you.json", thankYouFromTown(townRoot));
   if (seam.economy && asOf) write("economy.json", seam.economy);
-  // POS-1846: the meep law at the build's UTC day (meepLawFromTown above); an unreadable law leaves meep-law.json as it was
+  // POS-1846: the meep law at the build's UTC day (meepLawFromTown above); an unreadable law writes MEEP_LAW_UNREAD, never keeps the old list
   const today = new Date().toISOString().slice(0, 10);
   const meepLaw = meepLawFromTown({ mint, entries, today });
   if (meepLaw) {
     write("meep-law.json", meepLaw);
     console.log(`meep law: ${meepLaw.meeps.length} meeps, the law of ${meepLaw.law_dated}, evaluated ${today} UTC over town ${townCommitSha(townRoot) ?? "(sha unreadable)"}`);
-  } else console.warn("WARN seam: the town's meep law could not be read — meep-law.json left as it was");
+  } else {
+    console.warn("WARN seam: the town's meep law could not be read — meep-law.json now says so, and the join page won't build on it");
+    write("meep-law.json", MEEP_LAW_UNREAD);
+  }
   // compact on purpose: the pretty-printed first cut was 1.98 MB (POS-967)
   if (seam.hall) {
     const r = writeIfChanged(join(dataDir, "hall-of-fame.json"), JSON.stringify(seam.hall) + "\n");
@@ -507,7 +522,7 @@ export async function emitSeam(townRoot, { dataDir = DATA_DIR } = {}) {
 
   console.log(`seam: ${seam.pots.length} pot-epoch rows, ${seam.deeds.length} deeds, ` +
     `${seam.economy ? `${seam.economy.holo_issued}✧ issued, $${seam.economy.treasury_usd} witnessed` : "no dials"}`);
-  return seam;
+  return { ...seam, meepLaw };
 }
 
 function arg(name, fallback) {
@@ -521,5 +536,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`FATAL: not a town checkout (no WHITE_PAGES): ${town}`);
     process.exit(1);
   }
-  await emitSeam(town);
+  // --data: another data dir (the tests' temporary one); the workflows and the box run without it
+  const seam = await emitSeam(town, { dataDir: resolve(arg("--data", DATA_DIR)) });
+  // POS-1846: an unread meep law fails the run, so the workflows' fold step stops before its artifact is uploaded (deploy.yml, pr-preview.yml)
+  if (!seam?.meepLaw) {
+    console.error("FATAL: the town's meep law was not read: meep-law.json says so, and the join page won't build on it");
+    process.exitCode = 1;
+  }
 }
