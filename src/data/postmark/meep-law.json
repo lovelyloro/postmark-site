@@ -1,0 +1,13 @@
+{
+  "note": "the meeps the town's meep law names today: its signed law lines (WHITE_PAGES/stamp-ledger.md) read through the town's tools/stamp-mint.mjs parseLaws and meepChecker, at the build's UTC day, as the office reads it",
+  "law_dated": "2026-10-17",
+  "next_law_on": null,
+  "meeps": [
+    "architect",
+    "bugcatcher",
+    "illuminator",
+    "postmaster",
+    "registrar",
+    "worldkeeper"
+  ]
+}
