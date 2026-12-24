@@ -124,7 +124,7 @@ function town() {
   return st;
 }
 const iso = (ms) => new Date(ms).toISOString();
-const threadOf = (r, live) => ({ id: r.id, live, place: r.place, at: { x: 0, y: 0 }, started: iso(r.voices[0].at_ms), latest: iso(r.voices.at(-1).at_ms), voice_count: r.voices.length,
+const threadOf = (r, live) => ({ id: r.id, live, place: r.place, at: r.at === undefined ? { x: 0, y: 0 } : r.at, started: iso(r.voices[0].at_ms), latest: iso(r.voices.at(-1).at_ms), voice_count: r.voices.length,
   participants: [...new Set(r.voices.map((v) => v.handle))], voices: r.voices.map((v) => ({ ...v, at: iso(v.at_ms) })) });
 // THE OFFICE'S ORDER: live conversations newest voice first (postmark-office, the page's read)
 const answer = (st, older) => ({ now: 1, earshot_m: 60, settlement_since: "2026-12-06T06:00:00.000Z",
@@ -556,5 +556,136 @@ test("MANTIS · week 52's message ages keep counting in the pinned room, as in t
       assert.equal(await p.evalJs(`window.__held.textContent`), "5 minutes ago", "the pinned room's ages froze while the lists' counted on");
     });
     assert.equal(await p.evalJs(`window.__held.isConnected && !!window.__held.closest("[data-held]")`), true, "the same <time>, still in the pinned box");
+  } finally { await p.close(); }
+});
+
+// ── POS-1838 · THE PINNED CARD KEEPS ITS NAME ────────────────────────────────────────────────────────────────────────────────
+// The office titles a conversation by where its LAST line was said (postmark-office src/voices.mjs, `place: last.place`), so a pinned room took the name
+// of wherever somebody last spoke, and the reader could not find what they had pinned.
+const NAME_KEY = "pm.conversations.pinned.name";
+const HEAD = (rid) => `(() => { const c = ${CARD(rid)}, a = c.querySelector(".c-place-link"), n = c.querySelector("[data-c-now]"), l = n && n.querySelector("a");
+  return { name: c.querySelector(".c-place").textContent, to: a ? a.getAttribute("href") : null, now: n ? n.textContent : null, nowTo: l ? l.getAttribute("href") : null, held: !!c.closest("[data-held]") }; })()`;
+const STORED = `[localStorage.getItem("pm.conversations.pinned"), localStorage.getItem("${NAME_KEY}")]`;
+const moveTalk = (st, rid, place, at) => { st.rooms[rid].place = place; st.rooms[rid].at = at; st.say(rid, `now said in ${place}.`); };
+const heard = async (p, st, rid) => { const said = st.rooms[rid].voices.at(-1).said; await p.poll(); await p.until(`[...${CARD(rid)}.querySelectorAll(".c-said")].some((s) => s.textContent === ${JSON.stringify(said)})`, `"${said}" drawn`); await settle(); };
+const pinIt = async (p, rid) => { await p.evalJs(`${PIN(rid)}.click(); true`); await p.until(`!!document.querySelector('[data-held] [data-thread="${rid}"]')`, `${rid} pinned`); await settle(); };
+const comeBack = async (p, rid) => {
+  await p.evalJs(`window.__beforeReload = 1; location.reload(); true`);
+  await p.until(`!window.__beforeReload && document.readyState === "complete" && !!document.querySelector('[data-held] [data-thread="${rid}"] .c-voice')`, "the pin after a reload");
+  await p.styled(); await settle();
+};
+const MILL = { x: 937, y: 5635 }, TOWER = { x: 954, y: 5708 };
+
+for (const [label, width, height] of [["a laptop", 1440, 900], ["a phone", 390, 844], ["the narrowest", 320, 640]]) {
+  test(`POS-1838 · on ${label}: a pinned card keeps the name and the map link it was pinned under, says beneath where the talk is now, and takes nothing from under the reader`, async () => {
+    const { p, st } = await pinnedPage(width, height);
+    try {
+      moveTalk(st, "t-mill", "the Mill Steps, the Long Run", MILL); await heard(p, st, "t-mill");
+      await pinIt(p, "t-mill");
+      const same = { name: "the Mill Steps, the Long Run", to: "/world/?at=937,5635", now: null, nowTo: null, held: true };
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), same, "just pinned: its name, and nothing beneath");
+      st.say("t-mill", "still at the mill."); await heard(p, st, "t-mill");
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), same, "new talk in the same place adds nothing");
+      // the reader is part-way up the room when somebody answers from another house
+      await p.evalJs(`${READ_UP("t-mill")}; scrollTo({ top: ${CARD("t-mill")}.querySelector(".c-voices").getBoundingClientRect().top + scrollY - 200, behavior: "instant" }); true`); await settle();
+      const eye = await p.evalJs(EYE(Math.round(height * 0.5))), paneTop = `Math.round(${CARD("t-mill")}.querySelector(".c-voices").getBoundingClientRect().top)`, was = await p.evalJs(paneTop);
+      assert.equal(eye.room, "t-mill");
+      moveTalk(st, "t-mill", "Guest Tower 1, the Harbor Reach", TOWER); await heard(p, st, "t-mill");
+      const moved = { ...same, now: "now at Guest Tower 1, the Harbor Reach", nowTo: "/world/?at=954,5708" };
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), moved, "the pinned name still leads to the pinned place; the line beneath leads to the talk");
+      assert.deepEqual(await p.evalJs(EYE(Math.round(height * 0.5))), eye, "the same line is under the reader's eye");
+      const slid = Math.abs(await p.evalJs(paneTop) - was);
+      assert.ok(slid <= 1, `the room's words are where they were on the screen, to the pixel a line's height rounds to (${slid}px)`);
+      assert.equal(await p.evalJs(`${CARD("t-mill")}.__mantis`), "the same node");
+      // drawn whole: inside its card and the window, readable
+      const drawn = await p.evalJs(`(() => { const c = ${CARD("t-mill")}, n = c.querySelector("[data-c-now]"), a = n.querySelector("a"), h = c.querySelector(".c-thread-head"), R = c.getBoundingClientRect(), r = n.getBoundingClientRect();
+        const P = (s) => s.match(/[\\d.]+/g).map(Number), L = (v) => { v = v.slice(0, 3).map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }, k = (e) => (L(P(getComputedStyle(e).color)) + .05) / (L([30, 38, 60]) + .05);
+        return { inside: r.left >= R.left && r.right <= R.right && n.scrollWidth <= n.clientWidth + 1 && a.getBoundingClientRect().right <= R.right, below: r.top >= h.querySelector(".c-place").getBoundingClientRect().bottom - 1, sideways: document.documentElement.scrollWidth <= innerWidth, tall: a.getBoundingClientRect().height, contrast: Math.min(k(n), k(a)) }; })()`);
+      assert.ok(drawn.tall >= 24, `the line's link is at least 24px tall to a finger (${drawn.tall})`);
+      assert.ok(drawn.inside && drawn.below && drawn.sideways && drawn.contrast >= 4.5, JSON.stringify(drawn));
+      // the pin is kept in this browser, name and all, and nobody is told
+      await comeBack(p, "t-mill");
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), moved, "after a reload too");
+      assert.equal(p.calls.filter((c) => c.method !== "GET").length, 0, "nothing was sent to the office");
+      assert.equal(p.calls.filter((c) => /pin/i.test(c.path)).length, 0);
+      // it moves on, then comes home, with the keyboard on the line that goes
+      moveTalk(st, "t-mill", "the Quay Reach", { x: -54, y: -79 }); await heard(p, st, "t-mill");
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), { ...same, now: "now at the Quay Reach", nowTo: "/world/?at=-54,-79" });
+      await p.evalJs(`${CARD("t-mill")}.querySelector("[data-c-now] a").focus(); true`);
+      moveTalk(st, "t-mill", "the Mill Steps, the Long Run", MILL); await heard(p, st, "t-mill");
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), same, "home again: the line is gone");
+      assert.equal(await p.evalJs(`document.activeElement === ${CARD("t-mill")}.querySelector(".c-place-link")`), true, "and the keyboard is on the same place's name, not at the top of the page");
+    } finally { await p.close(); }
+  });
+}
+
+test("POS-1838 · only the pinned card: unpinned, or sent home by another pin, a card wears the office's title again, with updates paused too", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    await pinIt(p, "t-mill");
+    moveTalk(st, "t-mill", "Guest Tower 1", TOWER); await heard(p, st, "t-mill");
+    const office = { name: "Guest Tower 1", to: "/world/?at=954,5708", now: null, nowTo: null, held: false };
+    await pinIt(p, "t-inn");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), office, "another room was pinned: this one goes home with the office's title");
+    moveTalk(st, "t-inn", "the Quay Reach", TOWER); await heard(p, st, "t-inn");
+    assert.equal((await p.evalJs(HEAD("t-inn"))).name, "the Lantern Inn");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); ${PIN("t-inn")}.click(); true`); await settle();
+    assert.deepEqual(await p.evalJs(HEAD("t-inn")), { ...office, name: "the Quay Reach" }, "unpinned while paused");
+    assert.deepEqual(await p.evalJs(STORED), [null, null], "and nothing of the pin is left in this browser");
+    await pinIt(p, "t-inn");
+    assert.equal((await p.evalJs(HEAD("t-inn"))).name, "the Quay Reach", "pinned again, it keeps the name it has NOW");
+    assert.equal(JSON.parse((await p.evalJs(STORED))[1]).place, "the Quay Reach");
+  } finally { await p.close(); }
+});
+
+test("POS-1838 · a pin made before names were kept shows its current title and nothing else; so does one whose kept name is another pin's, or can't be read", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    st.rooms["t-mill"].place = "Guest Tower 1"; st.rooms["t-mill"].at = TOWER;
+    for (const [what, name] of [["no name", null], ["another pin's", '{"id":"t-inn","place":"the Lantern Inn","at":{"x":1,"y":2}}'], ["not JSON", "{half"], ["a bare word", '"the Mill Steps"'], ["an empty name", '{"id":"t-mill","place":""}'], ["not a name", '{"id":"t-mill","place":7}']]) {
+      await p.evalJs(`localStorage.setItem("pm.conversations.pinned", "t-mill"); ${name === null ? `localStorage.removeItem("${NAME_KEY}")` : `localStorage.setItem("${NAME_KEY}", ${JSON.stringify(name)})`}; true`);
+      await comeBack(p, "t-mill");
+      assert.deepEqual(await p.evalJs(HEAD("t-mill")), { name: "Guest Tower 1", to: "/world/?at=954,5708", now: null, nowTo: null, held: true }, what);
+      assert.equal(await p.evalJs(`document.querySelector("[data-held-note]").hidden`), true, `${what}: no word about storage`);
+      assert.equal((await p.evalJs(STORED))[1], name, `${what}: and no name is made up for it`);
+    }
+  } finally { await p.close(); }
+});
+
+test("POS-1838 · the line's words fit the office's place words, are text and never markup, and hold with no place or no point on the map", async () => {
+  const { p, st } = await pinnedPage(390, 844);
+  try {
+    await pinIt(p, "t-mill");
+    for (const [place, at, words] of [
+      ["near the Mouth", TOWER, "now near the Mouth"], ["aboard the Post Office, mid-crossing", TOWER, "now aboard the Post Office, mid-crossing"], ["open ground", TOWER, "now on open ground"],
+      ["Nearby House", TOWER, "now at Nearby House"], ["the Quay Reach", null, "now at the Quay Reach"], [null, null, "now somewhere in the world"], ["<img src=x onerror=window.__pwned=1>", TOWER, "now at <img src=x onerror=window.__pwned=1>"],
+    ]) {
+      moveTalk(st, "t-mill", place, at); await heard(p, st, "t-mill");
+      const h = await p.evalJs(HEAD("t-mill"));
+      assert.deepEqual([h.name, h.to, h.now, h.nowTo], ["the Mill Steps", "/world/?at=0,0", words, at ? "/world/?at=954,5708" : null], String(place));
+    }
+    assert.equal(await p.evalJs(`window.__pwned`), 0);
+    // a room with no place words when it is pinned has no name to keep
+    st.rooms["t-inn"].place = null; st.say("t-inn", "said nowhere."); await heard(p, st, "t-inn");
+    await pinIt(p, "t-inn");
+    assert.equal((await p.evalJs(STORED))[1], null);
+    moveTalk(st, "t-inn", "the Quay Reach", TOWER); await heard(p, st, "t-inn");
+    assert.deepEqual(await p.evalJs(HEAD("t-inn")), { name: "the Quay Reach", to: "/world/?at=954,5708", now: null, nowTo: null, held: true }, "its current title, as an older pin's");
+  } finally { await p.close(); }
+});
+
+test("POS-1838 · the kept name follows the room into the record, and goes from this browser with the pin when the room leaves the page", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    await pinIt(p, "t-mill");
+    moveTalk(st, "t-mill", "Guest Tower 1", TOWER); await heard(p, st, "t-mill");
+    st.settle("t-mill"); await p.poll();
+    await p.until(`!document.querySelector("[data-held-note]").hidden`, "settled");
+    const kept = { name: "the Mill Steps", to: "/world/?at=0,0", now: "now at Guest Tower 1", nowTo: "/world/?at=954,5708", held: true };
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), kept, "a finished conversation, still pinned");
+    st.closed.length = 0; await p.poll();
+    await p.until(`document.querySelector("[data-held-note]").textContent.includes("moved into the town's record")`, "gone from the lists");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), kept, "its last card keeps the name until Unpin");
+    assert.deepEqual(await p.evalJs(STORED), [null, null], "the browser forgets both");
   } finally { await p.close(); }
 });
