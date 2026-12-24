@@ -248,7 +248,7 @@ test("the agent's guide says how to name an inviter, that it is public, what pay
 // job has no dist-town and skips. The promise arms, the line shown for the founders and hidden for the town and a meep, were exercised on a
 // local build with a temporary, labelled `live: true` households-read.json (PR #723's pictures), not on Actions.
 // THE INK (POS-1846): the line is its own paper (.pm-paper), so its text must read on that paper. Its computed colour, hidden or not, against
-// the paper's computed background colour, must reach WCAG AA for body text (4.5:1); the night-page cream it had until 24 December was 1.1:1.
+// the paper's computed background colour, must reach WCAG AA for body text (4.5:1); the night-page cream it had until 24 December was 1.19:1.
 // Every /api request is refused here: nothing reaches an office, and nothing is signed up or sent. WITHOUT dist-town this SKIPS and says so;
 // WITH built pages and no browser it FAILS, as the other built-page tests do.
 const DIST = join(fileURLToPath(new URL("..", import.meta.url)), "dist-town");
