@@ -351,7 +351,9 @@ async function invitedLine(base, name, size) {
           img: a.querySelector(".rm-face img")?.getAttribute("src") ?? null, initial: a.querySelector(".rm-face:not(:has(img))")?.textContent ?? null,
           ink: getComputedStyle(a).color, underline: ns ? ns.textDecorationLine : "", underlineInk: ns ? ns.textDecorationColor : "" }; });
       const prompts = [...document.querySelectorAll("[data-prompt-text]")].map((e) => e.textContent).filter((t) => t.includes("invited_by"));
-      return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : l.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null,
+      // the words a reader reads: the line without the faces (a face is aria-hidden, and a resident with no picture wears an initial in it)
+      const bare = l.cloneNode(true); for (const e of bare.querySelectorAll(".rm-face")) e.remove();
+      return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : bare.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null,
         stored: localStorage.getItem("pm.invite"), ink: cs.color, paper: cs.backgroundColor, mentions, prompts }; })()`);
   } finally { await p.close(); }
 }
@@ -367,7 +369,7 @@ async function pressMention(base, name, i, size) {
     for (const type of ["mousePressed", "mouseReleased"]) await p.S("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
     let landed = null;
     for (const t0 = Date.now(); Date.now() - t0 < 15000;) {
-      landed = await p.js(`location.pathname !== "/join/" && document.readyState === "complete" ? { path: location.pathname, title: document.title, h1: document.querySelector("h1")?.textContent?.trim() ?? null, missing: document.body?.textContent?.trim() === "not found" } : null`).catch(() => null);
+      landed = await p.js(`location.pathname !== "/join/" && document.readyState === "complete" ? { path: location.pathname, title: document.title, missing: document.body?.textContent?.trim() === "not found" } : null`).catch(() => null);
       if (landed) break;
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -402,7 +404,10 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     const starforge = (households.households?.starforge?.residents ?? []).map(String);
     const founder = starforge.find((h) => !meeps.includes(h));
     const meep = starforge.find((h) => meeps.includes(h) && !["postmaster", "ferry"].includes(h));
-    const cases = [["hh:starforge", true], [founder, true], ["hh:the-town", false], [meep, false]].filter(([n]) => n);
+    // and a founder who wears a picture, beside the first founder (who may wear an initial): both of the mention's faces. Wright first, the
+    // founder the lead's review names
+    const pictured = ["wright", ...starforge].find((h) => h !== founder && starforge.includes(h) && !meeps.includes(h) && mentionsRoll.mentionOf(h).avatar);
+    const cases = [["hh:starforge", true], [founder, true], ["hh:the-town", false], [meep, false], [pictured, true]].filter(([n]) => n);
     assert.ok(founder && meep, `control: the build's founders' household holds a founder who is no meep (${founder}) and a meep (${meep})`);
     if (!live) t.diagnostic("this build's roll was not live (households-read.json live:false): the line shows for no name, and the promise arms are not exercised");
     for (const [name, promised] of cases) {
@@ -433,7 +438,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
           assert.equal(press?.hit, "the mention", `${name} slot ${k + 1}: under the mention's centre is the mention (${press?.hit})`);
           assert.equal(press.landed?.path, drawn.href, `${name} slot ${k + 1}: the real press lands on the resident's page (${JSON.stringify(press.landed)})`);
           assert.equal(press.landed.missing, false, `${name} slot ${k + 1}: a page the build made`);
-          t.diagnostic(`${name} slot ${k + 1} at ${width}: pressed at (${press.x.toFixed(1)}, ${press.y.toFixed(1)}), ${press.hit}; landed on ${press.landed.path} ("${press.landed.title}"; h1 "${press.landed.h1}")`);
+          t.diagnostic(`${name} slot ${k + 1} at ${width}: pressed at (${press.x.toFixed(1)}, ${press.y.toFixed(1)}), ${press.hit}; landed on ${press.landed.path} ("${press.landed.title}")`);
         }
       } else assert.equal(got.mentions.length, 0, `${name}: no line, no mention`);
       // the raw name is what is kept and carried, whatever the line draws
