@@ -91,6 +91,10 @@
    and an unbounded list turns the page into a scroll of a scroll. */
 .convo .c-voices {
   list-style: none; margin: 0.9em 0 0; padding: 0 0.5em 0 0; display: grid; gap: 0.5em;
+  /* one column that is the pane's own width and never what a line holds: an implicit column is `auto`, which grows to its widest line's least width.
+     With the speaking box docked under a line, that is the "speaking as" menu's longest name, and on a phone (where a line is a flex row, so the
+     dock's min-width: 0 no longer counts) every line in the room was drawn wider than the card */
+  grid-template-columns: minmax(0, 1fr);
   /* sized against the real deck feed: party lines run long, and 30rem left
      barely two of them on screen at once */
   max-height: min(62vh, 34rem);
