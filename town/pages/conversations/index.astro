@@ -1696,6 +1696,12 @@ for (const r of residentRoll as any[]) {
         if (a.getAttribute("href") !== href) a.setAttribute("href", href);
         a.title = mapTitle(at);
       }
+      // the "now at" link is about to go: a keyboard on it goes to the card's own name when that is a link, else to its Pin button, and never to the top of the page
+      function keepKeyboard(card, going, name) {
+        if (!going || !going.contains(document.activeElement)) return;
+        var to = name.hasAttribute("href") ? name : card.querySelector("[data-pin]");
+        if (to) to.focus({ preventScroll: true });
+      }
       function titleHeld(card) {
         var t = card.__t, head = card.querySelector(".c-thread-head"), h2 = head && head.querySelector(".c-place");
         if (!t || !h2) return;
@@ -1708,11 +1714,17 @@ for (const r of residentRoll as any[]) {
         var name = h2.querySelector(".c-place-link") || h2, words = moved ? kept.place : (t.place || "somewhere in the world");
         if (name.textContent !== words) name.textContent = words;
         if (name !== h2) {
-          if (moved ? kept.at : hasAt(t)) setMapLink(name, moved ? kept.at : t.at);
-          else if (moved) { name.removeAttribute("href"); name.removeAttribute("title"); }     // the kept name never leads to somewhere else
+          // the point of the place the name says: a name never leads to somewhere else, so with no point it is not a link (Facet, #719)
+          var point = moved ? kept.at : hasAt(t) ? t.at : kept ? kept.at : null;
+          if (point) setMapLink(name, point);
+          else if (name.hasAttribute("href")) {
+            var on = document.activeElement === name;
+            name.removeAttribute("href"); name.removeAttribute("title");
+            if (on) keepKeyboard(card, name, name);           // no longer a link: the keyboard goes to Pin
+          }
         }
         if (!moved) {
-          if (line.contains(document.activeElement) && name !== h2) name.focus({ preventScroll: true });   // the talk came back: the keyboard goes to the same place's name
+          keepKeyboard(card, line, name);
           line.remove();
         } else {
           if (!line) { line = el("p", "c-now"); line.setAttribute("data-c-now", ""); head.parentNode.insertBefore(line, head.nextSibling); }
@@ -1724,6 +1736,7 @@ for (const r of residentRoll as any[]) {
             if (link.textContent !== now[1]) link.textContent = now[1];
             setMapLink(link, t.at);
           } else {
+            keepKeyboard(card, link, name);
             while (line.childNodes.length > 1) line.removeChild(line.lastChild);
             line.appendChild(document.createTextNode(now[1]));
           }
