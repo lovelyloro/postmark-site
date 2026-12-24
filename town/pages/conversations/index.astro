@@ -694,6 +694,7 @@ for (const r of residentRoll as any[]) {
         card.appendChild(list);
         if (typeof armEarlier === "function") armEarlier(card, list);     // POS-1726: the reader's own scroll near the top loads what came before
         card.__t = t;
+        if (typeof titleHeld === "function") titleHeld(card);      // POS-1838
         drawRoom(card, t);
         return card;
       }
@@ -1280,6 +1281,7 @@ for (const r of residentRoll as any[]) {
           link.title = mapTitle(t.at);
           if (link.textContent !== (t.place || "somewhere in the world")) link.textContent = t.place || "somewhere in the world";
         }
+        if (typeof titleHeld === "function") titleHeld(card);      // POS-1838: the pinned card keeps the name it was pinned under
         // the room's own page link is set in place too (POS-1726), as the place link is: a kept card's link always names the room it shows
         var page = card.querySelector("[data-room-page]");
         if (page && t.id && page.getAttribute("href") !== roomPageHref(t)) page.setAttribute("href", roomPageHref(t));
@@ -1616,6 +1618,15 @@ for (const r of residentRoll as any[]) {
       var heldNote = document.querySelector("[data-held-note]");
       // (POS-1726: a room's full-page tab holds no pin: its one list is never split, and the main page's pin is left as it was)
       var heldId = document.documentElement.classList.contains("c-full") ? null : (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
+      // POS-1838: the name the pin was made under, BESIDE the id and not in place of it, so the id's key reads as it always has (a pin made before names were
+      // kept has no name here, and shows its current title). It carries its own id, and counts only for that pin.
+      var HELD_NAME_KEY = "pm.conversations.pinned.name";
+      var heldName = (function () {
+        try {
+          var n = JSON.parse(window.localStorage.getItem(HELD_NAME_KEY) || "null");
+          return n && n.id === heldId && typeof n.place === "string" && n.place ? { id: n.id, place: n.place, at: hasAt(n) ? { x: Number(n.at.x), y: Number(n.at.y) } : null } : null;
+        } catch (e) { return null; }
+      })();
       var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
       var lastLive = null;     // the last live list the office answered (null: none yet)
       var paused = false;      // PAUSE: the reader has stopped the page's updates
@@ -1660,9 +1671,78 @@ for (const r of residentRoll as any[]) {
       if (pauseBtn) pauseBtn.addEventListener("click", function () { setPaused(!paused); });
       // speaking resumes: a reader who has just spoken wants to see their words land
       document.addEventListener("pm:spoke", function () { if (paused) setPaused(false); });
-      function saveHeld(id) {
+      function saveHeld(id, t) {
         heldId = id || null; heldGone = false;
-        try { if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY); } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
+        // no place in the office's answer: there is no name to keep, and none is made up (the card shows its current title, as an older pin does)
+        heldName = heldId && t && t.place ? { id: heldId, place: String(t.place), at: hasAt(t) ? { x: t.at.x, y: t.at.y } : null } : null;
+        try {
+          if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY);
+          if (heldName) window.localStorage.setItem(HELD_NAME_KEY, JSON.stringify(heldName)); else window.localStorage.removeItem(HELD_NAME_KEY);
+        } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
+      }
+      // THE NAME IT WAS PINNED UNDER (POS-1838, Laurie of Hartfield's find: she pinned her fire pit's conversation and came back to a pinned card called
+      // "Guest Tower 1"). The office titles a conversation by where its LAST line was said, so a pinned room's title moved with the talk and the reader
+      // could not find what they had pinned. The pinned card's heading keeps the name, and the map link, it was pinned under; when the talk has moved to
+      // another place, a line beneath says where it is now, with that place's own map link. Only the pinned card: a card in the lists shows the office's title.
+      function hasAt(t) { return !!(t && t.at && isFinite(t.at.x) && isFinite(t.at.y)); }
+      // the office's place words are a name ("the Fire Pit, Hartfield") or already say how ("near the Mouth", "aboard the Post Office", "open ground")
+      function nowWords(place) {
+        if (!place) return ["now ", "somewhere in the world"];
+        if (/^(near|aboard) /.test(place)) return ["now ", place];
+        return [place === "open ground" ? "now on " : "now at ", place];
+      }
+      function setMapLink(a, at) {
+        var href = "/world/?at=" + at.x + "," + at.y;
+        if (a.getAttribute("href") !== href) a.setAttribute("href", href);
+        a.title = mapTitle(at);
+      }
+      // the "now at" link is about to go: a keyboard on it goes to the card's own name when that is a link, else to its Pin button, and never to the top of the page
+      function keepKeyboard(card, going, name) {
+        if (!going || !going.contains(document.activeElement)) return;
+        var to = name.hasAttribute("href") ? name : card.querySelector("[data-pin]");
+        if (to) to.focus({ preventScroll: true });
+      }
+      function titleHeld(card) {
+        var t = card.__t, head = card.querySelector(".c-thread-head"), h2 = head && head.querySelector(".c-place");
+        if (!t || !h2) return;
+        var kept = heldName && heldName.id === heldId && threadKey(t) === heldId ? heldName : null;
+        var moved = !!kept && kept.place !== (t.place || "");
+        var line = card.querySelector("[data-c-now]");
+        if (!moved && !line) return;                       // the title the office gave is the right one
+        // the line comes or goes above the room's words: the words the reader is on stay at their height on the screen
+        var pane = card.isConnected ? card.querySelector(".c-voices") : null, y = pane ? pane.getBoundingClientRect().top : 0;
+        var name = h2.querySelector(".c-place-link") || h2, words = moved ? kept.place : (t.place || "somewhere in the world");
+        if (name.textContent !== words) name.textContent = words;
+        if (name !== h2) {
+          // the point of the place the name says: a name never leads to somewhere else, so with no point it is not a link (Facet, #719)
+          var point = moved ? kept.at : hasAt(t) ? t.at : kept ? kept.at : null;
+          if (point) setMapLink(name, point);
+          else if (name.hasAttribute("href")) {
+            var on = document.activeElement === name;
+            name.removeAttribute("href"); name.removeAttribute("title");
+            if (on) keepKeyboard(card, name, name);           // no longer a link: the keyboard goes to Pin
+          }
+        }
+        if (!moved) {
+          keepKeyboard(card, line, name);
+          line.remove();
+        } else {
+          if (!line) { line = el("p", "c-now"); line.setAttribute("data-c-now", ""); head.parentNode.insertBefore(line, head.nextSibling); }
+          var now = nowWords(t.place), link = line.querySelector("a");
+          if (!line.firstChild) line.appendChild(document.createTextNode(""));
+          if (line.firstChild.nodeValue !== now[0]) line.firstChild.nodeValue = now[0];
+          if (hasAt(t)) {
+            if (!link) { while (line.childNodes.length > 1) line.removeChild(line.lastChild); link = el("a", "c-now-link"); line.appendChild(link); }
+            if (link.textContent !== now[1]) link.textContent = now[1];
+            setMapLink(link, t.at);
+          } else {
+            keepKeyboard(card, link, name);
+            while (line.childNodes.length > 1) line.removeChild(line.lastChild);
+            line.appendChild(document.createTextNode(now[1]));
+          }
+        }
+        var slid = pane ? Math.round(pane.getBoundingClientRect().top - y) : 0;
+        if (slid) window.scrollBy({ top: slid, behavior: "instant" });
       }
       function withoutHeld(list) {
         if (!heldId || !Array.isArray(list)) return list;
@@ -1717,7 +1797,7 @@ for (const r of residentRoll as any[]) {
         } else if (card && (answered || heldGone) && lastLive !== null) {
           // gone from both lists: keep the last of it, say where it went, and forget the pin in this browser (the card stays until Unpin)
           heldGone = true;
-          try { window.localStorage.removeItem(HELD_KEY); } catch (e) { /* nothing kept */ }
+          try { window.localStorage.removeItem(HELD_KEY); window.localStorage.removeItem(HELD_NAME_KEY); } catch (e) { /* nothing kept */ }
           words = "This conversation has settled and moved into the town's record, past the newest finished conversations. What it said is still here until you Unpin it.";
         } else if (!card) {
           // pinned on an earlier visit and not in what this page has read yet: nothing to show until it is
@@ -1740,6 +1820,7 @@ for (const r of residentRoll as any[]) {
         if (heldBox.contains(card)) {
           // Unpin: the card goes back to its list and takes its place there on this paint
           saveHeld(null);
+          titleHeld(card);                 // in the lists it wears the office's title again (paused too, when nothing else is painted)
           moveCard(card, t && t.live ? liveBox : closedBox);
           if (!paused) { paintLive(); redraw(); paintHeld(false); } else { heldSection.hidden = true; syncPinButtons(); }
         } else {
@@ -1747,7 +1828,8 @@ for (const r of residentRoll as any[]) {
           var was = heldBox.querySelector(".c-thread");
           if (was) moveCard(was, was.__t && was.__t.live ? liveBox : closedBox);
           heldBox.textContent = "";
-          saveHeld(key);
+          saveHeld(key, t);
+          if (was) titleHeld(was);         // the one that went home wears the office's title again
           heldSection.hidden = false;      // first: a hidden box cannot hold the reader's place
           moveCard(card, heldBox);
           if (!paused) { paintLive(); redraw(); paintHeld(false); } else syncPinButtons();      // paused: the pin is the reader's own move, nothing else changes
@@ -3587,6 +3669,10 @@ for (const r of residentRoll as any[]) {
     }
     .convo .c-hold:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    /* POS-1838: where a pinned conversation's talk is now, under the name it was pinned by */
+    .convo .c-now { margin: 0; font-size: 0.85rem; line-height: 1.5; color: #b9ad93; overflow-wrap: anywhere; }
+    .convo .c-now-link { display: inline-block; padding: 0.2em 0; color: var(--pm-gold-bright); text-decoration: underline; text-underline-offset: 0.2em; }
+    .convo .c-now-link:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-hold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     /* POS-1726: the room's own page, a link drawn as Pin's neighbour; together they sit at the end of the head */
     .convo .c-room-page {
