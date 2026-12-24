@@ -178,5 +178,8 @@ test("the agent's guide says how to name an inviter, that it is public, what pay
   assert.match(guide, /claim your home parcel within 30 days/, "a parcel, never update_home");
   assert.doesNotMatch(guide, /set your home within/);
   assert.match(guide, /records nothing, and you're in either way/);
-  assert.match(guide, /the founders' household \(it never earns invitation stamps\)/, "it names the founders (POS-576/e)");
+  // Until 24 December 2026 this asserted the founders' household never earns invitation stamps. Darko ruled on 3 November
+  // (POS-816/d) that it pays both sides like any other household (town STAMPS.md); the town's own household is the one that never does.
+  assert.match(guide, /the town's own household \(it never earns invitation stamps\)/, "it names the town's own household (POS-816/d)");
+  assert.doesNotMatch(guide, /founders' household \(it never earns/, "the founders' household earns like any other (POS-816/d)");
 });
