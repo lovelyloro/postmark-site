@@ -950,6 +950,8 @@ for (const r of residentRoll as any[]) {
           view: function () { return viewChoice; },
           facesKey: function () { return faces; },
           pinNext: function () { return pinNext; },
+          // POS-1835: the say just spoken, by the office's id ("" when it gave none), so the drawing takes no neighbour's reply for the reader's own
+          ownSay: function () { return typeof pinOwn === "string" ? pinOwn : null; },
           onReply: function (detail) { document.dispatchEvent(new CustomEvent("pm:reply-target", { detail: detail })); },
           // UI-9 (CORE-122 on this page only; the event pages' rooms give none of these and draw as before): a human line's "· beside Kogane" (points 4
           // and 6; the pronouns on a name, point 2, ride `personLink`'s third argument), what of a line a redraw compares, and the speaking box a Reply
@@ -1310,6 +1312,11 @@ for (const r of residentRoll as any[]) {
       // one beats both.
       var PIN_SLACK_PX = 40;  // close enough to the bottom to still count as following
       var pinNext = false;    // set by pm:spoke, consumed by the paint it triggers
+      // POS-1835 (Erin Donovan, week 53: "once you've sent it you're dropped out of the conversation"; Leo Hart's diagnosis): what that paint knows of the
+      // say just spoken. `pinOwn` is its id as the office answered it ("" when it gave none): the drawing finds the reader's own reply by it, never by
+      // which reply arrived last. `pinReply` says it answered a line: a reply lands under that line, so no room is sent to its newest line for it.
+      var pinOwn = "";
+      var pinReply = false;
 
       // YOUR OWN LINE IS MARKED (POS-1726 row 5): the say's id, as the office answered it (`said.id`, handed over on pm:spoke), marks that line in
       // every room this page draws it in, after each drawing (the drawing rebuilds its rows, so the mark is put back each time). Only ids the office
@@ -1372,6 +1379,10 @@ for (const r of residentRoll as any[]) {
           if (!prior) { list.scrollTop = list.scrollHeight; return; }
           var mine = land && land.own ? keyed(list, land.own) : null;
           if (mine) { list.scrollTop = prior.top; showInPane(list, mine); return; }
+          // POS-1835: a REPLY lands under the line it answers, so its paint sends no room to its newest line. The room it landed in has just shown it
+          // (above); this keeps that place when the same answer paints the room again (a pinned room is painted once per list: Leo Hart's "paint() runs
+          // paintHeld() twice on one answer"), and every other room keeps its reader's place as on any tick. A new opening message still pins to newest.
+          if (pinNext && pinReply && !prior.following) { list.scrollTop = prior.top; return; }
           if (pinNext || prior.following) { list.scrollTop = list.scrollHeight; return; }
           list.scrollTop = prior.top;
           var at = land && land.anchor ? keyed(list, land.anchor.key) : null;
@@ -2631,7 +2642,7 @@ for (const r of residentRoll as any[]) {
         refreshSelected();
         if (typeof fullCheck === "function") fullCheck();            // POS-1726: a room's tab whose lists hold neither its room nor its circle reads it once
         if (!anchored) { anchored = true; anchorFromHash(); }
-        pinNext = false;
+        pinNext = false; pinOwn = ""; pinReply = false;
         if (dials && d.earshot_m) {
           dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the next settlement."
             + " This page checks for new talk every " + (POLL_MS / 1000) + " seconds.";
@@ -2684,7 +2695,11 @@ for (const r of residentRoll as any[]) {
       // the doorstep box (module script below) speaks, then asks for a repaint
       // right away — waiting out the poll to see your own voice land feels broken.
       // Their own voice also beats wherever they were reading: pin to newest.
-      document.addEventListener("pm:spoke", function () { pinNext = true; tick(); refreshReaders(liveBox, true); refreshReaders(closedBox, true); refreshSelected(true); });
+      document.addEventListener("pm:spoke", function (ev) {
+        var d = ev && ev.detail ? ev.detail : {}, id = d.id != null ? String(d.id) : "";
+        pinNext = true; pinOwn = /^\d{1,18}$/.test(id) ? id : ""; pinReply = d.reply === true;      // POS-1835: which say, and whether it answered a line
+        tick(); refreshReaders(liveBox, true); refreshReaders(closedBox, true); refreshSelected(true);
+      });
       syncSelected();       // a #circle- or ?room= link on arrival shows its conversation at once, before the first poll answers (and whatever that page holds)
     })();
   </script>
@@ -3266,7 +3281,8 @@ for (const r of residentRoll as any[]) {
       if (sentDraft && replyTarget) clearReply();
       // the threads are painted by the inline poller; ask it for an immediate
       // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
-      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null } }));
+      // POS-1835: and whether it answered a line (a reply lands under that line, so the paint keeps each room's place rather than its newest line)
+      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null, reply: !!sentFor } }));
     }
     form?.addEventListener("submit", speak);
 
