@@ -58,15 +58,21 @@ import stats from "@/data/postmark/stats.json";
 import households from "@/data/postmark/households.json";
 import residents from "@/data/postmark/residents.json";
 import householdsRead from "@/data/postmark/households-read.json";
+// POS-1846: the meeps the town's meep law names (tools/extract-seam.mjs § meepLawFromTown, the town's own checker at the build's UTC day)
+import meepLaw from "@/data/postmark/meep-law.json";
 import { inviteNames, inviteRoll } from "@/lib/join-invite.mjs";
 
 // THE ROLL (POS-576): the names an invitation may carry, every name the town
-// knew at build time, the founders' and the town's own included so the office
+// knew at build time, the town's own names and its meeps included so the office
 // gives its real reason. THE SHOWN SET: the names the "Invited by" line may
-// promise, the roll less the town's own names and the founders'. No live roll
-// (households-read.json: a kept snapshot) carries nothing.
+// promise, the roll less what the office refuses whatever the household: the
+// town's own names and its household's residents, and the meeps its meep law
+// names. The founders' household is credited like any other (POS-816/d). No
+// live roll (households-read.json: a kept snapshot) carries nothing.
 const live = householdsRead?.live === true;
-const INVITE_NAMES = JSON.stringify([...inviteNames({ households, residents, live })]);
+// a meep law the build cannot read is never "nobody is a meep": the page is not built rather than promise a meep's invitation
+if (!Array.isArray(meepLaw?.meeps)) throw new Error("src/data/postmark/meep-law.json has no `meeps` list: the join page will not promise invitations without the town's meep law");
+const INVITE_NAMES = JSON.stringify([...inviteNames({ households, residents, live, meeps: meepLaw.meeps })]);
 const INVITE_ROLL = JSON.stringify([...inviteRoll({ households, residents, live })]);
 
 const DISCORD = "https://discord.gg/wVCF9ChZum";

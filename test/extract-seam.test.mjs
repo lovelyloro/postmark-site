@@ -15,7 +15,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { seamFromTown, nextMonth, firstOpenEpoch, monthOf } from "../tools/extract-seam.mjs";
+import { seamFromTown, nextMonth, firstOpenEpoch, monthOf, meepLawFromTown, emitSeam } from "../tools/extract-seam.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { livePots, loadEconomy, readEconomy, toPot, TREASURY_POT } from "../src/lib/funding.mjs";
 
 // The town checkout, if this machine has one. Everything that needs the real
@@ -693,4 +695,58 @@ test("POS-664 — a closed MONTHLY pot still gets no row beyond its closed month
   const file = { ...mint.potFile(TOWN, "keeping-ec2"), status: "closed", closes_at_fill: false };
   const seam = seamFromTown({ mint, entries, potFiles: [file], dial: DIAL, asOf: "2026-10-22" });
   assert.deepEqual(seam.pots.filter((p) => p.pot === "keeping-ec2"), [], "a pot that stopped asking has no open row, as before");
+});
+
+// ── POS-1846: the meep law, meep-law.json ────────────────────────────────────
+// The office's `isMeep` (office src/fund-holder.mjs § meepLawAtOffice) is the ledger's signed law lines read through the town's own
+// parseLaws and meepChecker at the current UTC day. The emission is the same two functions at the build's UTC day: the whole law in force,
+// whoever the site's roster holds. An unreadable law is null, never an empty list the join page would read as "nobody is a meep".
+
+test("POS-1846 — an unreadable meep law is null, never a ready empty list", () => {
+  const entries = [];
+  const laws = [{ date: "2026-10-17", meeps: new Set(["illuminator"]) }];
+  assert.equal(meepLawFromTown({ mint: { parseLaws() { throw new Error("bad line"); }, meepChecker() { return () => true; } }, entries, today: "2026-12-24" }), null,
+    "the town's parser refused its law lines");
+  assert.equal(meepLawFromTown({ mint: { parseLaws: () => ({ laws: [] }), meepChecker: () => () => false }, entries, today: "2026-12-24" }), null, "a ledger with no law line");
+  assert.equal(meepLawFromTown({ mint: { parseLaws: () => ({ laws }), meepChecker() { throw new Error("refused"); } }, entries, today: "2026-12-24" }), null,
+    "the town's checker refused its law lines");
+  // with a law that reads, the answer is the TOWN'S checker's, whatever it says (here a stub that answers true for one handle only)
+  const one = meepLawFromTown({ mint: { parseLaws: () => ({ laws: [...laws, { date: "2026-12-30", meeps: new Set(["postmaster"]) }] }), meepChecker: () => (h) => h === "postmaster" }, entries, today: "2026-12-24" });
+  assert.deepEqual(one, { note: one.note, law_dated: "2026-10-17", next_law_on: "2026-12-30", meeps: ["postmaster"] }, "the checker decides; the dates say which law line is in force and which comes next");
+});
+
+test("POS-1846 — the meep law is the town's law line in force on the day, the whole of it", { skip: !haveTown }, async () => {
+  const mint = await loadMint();
+  const entries = mint.parseStampLedger(readFileSync(join(TOWN, "WHITE_PAGES", "stamp-ledger.md"), "utf8"));
+  const { laws } = mint.parseLaws(entries);
+  const inForce = (day) => laws.filter((l) => l.date <= day).at(-1) ?? null;
+  for (const day of ["2026-07-20", "2026-09-01", "2026-10-17", new Date().toISOString().slice(0, 10)]) {
+    const law = meepLawFromTown({ mint, entries, today: day });
+    const line = inForce(day);
+    assert.deepEqual(law.meeps, [...(line?.meeps ?? [])].map(String).sort(), `${day}: the meeps of the law line in force (${line?.date})`);
+    assert.equal(law.law_dated, line?.date ?? null, `${day}: and its date`);
+    for (const h of law.meeps) assert.equal(mint.meepChecker(laws)(h, day), true, `${day}: ${h} is a meep by the town's own checker`);
+  }
+  assert.equal(meepLawFromTown({ mint, entries, today: "2026-07-20" }).next_law_on, "2026-07-23", "a law line dated after the day is named as the next, not applied");
+  // the WHOLE law, not the roster: the law of 2026-10-17 names meeps the site's residents.json holds no row for
+  const law = meepLawFromTown({ mint, entries, today: "2026-10-17" });
+  const roster = new Set(JSON.parse(readFileSync(join(SITE_ROOT, "src", "data", "postmark", "residents.json"), "utf8")).map((r) => r.handle));
+  assert.ok(law.meeps.some((h) => !roster.has(h)), `a meep the roster does not hold is in the law all the same (${law.meeps.filter((h) => !roster.has(h)).join(", ")})`);
+});
+
+test("POS-1846 — emitSeam writes meep-law.json beside the funding seam, and the committed copy is a law line the town's ledger holds", { skip: !haveTown }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "seam-meep-law-"));
+  try {
+    await emitSeam(TOWN, { dataDir: dir });
+    const written = JSON.parse(readFileSync(join(dir, "meep-law.json"), "utf8"));
+    assert.ok(Array.isArray(written.meeps) && written.meeps.length > 0, "the town's law names meeps today");
+    assert.ok(existsSync(join(dir, "pots.json")) && existsSync(join(dir, "economy.json")), "the funding seam is emitted as before");
+    assert.ok(!("evaluated_on" in written) && !("town_commit" in written), "no clock and no sha in the bytes: they change only when the law in force does");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const committed = JSON.parse(readFileSync(join(SITE_ROOT, "src", "data", "postmark", "meep-law.json"), "utf8"));
+  const mint = await loadMint();
+  const { laws } = mint.parseLaws(mint.parseStampLedger(readFileSync(join(TOWN, "WHITE_PAGES", "stamp-ledger.md"), "utf8")));
+  const line = laws.find((l) => l.date === committed.law_dated);
+  assert.ok(line, `the committed copy names a law line the ledger holds (${committed.law_dated})`);
+  assert.deepEqual(committed.meeps, [...line.meeps].map(String).sort(), "and exactly its meeps");
 });

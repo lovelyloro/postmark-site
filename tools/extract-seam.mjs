@@ -425,6 +425,38 @@ export function readPotFiles(townRoot) {
   return out;
 }
 
+// THE MEEP LAW (POS-1846): meep-law.json, the handles the town's meep law names today. The join page reads it so its "Invited by" line never
+// promises a credit the office refuses as a meep (office src/arrival-invite.mjs § judgeInvite, its `isMeep`). The office's `isMeep` is the
+// ledger's signed `rules:` law lines read through the town's OWN tools/stamp-mint.mjs (`parseLaws`, then `meepChecker`), evaluated at the
+// current UTC day (office fund-holder.mjs § meepLawAtOffice), so this is the same: the same two functions, the build's UTC day. That is the one
+// clock this file reads, on purpose, because it is the office's: the open epoch above is the town HEAD's date, which is not today's law. The
+// bytes still change only when the law in force does: the file names the law line in force (`law_dated`) and the next one dated after today
+// (`next_law_on`, null when there is none), never the day it was evaluated.
+//   · the WHOLE law in force: every handle a law line names that the town's checker answers true for today, whoever the roster holds;
+//   · null when the law cannot be read (no law line, or the town's parser or checker refuses): the caller leaves the file AS IT WAS, so an
+//     unreadable law never becomes a ready, empty list of meeps.
+export function meepLawFromTown({ mint, entries, today }) {
+  let laws, isMeep;
+  try { ({ laws } = mint.parseLaws(entries)); } catch { return null; }
+  if (!Array.isArray(laws) || !laws.length) return null;
+  try { isMeep = mint.meepChecker(laws); } catch { return null; }
+  const named = [...new Set(laws.flatMap((l) => [...(l.meeps ?? [])].map(String)))];
+  const dates = laws.map((l) => String(l.date)).sort();
+  return {
+    note: "the meeps the town's meep law names today: its signed law lines (WHITE_PAGES/stamp-ledger.md) read through the town's tools/stamp-mint.mjs parseLaws and meepChecker, at the build's UTC day, as the office reads it",
+    law_dated: dates.filter((d) => d <= today).at(-1) ?? null,
+    next_law_on: dates.find((d) => d > today) ?? null,
+    meeps: named.filter((h) => isMeep(h, today)).sort(),
+  };
+}
+
+// The town's HEAD commit, for the log (never written into an emission: a sha would change the bytes on every town commit).
+export function townCommitSha(townRoot) {
+  try {
+    return execFileSync("git", ["-C", townRoot, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch { return null; }
+}
+
 // The town's HEAD commit date, short ISO. Deterministic for a given commit,
 // which is extract-town.mjs's whole contract; falls back to nothing rather than
 // to `new Date()`, because a clock would make two runs over one commit disagree.
@@ -460,6 +492,13 @@ export async function emitSeam(townRoot, { dataDir = DATA_DIR } = {}) {
   write("deeds.json", seam.deeds);
   write("fund-thank-you.json", thankYouFromTown(townRoot));
   if (seam.economy && asOf) write("economy.json", seam.economy);
+  // POS-1846: the meep law at the build's UTC day (meepLawFromTown above); an unreadable law leaves meep-law.json as it was
+  const today = new Date().toISOString().slice(0, 10);
+  const meepLaw = meepLawFromTown({ mint, entries, today });
+  if (meepLaw) {
+    write("meep-law.json", meepLaw);
+    console.log(`meep law: ${meepLaw.meeps.length} meeps, the law of ${meepLaw.law_dated}, evaluated ${today} UTC over town ${townCommitSha(townRoot) ?? "(sha unreadable)"}`);
+  } else console.warn("WARN seam: the town's meep law could not be read — meep-law.json left as it was");
   // compact on purpose: the pretty-printed first cut was 1.98 MB (POS-967)
   if (seam.hall) {
     const r = writeIfChanged(join(dataDir, "hall-of-fame.json"), JSON.stringify(seam.hall) + "\n");

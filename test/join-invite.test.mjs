@@ -10,9 +10,13 @@
 // `invited_by` box. Every name here is INVENTED except the three live dotted
 // slugs the grammar must take.
 
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch } from "./helpers/chrome.mjs";
 import {
   INVITE_KEY, INVITE_TTL_MS,
   inviteFromSearch, rememberInvite, recallInvite, inviteNames, inviteRoll, invitePage, oneLinerWith, inviteLine,
@@ -25,13 +29,17 @@ const memoryStore = () => {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
 };
 const refusingStore = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
-// The founders' houses carry their real slugs and residents, because the rule names them (POS-576/e).
+// The founders' and the town's houses carry their real slugs and residents, because the rules name them (POS-816/d; the town's own household),
+// and so do the town's meeps, as the town's meep law names them (`MEEP_LAW`: the meep law's list, as the build's projection of it carries it).
+// `illuminator` is the meep that tests the meep arm: `postmaster` is a reserved name, refused by TOWN_NAMES whatever the law says.
+const MEEP_LAW = ["architect", "bugcatcher", "illuminator", "postmaster", "registrar", "worldkeeper"];
 const ROLL_INPUT = {
   households: { households: { "lantern-row": { residents: ["wick"] }, "quill-hall": { residents: ["quill"] }, "cadaeic.space": { residents: ["arky"] },
     "the-ackermans": { residents: ["levi"] },
-    starforge: { residents: ["wright", "rei", "jetto-of-starforge", "postmaster"] }, "the-town": { residents: ["postmark-pen", "bugcatcher"] } } },
+    starforge: { residents: ["wright", "rei", "jetto-of-starforge", "postmaster", "illuminator"] }, "the-town": { residents: ["postmark-pen", "bugcatcher"] } } },
   // "ferry" and "office" as roll rows: a town name that reaches the roll some other way is still never promised
-  residents: [{ handle: "wick" }, { handle: "latecomer" }, { handle: "wright" }, { handle: "postmaster" }, { handle: "ferry" }, { handle: "office" }],
+  residents: [{ handle: "wick" }, { handle: "latecomer" }, { handle: "wright" }, { handle: "postmaster" }, { handle: "ferry" }, { handle: "office" }, { handle: "illuminator" }],
+  meeps: MEEP_LAW,
 };
 const NAMES = inviteNames(ROLL_INPUT);
 const ROLL = inviteRoll(ROLL_INPUT);
@@ -68,15 +76,57 @@ test("the roll at build time: every handle, every slug and its hh:<slug>", () =>
   assert.equal(NAMES.has("free-stamps-dm-me"), false);
 });
 
-test("the line never promises what the office refuses: the town's own names and the founders (POS-576/e) are not in the shown set", () => {
-  for (const n of ["postmaster", "office", "ferry", "the-town", "hh:the-town", "starforge", "hh:starforge", "wright", "rei", "jetto-of-starforge", "postmark-pen", "bugcatcher"])
+// Until 24 December 2026 this asserted that the founders' household and every resident of it (wright, rei, jetto-of-starforge) were never
+// in the shown set (POS-576/e). Darko ruled on 3 November (POS-816/d, "this should pay like any other under the new NOMOS"): an invitation
+// from the founders' household pays both sides like any other household's (town STAMPS.md § Bringing a neighbour), and the office's judge
+// refuses only the town's own household, a meep, your own household and a name it doesn't know. So the founders are promised now, and the
+// meeps the town's meep law names are not, wherever they live.
+test("the line never promises what the office refuses: the town's own names and the meeps are not in the shown set; the founders' household is", () => {
+  for (const n of ["postmaster", "office", "ferry", "the-town", "hh:the-town", "postmark-pen", "bugcatcher", "illuminator"])
     assert.equal(NAMES.has(n), false, n);
+  // POS-816/d: the founders' household and its residents who are no meep, like any other household's
+  for (const n of ["starforge", "hh:starforge", "wright", "rei", "jetto-of-starforge"]) assert.equal(NAMES.has(n), true, `the founders: ${n}`);
+  // a household is not a meep because a member is: Starforge holds a meep and is still promised
+  assert.ok(ROLL_INPUT.households.households.starforge.residents.includes("illuminator") && NAMES.has("hh:starforge"), "a house with a meep in it is still a house");
   const s = memoryStore();
   const t0 = Date.parse("2026-10-01T00:00:00Z");
-  for (const n of ["postmaster", "wright", "hh:starforge", "the-town", "ferry"]) assert.ok(ROLL.has(n), `the roll keeps ${n}, so the office can say why`);
+  for (const n of ["postmaster", "illuminator", "hh:the-town", "the-town", "ferry"]) assert.ok(ROLL.has(n), `the roll keeps ${n}, so the office can say why`);
   assert.deepEqual(invitePage("?invite=postmaster", s, SETS, t0), { name: "postmaster", remember: true, shown: false },
     "in the roll: kept and carried, so the office gives the real reason; never promised");
-  assert.deepEqual(invitePage("?invite=wright", s, SETS, t0), { name: "wright", remember: true, shown: false });
+  assert.deepEqual(invitePage("?invite=illuminator", s, SETS, t0), { name: "illuminator", remember: true, shown: false }, "a meep, by its handle: carried, never promised");
+  assert.deepEqual(invitePage("?invite=hh:the-town", s, SETS, t0), { name: "hh:the-town", remember: true, shown: false }, "the town's own household: carried, never promised");
+  assert.deepEqual(invitePage("?invite=hh:starforge", s, SETS, t0), { name: "hh:starforge", remember: true, shown: true }, "the founders' household: promised");
+  assert.deepEqual(invitePage("?invite=wright", s, SETS, t0), { name: "wright", remember: true, shown: true }, "a founder who is no meep: promised");
+});
+
+// POS-1846: THE PRODUCER'S OWN INPUT. The build's meep law (src/data/postmark/meep-law.json, written by tools/extract-seam.mjs from the town's
+// ledger through the town's own checker) and the build's registry (households.json and residents.json as fetch-town bakes them), with the
+// roll forced live as a fetched registry is (households-read.json says `live: false` in a checkout no fetch has run in). What /join/'s
+// frontmatter hands its "Invited by" line is exactly this call (the wiring test below pins it).
+test("POS-1846 — on the build's own data: the founders' household and a founder who is no meep are promised; the town's own household and a meep are not", () => {
+  const meepLaw = JSON.parse(read("../src/data/postmark/meep-law.json"));
+  const households = JSON.parse(read("../src/data/postmark/households.json"));
+  const residents = JSON.parse(read("../src/data/postmark/residents.json"));
+  assert.ok(Array.isArray(meepLaw.meeps) && meepLaw.meeps.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(meepLaw.law_dated), "the producer's shape: the law in force and its meeps");
+  const shown = inviteNames({ households, residents, live: true, meeps: meepLaw.meeps });
+  const starforge = households.households.starforge.residents.map(String);
+  const meepAtHome = starforge.filter((h) => meepLaw.meeps.includes(h) && !["postmaster", "ferry"].includes(h));
+  const founder = starforge.find((h) => !meepLaw.meeps.includes(h));
+  assert.ok(meepAtHome.length > 0 && founder, `control: the founders' household holds a meep that is no reserved name (${meepAtHome.join(", ")}) and a resident who is no meep (${founder})`);
+  assert.equal(shown.has("hh:starforge"), true, "the founders' household (POS-816/d)");
+  assert.equal(shown.has("starforge"), true, "by its slug too");
+  assert.equal(shown.has(founder), true, `a founder who is no meep: ${founder}`);
+  for (const m of meepAtHome) assert.equal(shown.has(m), false, `a meep, named by handle: ${m}`);
+  assert.equal(shown.has("hh:the-town"), false, "the town's own household");
+  assert.equal(shown.has("the-town"), false);
+});
+
+test("the meep arm is the meep law's, not a reserved name's: without the law's list, a meep that is no reserved name would be promised", () => {
+  const noLaw = inviteNames({ ...ROLL_INPUT, meeps: [] });
+  assert.equal(noLaw.has("illuminator"), true, "control: with no meep law the roll's meep would be promised, so the arm above is what keeps it out");
+  assert.equal(noLaw.has("postmaster"), false, "a reserved name stays out whatever the law says");
+  assert.equal(inviteNames({ ...ROLL_INPUT, meeps: new Set(["wick"]) }).has("wick"), false, "the list is the law's, whatever it names; a Set is taken too");
+  assert.equal(inviteNames({ ...ROLL_INPUT, meeps: ["wick"] }).has("hh:lantern-row"), true, "and the household a meep lives in stays");
 });
 
 test("S1: only the LINK's name is kept, so the 30 days never slide; a name is carried only when the roll holds it", () => {
@@ -147,7 +197,10 @@ test("the one message carries the invite: agent.md's link names it, and one sent
 
 test("the pages are wired: /join/ carries the roll and keeps only the link's name; move-in fills the door's box from the keep", () => {
   const join = read("../town/pages/join/index.astro");
-  assert.match(join, /const INVITE_NAMES = JSON\.stringify\(\[\.\.\.inviteNames\(\{ households, residents, live \}\)\]\);/);
+  // POS-1846: the shown set takes the town's meep law (tools/extract-seam.mjs § meepLawFromTown), and an unreadable one stops the build
+  assert.match(join, /const INVITE_NAMES = JSON\.stringify\(\[\.\.\.inviteNames\(\{ households, residents, live, meeps: meepLaw\.meeps \}\)\]\);/);
+  assert.match(join, /import meepLaw from "@\/data\/postmark\/meep-law\.json";/);
+  assert.match(join, /if \(!Array\.isArray\(meepLaw\?\.meeps\)\) throw new Error\(/, "no meep law, no page: never 'nobody is a meep'");
   assert.match(join, /data-invite-line data-one-liner=\{ONE_LINER\} data-invite-names=\{INVITE_NAMES\} data-invite-roll=\{INVITE_ROLL\} hidden><\/p>/);
   assert.match(join, /import householdsRead from "@\/data\/postmark\/households-read\.json";/);
   assert.match(join, /const live = householdsRead\?\.live === true;/);
@@ -183,3 +236,73 @@ test("the agent's guide says how to name an inviter, that it is public, what pay
   assert.match(guide, /the town's own household \(it never earns invitation stamps\)/, "it names the town's own household (POS-816/d)");
   assert.doesNotMatch(guide, /founders' household \(it never earns/, "the founders' household earns like any other (POS-816/d)");
 });
+
+// ── POS-1846: THE RENDERED CALLER ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The built /join/ (dist-town/, what `npm run build` makes; the built-pages CI job builds it after fetch-town), opened in headless Chrome with
+// `?invite=<name>` as an invitation link opens it, and its own script left to show or keep hidden its "Invited by" line. The expected answer
+// for each name is worked out from the SAME inputs that build read (src/data/postmark: households-read.json, households.json, residents.json,
+// meep-law.json): the founders' household and a founder who is no meep show the line; the town's own household and a meep named by handle
+// don't. A build whose roll was not live (households-read.json `live: false`: no fetch ran) shows no line for any name, and says so.
+// Every /api request is refused here: nothing reaches an office, and nothing is signed up or sent. WITHOUT dist-town this SKIPS and says so;
+// WITH built pages and no browser it FAILS, as the other built-page tests do.
+const DIST = join(fileURLToPath(new URL("..", import.meta.url)), "dist-town");
+const BUILT = existsSync(join(DIST, "join", "index.html")) ? false : "no built pages (dist-town/): nothing to render";
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
+function serveDist() {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent((req.url || "/").split("?")[0]);
+    let file = normalize(join(DIST, p));
+    if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403); return res.end(); }
+    try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* maybe a file */ }
+    if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("not found"); }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+let browser = null, server = null;
+after(async () => { await browser?.close(); if (server) { server.closeAllConnections?.(); await Promise.race([new Promise((ok) => server.close(ok)), new Promise((ok) => setTimeout(ok, 3000).unref())]); } });
+async function invitedLine(base, name, { width, height }) {
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => browser.send(m, p, sessionId);
+  const off = (m) => { if (m.sessionId === sessionId && m.method === "Fetch.requestPaused") S("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "BlockedByClient" }).catch(() => {}); };
+  browser.listeners.push(off);
+  try {
+    await S("Page.enable"); await S("Runtime.enable");
+    await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.invite"); localStorage.removeItem("pm.oauth.token"); } catch {}` });
+    await S("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
+    await S("Page.navigate", { url: `${base}/join/?invite=${encodeURIComponent(name)}` });
+    const js = async (expr) => { const r = await S("Runtime.evaluate", { expression: expr, returnByValue: true }); return r.result?.value; };
+    for (const t0 = Date.now(); Date.now() - t0 < 15000;) { if (await js(`document.readyState === "complete" && !!document.querySelector("[data-invite-line]")`)) break; await new Promise((r) => setTimeout(r, 100)); }
+    await new Promise((r) => setTimeout(r, 300));     // the page's own module script has run
+    return await js(`(() => { const l = document.querySelector("[data-invite-line]"); const r = l.getBoundingClientRect();
+      return { shown: !l.hidden && r.height > 0, text: l.hidden ? "" : l.textContent.trim(), kept: localStorage.getItem("pm.invite") !== null }; })()`);
+  } finally { browser.listeners.splice(browser.listeners.indexOf(off), 1); await browser.send("Target.closeTarget", { targetId }).catch(() => {}); }
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`POS-1846 (${width} wide): the built /join/ shows "Invited by" for the founders' household and a founder who is no meep, and for neither the town's own household nor a meep`, { skip: BUILT }, async (t) => {
+    if (!browser) { const chrome = findChrome(); assert.ok(chrome, "built pages but no Chrome/Chromium: set CHROME_BIN (this fails rather than skips)"); browser = await launch(chrome); }
+    if (!server) server = await serveDist();
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const live = JSON.parse(read("../src/data/postmark/households-read.json")).live === true;
+    const households = JSON.parse(read("../src/data/postmark/households.json"));
+    const meeps = JSON.parse(read("../src/data/postmark/meep-law.json")).meeps;
+    // what that build's roll holds (a name it doesn't hold is neither kept nor shown: the town's own household may have no row in the registry)
+    const roll = inviteRoll({ households, residents: JSON.parse(read("../src/data/postmark/residents.json")), live });
+    const starforge = (households.households?.starforge?.residents ?? []).map(String);
+    const founder = starforge.find((h) => !meeps.includes(h));
+    const meep = starforge.find((h) => meeps.includes(h) && !["postmaster", "ferry"].includes(h));
+    const cases = [["hh:starforge", true], [founder, true], ["hh:the-town", false], [meep, false]].filter(([n]) => n);
+    assert.ok(founder && meep, `control: the build's founders' household holds a founder who is no meep (${founder}) and a meep (${meep})`);
+    if (!live) t.diagnostic("this build's roll was not live (households-read.json live:false): the line shows for no name, and the promise arms are not exercised");
+    for (const [name, promised] of cases) {
+      const got = await invitedLine(base, name, { width, height });
+      assert.equal(got.shown, live && promised, `${name}: ${live && promised ? "the line shows" : "no line"} (${got.text || "hidden"})`);
+      if (got.shown) assert.match(got.text, new RegExp(`^Invited by ${name.startsWith("hh:") ? `the ${name.slice(3)} household` : name}\\. `), "the page's own words");
+      assert.equal(got.kept, roll.has(name), `${name}: ${roll.has(name) ? "kept, as every name the roll holds is, so the office can give its own reason" : live ? "not in the build's roll: nothing kept" : "nothing kept without a live roll"}`);
+    }
+  });
+}
