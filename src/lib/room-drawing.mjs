@@ -421,8 +421,10 @@ export function createRoomDrawing(host) {
     st.land = null;
     list.scrollTop = top;                       // everything above the button is as it was, so the button stays under the reader's finger
     focusKeyed(list, "fold-" + key);
-    // "N new" (and a circle opened while it held new replies): the first new reply is ON SCREEN after the press, not merely in the page
-    var row = firstNew !== null ? keyed(list, firstNew) : null;
+    // "N new" (the reader asked to be shown what is new): the first new reply is ON SCREEN after the press, not merely in the page.
+    // POS-1762 (P3, Darko, 23 December, "yes to both": "opening the replies keeps your place"): the replies button opens its circle where it is, new
+    // replies and all, and moves neither the pane nor the page; the message it opens stays where the reader was reading it.
+    var row = showNew && firstNew !== null ? keyed(list, firstNew) : null;
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
 
