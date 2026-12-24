@@ -3548,7 +3548,8 @@ for (const r of residentRoll as any[]) {
       .convo .c-say-reply { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5em; }
       .convo .c-say-reply-face { grid-column: 1; }
       .convo .c-say-reply-text { grid-column: 2; }
-      .convo .c-say-reply-clear { grid-column: 1 / -1; justify-self: end; }
+      /* on the narrowest screens its words wrap, rather than run out of the row's left side */
+      .convo .c-say-reply-clear { grid-column: 1 / -1; justify-self: end; max-width: 100%; white-space: normal; line-height: 1.3; }
     }
     .convo .c-say-linked { font-style: normal; }
 
