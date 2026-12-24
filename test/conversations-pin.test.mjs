@@ -689,3 +689,84 @@ test("POS-1838 · the kept name follows the room into the record, and goes from 
     assert.deepEqual(await p.evalJs(STORED), [null, null], "the browser forgets both");
   } finally { await p.close(); }
 });
+
+// ── Facet's review of #719: a place with no point on the map ─────────────────────────────────────────────────────────────────────
+const ON = (rid, sel) => `document.activeElement === ${CARD(rid)}.querySelector(${JSON.stringify(sel)})`;
+
+test("POS-1838 · a current place with no point on the map is never linked to the place the pin was made in: unpinned while paused, or sent home by another pin", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    st.rooms["t-mill"].at = MILL; st.say("t-mill", "at the mill."); await heard(p, st, "t-mill");
+    const quay = { name: "the Quay Reach", to: null, now: null, nowTo: null, held: false };
+    // another pin sends it home
+    await pinIt(p, "t-mill");
+    moveTalk(st, "t-mill", "the Quay Reach", null); await heard(p, st, "t-mill");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), { name: "the Mill Steps", to: "/world/?at=937,5635", now: "now at the Quay Reach", nowTo: null, held: true });
+    await pinIt(p, "t-inn");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), quay, "replaced by another pin");
+    assert.equal(await p.evalJs(`${CARD("t-mill")}.querySelector(".c-place-link").hasAttribute("title")`), false, "nor does it still say where the old link went");
+    // its link comes back with its point
+    st.rooms["t-mill"].at = TOWER; st.say("t-mill", "found it on the map."); await heard(p, st, "t-mill");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), { ...quay, to: "/world/?at=954,5708" }, "linked again once the office gives a point");
+    // unpinned while paused, when nothing else is painted
+    moveTalk(st, "t-mill", "the Mill Steps", MILL); await heard(p, st, "t-mill");
+    await pinIt(p, "t-mill");
+    moveTalk(st, "t-mill", "the Quay Reach", null); await heard(p, st, "t-mill");
+    await p.evalJs(`document.querySelector("[data-pause]").click(); ${PIN("t-mill")}.click(); true`); await settle();
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), quay, "unpinned while paused");
+  } finally { await p.close(); }
+});
+
+test("POS-1838 · home again with no point given, the kept name keeps its own place's link", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    st.rooms["t-mill"].at = MILL; st.say("t-mill", "at the mill."); await heard(p, st, "t-mill");
+    await pinIt(p, "t-mill");
+    moveTalk(st, "t-mill", "the Quay Reach", TOWER); await heard(p, st, "t-mill");
+    moveTalk(st, "t-mill", "the Mill Steps", null); await heard(p, st, "t-mill");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), { name: "the Mill Steps", to: "/world/?at=937,5635", now: null, nowTo: null, held: true });
+  } finally { await p.close(); }
+});
+
+for (const [label, width, height] of [["a laptop", 1440, 900], ["a phone", 390, 844]]) {
+  test(`POS-1838 · on ${label}: the keyboard never falls off the card when the "now at" link goes, whether the name above it is a link or plain words`, async () => {
+    for (const [what, at, goesTo] of [["a linked name", MILL, ".c-place-link"], ["a plain name", null, "[data-pin]"]]) {
+      const st = town(); st.rooms["t-mill"].at = at;           // with no point, the card's name is drawn as plain words
+      const { b, base } = await boot(), p = await openPage(b, base, { office: office(st), width, height, clearPin: true });
+      try {
+        await p.until(`document.readyState === "complete"`, "the page");
+        await p.until(READY, "three live rooms"); await p.styled(); await settle();
+        assert.equal(await p.evalJs(`!!${CARD("t-mill")}.querySelector(".c-place-link")`), !!at, `control: ${what}`);
+        await pinIt(p, "t-mill");
+        for (const [then, place, point] of [["the talk goes somewhere with no point on the map", "open ground", null], ["the talk comes home", "the Mill Steps", at]]) {
+          moveTalk(st, "t-mill", "Guest Tower 1", TOWER); await heard(p, st, "t-mill");
+          await p.evalJs(`${CARD("t-mill")}.querySelector("[data-c-now] a").focus(); true`);
+          assert.equal(await p.evalJs(ON("t-mill", "[data-c-now] a")), true, "control: on the link");
+          const y = await p.evalJs(`Math.round(scrollY)`);
+          moveTalk(st, "t-mill", place, point); await heard(p, st, "t-mill");
+          assert.equal(await p.evalJs(`!!${CARD("t-mill")}.querySelector("[data-c-now] a")`), false, "control: the link went");
+          assert.equal(await p.evalJs(ON("t-mill", goesTo)), true, `${what}, ${then}: the keyboard is on ${goesTo}, not ${await p.evalJs("document.activeElement.tagName")}`);
+          assert.ok(Math.abs(await p.evalJs(`Math.round(scrollY)`) - y) < 60, "and the page did not run off to it");
+        }
+      } finally { await p.close(); }
+    }
+  });
+}
+
+test("POS-1838 · a name that stops being a link hands the keyboard to Pin", async () => {
+  const { p, st } = await pinnedPage(1440, 900);
+  try {
+    st.rooms["t-mill"].at = null; st.say("t-mill", "nowhere on the map.");
+    await p.evalJs(`window.__beforeReload = 1; location.reload(); true`);
+    await p.until(`!window.__beforeReload && document.readyState === "complete" && !!${CARD("t-mill")} && !${CARD("t-mill")}.querySelector(".c-place-link")`, "drawn with a plain name");
+    await p.styled(); await settle();
+    await pinIt(p, "t-mill");
+    // the same place gets its point, and the page is opened again: the name is a link now, though the pin kept no point
+    st.rooms["t-mill"].at = MILL; st.say("t-mill", "on the map now."); await comeBack(p, "t-mill");
+    assert.equal((await p.evalJs(HEAD("t-mill"))).to, "/world/?at=937,5635");
+    await p.evalJs(`${CARD("t-mill")}.querySelector(".c-place-link").focus(); true`);
+    moveTalk(st, "t-mill", "Guest Tower 1", TOWER); await heard(p, st, "t-mill");
+    assert.deepEqual(await p.evalJs(HEAD("t-mill")), { name: "the Mill Steps", to: null, now: "now at Guest Tower 1", nowTo: "/world/?at=954,5708", held: true });
+    assert.equal(await p.evalJs(ON("t-mill", "[data-pin]")), true);
+  } finally { await p.close(); }
+});
