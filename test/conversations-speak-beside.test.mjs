@@ -58,8 +58,11 @@ function serve() {
       return send(200, "text/html; charset=utf-8", `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>elsewhere</title></head>
 <body style="margin:0;font:18px/1.5 sans-serif"><p style="margin:16px">An invented page elsewhere on the site.</p><a href="${href}" data-back style="display:block;margin:16px;padding:14px 18px;background:#333;color:#fff">Back to Conversations</a></body></html>`);
     }
-    // POS-1762: the counterfactual's room drawing (POS1762_DRAWING, a file path), served in the tree's place, as UI9_PAGE serves a page
-    if (path === "/src/lib/room-drawing.mjs" && process.env.POS1762_DRAWING) return send(200, "text/javascript", readFileSync(process.env.POS1762_DRAWING));
+    // POS-1762: a counterfactual's own src/lib modules (POS1762_LIB, a directory of copies by file name), served in the tree's place, as UI9_PAGE serves
+    // a page; a module the directory does not hold is the tree's
+    if (process.env.POS1762_LIB && /^\/src\/lib\/[\w.-]+\.mjs$/.test(path) && existsSync(join(process.env.POS1762_LIB, path.slice("/src/lib/".length)))) {
+      return send(200, "text/javascript", readFileSync(join(process.env.POS1762_LIB, path.slice("/src/lib/".length))));
+    }
     // the site's src/lib modules, nested ones included, and nothing outside src/lib (test/helpers/lib-serve.mjs)
     const lib = libFile(ROOT, path); if (lib) return send(200, "text/javascript", readFileSync(lib));
     if (path === "/world-engine/spectator/circle-reader.mjs" && READER_FILE) return send(200, "text/javascript", readFileSync(READER_FILE));
@@ -147,12 +150,17 @@ function makeOffice(state) {
     if (path.startsWith("/world/conversations?closed=") || path === "/world/conversations") return { status: 200, body: conversations(state.live, state.pinned) };
     if (path === "/me" && state.signedOut) return { status: 401, body: { error: "bounce", code: 401, defect: "not signed in" } };
     let m;
+    // POS-1762: `circleGate` and `meGate`, promises, hold the circle read (and so the one conversation's reader, which mounts on its answer) and /me
+    // (and so the box's boot) until the test releases them, so a test chooses which arrives first
+    const held = (gate, answer) => (gate ? gate.then(() => answer) : answer);
     if ((m = /^\/world\/conversations\?circle=(\d+)/.exec(path))) {
       const lines = state.live[0].voices.map((v) => ({ ...v, depth: v.reply_to ? 1 : 0 })).filter((v) => v.circle === Number(m[1]));
-      return { status: 200, body: { now: 1, find: { circle: Number(m[1]), history: "complete", source: "record", room: { id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, participants: ["pica"], voice_count: 5 },
-        circle_read: { circle: Number(m[1]), path: [Number(m[1])], says: lines.length, people: 3, lines, next: null, complete: true, budget: { bytes: 8192, used: 1 } }, sparks: null } } };
+      return held(state.circleGate, { status: 200, body: { now: 1, find: { circle: Number(m[1]), history: "complete", source: "record", room: { id: ROOM, live: true, place: "the Swallets", at: { x: 812, y: -240 }, participants: ["pica"], voice_count: 5 },
+        circle_read: { circle: Number(m[1]), path: [Number(m[1])], says: lines.length, people: 3, lines, next: null, complete: true, budget: { bytes: 8192, used: 1 } }, sparks: null } } });
     }
-    if (path === "/me") return { status: 200, body: state.me ?? { handles: ["ink-wren", "moss-tern"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" }, "moss-tern": { slug: "tern-hollow" } } } };
+    // POS-1762: a room link's named read (`#t…` that matches no card), when the test holds that room (`rooms`, by the link's id); `roomGate` holds it
+    if ((m = /^\/world\/conversations\?room=([^&]+)$/.exec(path)) && state.rooms && Object.hasOwn(state.rooms, decodeURIComponent(m[1]))) return held(state.roomGate, { status: 200, body: state.rooms[decodeURIComponent(m[1])] });
+    if (path === "/me") return held(state.meGate, { status: 200, body: state.me ?? { handles: ["ink-wren", "moss-tern"], household: "tern-login", households: { "ink-wren": { slug: "tern-hollow" }, "moss-tern": { slug: "tern-hollow" } } } });
     if ((m = /^\/world\/apex\?handle=([^&]+)&read_shape=v2$/.exec(path)) && method === "GET") {
       const who = decodeURIComponent(m[1]);
       state.places.push(who);
@@ -1479,40 +1487,259 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
   });
 }
 
-test("POS-1762 P2 (mouse, 1440 wide): a reply chosen in another conversation comes back as words only, and the box says so; nothing is sent to another line", async () => {
-  const TYPED = "an invented reply chosen in the lists";
-  const { b, base } = await boot();
-  const state = { live: [thread(DEEP_LINES())] };
-  const p = await openPage(b, base, { office: makeOffice(state), width: 1440, height: 900, init: CIRCLES });
-  try {
-    await p.until(SAY, "the speak box");
-    await p.styled();
-    await atWidth(p, 1440);
-    await press(p, FOLD, "mouse", "the replies button");
-    await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
-    await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, "mouse", "Reply");
-    await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
-    await p.S("Input.insertText", { text: TYPED });
-    // back to the one conversation's own view, not the lists the reply was chosen in
-    await leave(p, "mouse", "/conversations/#circle-61001");
-    await comeBack(p, "mouse", 1440);
-    await AS_THE_SITE(p);
-    await shot1762(p, "p2-reply-left-behind-1440");
-    assert.equal(await p.evalJs("location.hash"), "#circle-61001", "the one conversation's view");
-    assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words came back");
-    assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "NOT AS A REPLY: it was chosen in another view");
-    assert.match(await p.evalJs(STATUS), /^Your unsent words are back\. They answered (Moss Tern|moss-tern) in another conversation, so here they are not a reply: press Reply on that line to answer it\.$/, "and the box says so");
-    // choosing a line here makes it a reply to that line, and the note is spent
-    if (READER_FILE) {
-      await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, "the reader's lines, with Reply");
-      await press(p, `document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, "mouse", "Reply in the one conversation");
-      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply chosen here");
-      assert.equal(await p.evalJs(STATUS), "", "the note is spent once a reply is chosen");
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-1762 P2 (${how}, ${width} wide): a reply chosen in another conversation comes back as words only, and the box says so; nothing is sent to another line`, async () => {
+    const TYPED = "an invented reply chosen in the lists";
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await press(p, FOLD, how, "the replies button");
+      await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the lines");
+      await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await p.S("Input.insertText", { text: TYPED });
+      // back to the one conversation's own view, not the lists the reply was chosen in
+      await leave(p, how, "/conversations/#circle-61001");
+      await comeBack(p, how, width);
+      await AS_THE_SITE(p);
+      if (READER_FILE) await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='61001']")`, "the reader's lines");
+      await p.evalJs(`(() => { document.querySelector("section[data-say]").scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await shot1762(p, `p2-reply-left-behind-${width}`);
+      assert.equal(await p.evalJs("location.hash"), "#circle-61001", "the one conversation's view");
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words came back");
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "NOT AS A REPLY: it was chosen in another view");
+      assert.match(await p.evalJs(STATUS), /^Your unsent words are back\. They answered (Moss Tern|moss-tern) in another conversation, so here they are not a reply: press Reply on that line to answer it\.$/, "and the box says so");
+      // choosing a line here makes it a reply to that line, and the note is spent
+      if (READER_FILE) {
+        await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, "the reader's lines, with Reply");
+        await press(p, `document.querySelector("[data-selected-card] li.cr-say[data-say='61001'] [data-reply]")`, how, "Reply in the one conversation");
+        await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply chosen here");
+        assert.equal(await p.evalJs(STATUS), "", "the note is spent once a reply is chosen");
+        assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words stay");
+      }
+      assert.equal(state.said.length, 0, "nothing was sent");
+    } finally { await p.close(); }
+  });
+}
+
+// ── POS-1762's own-review FIX (after ac83eab2) ──────────────────────────────────────────────────────────────────────────────────────────────────
+// (1) A reply put back in the view it was chosen in stays when that view finishes arriving: the one conversation's reader says it is showing that
+//     circle as it mounts, and a room link's view opens once the office has answered; neither is leaving it. Which comes first, the box's sign-in (/me,
+//     where the words come back) or the reader's mount (on the circle read), is up to the network, so each order is made to happen here: `circleGate`
+//     holds the circle read until the words are back, `meGate` holds /me until the reader has mounted. Two room links are two views, each its own.
+// (2) A say whose success lands after the reader chose another line keeps the newer draft: its words, the same or not, and the reply it has now.
+// (3) In the one conversation, a press that opens a thread keeps the place when a control of the reader's held the focus from before.
+// Presses, typing and leaving are as above (real input; a link away and back). Gates are the invented office's; a focus put somewhere by script is said so.
+const IN_VIEW = (id) => `document.querySelector("[data-selected-card] li.cr-say[data-say='${id}']")`;
+// on a timeout in the one conversation or a room link's view: what the page holds, printed, so a red says where the box and the lines were
+const DUMP = (p) => p.evalJs(`JSON.stringify({ hash: location.hash, sel: !!document.querySelector("[data-selected-card]"), selBoxHidden: document.querySelector("[data-selected]")?.hidden, note: document.querySelector("[data-room-link-note]")?.textContent, selNote: document.querySelector("[data-selected-note]")?.textContent, state: document.querySelector("[data-selected-card] [data-state]")?.getAttribute("data-state"), says: [...document.querySelectorAll("[data-say]")].map((e) => e.tagName + "." + e.className + "=" + e.getAttribute("data-say") + (e.getClientRects().length ? "" : " (no box)")).slice(0, 12), boxParent: document.querySelector("section[data-say]")?.parentElement?.tagName + "." + document.querySelector("section[data-say]")?.parentElement?.className, card: document.querySelector("[data-selected-card]")?.textContent.slice(0, 300) })`).then((s) => console.log("DUMP", s)).catch((e) => console.log("DUMP failed", e.message));
+const hold = () => { let open; const gate = new Promise((r) => { open = r; }); return { gate, open }; };
+// the page laid out as the site lays it out FROM ITS FIRST PAINT (these tests restore a reply while the page is still arriving, so where the box docks
+// depends on what is visible then): the stylesheet, the site's viewport and the body without the harness's `convo` class (AS_THE_SITE), put in as the
+// document is made rather than after it has loaded, as styled() and atWidth() do
+const EARLY_SITE = `(() => { const css = ${JSON.stringify(STYLE)};
+  const go = () => { if (!document.head || !document.body) return false;
+    if (!document.querySelector("style[data-early-site]")) { const s = document.createElement("style"); s.setAttribute("data-early-site", ""); s.textContent = css; document.head.appendChild(s);
+      const v = document.createElement("meta"); v.name = "viewport"; v.content = "width=device-width, initial-scale=1"; document.head.prepend(v); document.body.style.margin = "0"; }
+    document.body.classList.remove("convo"); return true; };
+  if (!go()) { const mo = new MutationObserver(() => { if (go()) mo.disconnect(); }); mo.observe(document, { childList: true, subtree: true }); } })();`;
+const keptReply = async (p, login = "tern-login") => { const k = await p.evalJs(KEPT(login)); return k ? (JSON.parse(k).reply?.id ?? null) : undefined; };
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-1762 FIX (${how}, ${width} wide, ${READER_FILE ? "the pinned World reader" : "NO reader"}): a reply in the one conversation comes back to it and stays, whichever arrives first, the box's sign-in or the reader`, async () => {
+    if (!READER_FILE) return;
+    const TYPED = "an invented reply, written in the one conversation";
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    const p = await openPage(b, base, { office: makeOffice(state), hash: "#circle-61001", width, height, init: EARLY_SITE });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await p.until(`!!${IN_VIEW(61001)}?.querySelector("[data-reply]")`, "the reader's line, with Reply");
+      await press(p, `${IN_VIEW(61001)}.querySelector("[data-reply]")`, how, "Reply in the one conversation");
+      await p.until(`${BOX}.closest("li.cr-say")?.dataset.say === "61001"`, "the box under the reader's line");
+      await p.S("Input.insertText", { text: TYPED });
+      // (a) THE WORDS FIRST: the circle read is held, so the box's sign-in puts the reply back before the reader mounts and says what it shows
+      const circle = hold(); state.circleGate = circle.gate;
+      await leave(p, how, "/conversations/#circle-61001");
+      await comeBack(p, how, width);
+      await AS_THE_SITE(p);
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, true, "control: the reply is back before the reader has mounted");
+      assert.equal(await p.evalJs(`!!${IN_VIEW(61001)}`), false, "control: the reader has not drawn the circle yet");
+      state.circleGate = null; circle.open();
+      await p.until(`!!${IN_VIEW(61001)}`, "the reader mounted, on the same circle");
+      await new Promise((r) => setTimeout(r, 400));
+      await p.evalJs(`(() => { document.querySelector("section[data-say]").scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await shot1762(p, `fix1-words-first-${width}`);
+      // CAN FAIL: the reader's mount said "selected-change" and the restored reply was cleared, its words kept as a plain say
+      const a = { reply: await p.evalJs(REPLY_ROW), kept: await keptReply(p) };
+      assert.equal(a.reply.shown, true, "THE REPLY STAYS once the reader has mounted on the same conversation");
+      assert.match(a.reply.words, /^replying to (Pica|pica): Has anyone seen the ferry this morning\?$/, `to the line it answers (${a.reply.words})`);
+      assert.equal(a.kept, 61001, "and it is kept with the words");
+      await p.until(`${BOX}.closest("li.cr-say")?.dataset.say === "61001"`, "the box back under its line").catch(async (e) => { await DUMP(p); throw e; });
+      // (b) THE READER FIRST: /me is held, so the reader mounts and says what it shows before the box's sign-in puts the reply back
+      const me = hold(); state.meGate = me.gate;
+      await leave(p, how, "/conversations/#circle-61001");
+      await press(p, `document.querySelector("[data-back]")`, how, "the link back to Conversations");
+      await p.until(`location.pathname === "/conversations/" && !!${IN_VIEW(61001)}`, "the reader mounted, before the sign-in");
+      assert.equal(await p.evalJs(SAY), false, "control: the box has not booted yet");
+      state.meGate = null; me.open();
+      await p.until(SAY, "the box, after the reader");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await new Promise((r) => setTimeout(r, 400));
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, true, "the reply is back when the sign-in comes second, too");
+      await p.until(`${BOX}.closest("li.cr-say")?.dataset.say === "61001"`, "the box under its line");
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "with its words");
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown`, "the say landed");
+      assert.deepEqual({ text: state.said.at(-1).text, reply_to: state.said.at(-1).reply_to }, { text: TYPED, reply_to: 61001 }, "SAID AS THE REPLY IT WAS WRITTEN AS");
+      NO_PRESENCE(state, "a reply restored in the one conversation");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 FIX (${how}, ${width} wide, ${READER_FILE ? "the pinned World reader" : "NO reader"}): a real move inside the one conversation (its Back to the room) still lets the reply go, and keeps the words`, async () => {
+    if (!READER_FILE) return;
+    const TYPED = "an invented reply, left behind by a move";
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())], rooms: { [ROOM]: FULL_ROOM_ANSWER() } };
+    const p = await openPage(b, base, { office: makeOffice(state), hash: "#circle-61001", width, height, init: EARLY_SITE });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await p.until(`!!${IN_VIEW(61001)}?.querySelector("[data-reply]")`, "the reader's line, with Reply");
+      await press(p, `${IN_VIEW(61001)}.querySelector("[data-reply]")`, how, "Reply in the one conversation");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await p.S("Input.insertText", { text: TYPED });
+      await press(p, `document.querySelector("[data-selected-card] [data-back]")`, how, "the reader's Back to the room");
+      await p.until(`document.querySelector("[data-selected-card]")?.classList.contains("is-room-step")`, "the room step");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "the reply belongs to the circle the reader left: it goes, as ever");
       assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words stay");
-    }
-    assert.equal(state.said.length, 0, "nothing was sent");
-  } finally { await p.close(); }
-});
+      assert.equal(await keptReply(p), null, "and are kept answering nothing");
+      assert.equal(state.said.length, 0, "nothing was sent");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 FIX (${how}, ${width} wide, ${READER_FILE ? "the pinned World reader" : "NO reader"}): two room links are two views: a reply comes back to its own room link, and in another it is words only, with the note`, async () => {
+    if (!READER_FILE) return;
+    const TYPED = "an invented reply to the Reed Quay";
+    const roomAnswer = (id, place, lines) => ({ now: 1, find: { room: { id, live: true, place, at: { x: 40, y: 40 }, participants: [...new Set(lines.map((l) => l.handle))], voice_count: lines.length, started: lines[0].at, latest: lines.at(-1).at },
+      // `yours`: the room's read for a signed-in reader serves their own path first (the reader draws the room's lines under it, with Reply)
+      history: "complete", source: "record", circles: { room: { says: lines.length, people: 2, top_circles: lines.length }, yours: lines[0].id, lines, folded: [], elsewhere: [], more_circles: [], counts: { lines: lines.length, folded_branches: 0, folded_says: 0, elsewhere: 0 }, budget: { bytes: 8192, used: 1 } } } });
+    const { b, base } = await boot();
+    const state = { live: [thread()], rooms: {
+      "t2-reed-quay": roomAnswer("t2-reed-quay", "the Reed Quay", [line(62001, "pica", "The tide is turning at the Reed Quay.", 1, { circle: 62001 })]),
+      "t3-far-pier": roomAnswer("t3-far-pier", "the Far Pier", [line(63001, "moss-tern", "Nobody fishes off the Far Pier today.", 2, { circle: 63001 })]) } };
+    const p = await openPage(b, base, { office: makeOffice(state), hash: "#t2-reed-quay", width, height, init: EARLY_SITE });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await p.until(`!!${IN_VIEW(62001)}?.querySelector("[data-reply]")`, "the Reed Quay's line, with Reply").catch(async (e) => { await DUMP(p); throw e; });
+      await press(p, `${IN_VIEW(62001)}.querySelector("[data-reply]")`, how, "Reply in the Reed Quay's room");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await p.S("Input.insertText", { text: TYPED });
+      // another room link: another view. /me is held until the Far Pier's room is open, so the words come back into that view as it stands
+      const me = hold(); state.meGate = me.gate;
+      await leave(p, how, "/conversations/#t3-far-pier");
+      await press(p, `document.querySelector("[data-back]")`, how, "the link back to Conversations");
+      await p.until(`location.pathname === "/conversations/" && !!${IN_VIEW(63001)}`, "the Far Pier's room, opened from its link, before the sign-in");
+      state.meGate = null; me.open();
+      await p.until(SAY, "the box, after the room");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await new Promise((r) => setTimeout(r, 400));
+      await p.evalJs(`(() => { document.querySelector("section[data-say]").scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await shot1762(p, `fix1-other-room-link-${width}`);
+      // CAN FAIL: every room link was the view "room:null", so the Reed Quay's reply came back in the Far Pier's room
+      assert.equal(await p.evalJs(BOX_TEXT), TYPED, "the words came back");
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "NOT AS A REPLY IN ANOTHER ROOM LINK'S VIEW");
+      assert.match(await p.evalJs(STATUS), /^Your unsent words are back\. They answered (Pica|pica) in another conversation/, "and the box says so");
+      // its own room link again: the room's read is held, so the words and the reply come back first, and the link's view opens after them
+      const room = hold(); state.roomGate = room.gate;
+      await leave(p, how, "/conversations/#t2-reed-quay");
+      await comeBack(p, how, width);
+      await AS_THE_SITE(p);
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, true, "control: the reply is back before the link's view has opened");
+      state.roomGate = null; room.open();
+      await p.until(`!!${IN_VIEW(62001)}`, "the Reed Quay's room, opened from its link");
+      await new Promise((r) => setTimeout(r, 400));
+      await shot1762(p, `fix1-own-room-link-${width}`);
+      // CAN FAIL: the link's view opening said "selected-change" and the restored reply was cleared
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, true, "THE REPLY IS BACK IN ITS OWN ROOM LINK'S VIEW, and stays as it opens");
+      await p.until(`${BOX}.closest("li.cr-say")?.dataset.say === "62001"`, "the box under the line it answers");
+      assert.equal(state.said.length, 0, "nothing was sent");
+    } finally { await p.close(); }
+  });
+
+  test(`POS-1762 FIX (${how}, ${width} wide): a say that lands late keeps the newer draft: another reply chosen meanwhile, with the same words or more, stays that reply`, async () => {
+    const WORDS = "invented words, first meant for Moss Tern", MORE = " and a little more, for the opening line";
+    const { b, base } = await boot();
+    const state = { live: [thread(DEEP_LINES())] };
+    landInRoom(state);
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: CIRCLES });
+    const replyTo = async (id, what) => { await p.until(`!!${ROW(id)}?.querySelector("[data-reply]")`, `Reply on ${id}`); await press(p, `${ROW(id)}.querySelector("[data-reply]")`, how, what); await p.until(`${BOX}.closest(".c-voice")?.dataset.say === "${id}"`, `the box under ${id}`); };
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await press(p, FOLD, how, "the replies button");
+      await replyTo(61004, "Reply to Moss Tern");
+      await p.S("Input.insertText", { text: WORDS });
+      // (a) THE SAME WORDS, ANOTHER LINE: the say to Moss Tern is out when Rowan's line is chosen
+      let g = hold(); state.okGate = g.gate;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`document.querySelector("[data-say-send]").disabled`, "the say out");
+      await replyTo(61002, "Reply to Rowan, while the say is out");
+      state.okGate = null; g.open();
+      await p.until(`${HEARD}.shown`, "the late success");
+      await shot1762(p, `fix2-same-words-new-reply-${width}`);
+      assert.deepEqual({ text: state.said.at(-1).text, reply_to: state.said.at(-1).reply_to }, { text: WORDS, reply_to: 61004 }, "what was said: to Moss Tern");
+      // CAN FAIL: the box matched the words said, so it was emptied, and its new reply cleared
+      const a = { words: await p.evalJs(BOX_TEXT), reply: await p.evalJs(REPLY_ROW), kept: await keptReply(p) };
+      assert.equal(a.words, WORDS, "THE NEWER DRAFT KEEPS ITS WORDS, the same words as were said");
+      assert.equal(a.reply.shown, true, "AND THE REPLY CHOSEN SINCE");
+      assert.match(a.reply.words, /^replying to Rowan.*: It came in an hour ago\.$/, `to Rowan's line (${a.reply.words})`);
+      assert.equal(a.kept, 61002, "kept as it stands");
+      assert.equal(await p.evalJs(`${BOX}.closest(".c-voice")?.dataset.say ?? null`), "61002", "the box stays under Rowan's line");
+      // (b) MORE WORDS, ANOTHER LINE: the say to Rowan is out when the opening line is chosen and more is typed
+      g = hold(); state.okGate = g.gate;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`document.querySelector("[data-say-send]").disabled`, "the say out");
+      await replyTo(61001, "Reply to the opening line, while the say is out");
+      await p.evalJs(`(() => { const t = document.querySelector("[data-say-text]"); t.setSelectionRange(t.value.length, t.value.length); return true; })()`);
+      await p.S("Input.insertText", { text: MORE });
+      state.okGate = null; g.open();
+      await p.until(`${HEARD}.shown`, "the late success");
+      assert.deepEqual({ text: state.said.at(-1).text, reply_to: state.said.at(-1).reply_to }, { text: WORDS, reply_to: 61002 }, "what was said: to Rowan");
+      // CAN FAIL: the words were kept but the reply chosen since was cleared, so the draft became a plain say
+      const c = { words: await p.evalJs(BOX_TEXT), reply: await p.evalJs(REPLY_ROW), kept: await keptReply(p) };
+      assert.equal(c.words, WORDS + MORE, "the newer words, as typed");
+      assert.equal(c.reply.shown, true, "STILL A REPLY: the one chosen since, never a plain say");
+      assert.match(c.reply.words, /^replying to (Pica|pica): Has anyone seen the ferry this morning\?$/, `to the opening line (${c.reply.words})`);
+      assert.equal(c.kept, 61001, "kept as it stands");
+      // (c) an ordinary say: what was said goes, its reply with it
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`${HEARD}.shown && document.querySelector("[data-say-text]").value === ""`, "the say landed");
+      assert.deepEqual({ text: state.said.at(-1).text, reply_to: state.said.at(-1).reply_to }, { text: WORDS + MORE, reply_to: 61001 });
+      assert.equal((await p.evalJs(REPLY_ROW)).shown, false, "the reply answered goes with its draft");
+      assert.equal(await p.evalJs(KEPT("tern-login")), null, "and nothing is kept");
+      NO_PRESENCE(state, "late successes with a newer draft");
+    } finally { await p.close(); }
+  });
+}
 
 test("POS-1762 P2 (mouse, 1440 wide): a browser that keeps nothing still lets the reader write and speak: storage that throws breaks nothing, and a refusal still says Not said", async () => {
   const { b, base } = await boot();
@@ -1650,6 +1877,46 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       await p.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='70020']")`, "opened by the keyboard");
       assert.equal(await p.evalJs(`document.activeElement?.hasAttribute("data-thread-dot") === true`), true, "the keyboard's focus followed to the circle");
+    } finally { await p.close(); }
+  });
+
+  // POS-1762's own-review FIX (3): a control of the reader's that held the focus from before (the keyboard reached it, then the reader scrolled away
+  // from it) is put back in focus by the reader's redraw, which scrolled the page to it. Two answers in the long circle have replies of their own,
+  // the first answer's near the top, the eleventh's far below.
+  test(`POS-1762 FIX (${how}, ${width} wide, ${READER_FILE ? "the pinned World reader" : "NO reader"}): opening a thread keeps the place when another of the reader's controls held the focus from before`, async () => {
+    if (!READER_FILE) return;
+    const NESTED = () => [...P3_LINES(), P3_NEW(),
+      line(70030, "pica", "An invented answer to the first answer.", 40, { reply_to: 70002, circle: 70001 }), line(70031, "ink-wren", "And another, to the first answer.", 41, { reply_to: 70002, circle: 70001 }),
+      line(70032, "pica", "An invented answer to the eleventh answer.", 42, { reply_to: 70012, circle: 70001 }), line(70033, "moss-tern", "And another, to the eleventh answer.", 43, { reply_to: 70012, circle: 70001 })];
+    const { b, base } = await boot();
+    const state = { live: [thread(NESTED())] };
+    const p = await openPage(b, base, { office: makeOffice(state), hash: "#circle-70001", width, height });
+    const VIEW_OF = (id) => `document.querySelector("[data-selected-card] [data-thread='t-${id}'] > [data-thread-view]")`;
+    const PLACE = `(() => { const n = ${IN_VIEW(70002)}, s = []; for (let e = n.parentElement; e; e = e.parentElement) if (e.scrollTop) s.push(Math.round(e.scrollTop));
+      return { page: Math.round(scrollY), scrolled: s, answer: Math.round(n.getBoundingClientRect().top) }; })()`;
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await AS_THE_SITE(p);
+      await atWidth(p, width);
+      await p.until(`!!${VIEW_OF(70001)}`, "the reader's 'View N replies'");
+      await pressWhereItIs(p, VIEW_OF(70001), how, "View N replies");
+      await p.until(`!!${VIEW_OF(70002)} && !!${VIEW_OF(70012)}`, "the circle open, each answer's own replies folded under it");
+      // SET UP BY SCRIPT: the eleventh answer's thread circle holds the focus, as the keyboard leaves it (a "View N replies" focus the reader moves to the
+      // thread being opened, so it is not this case), and the reader is at the first answer, far above it
+      const DOT_OF = (id) => `document.querySelector("[data-selected-card] [data-thread='t-${id}'] > [data-thread-dot]")`;
+      await p.evalJs(`(() => { ${DOT_OF(70012)}.focus({ preventScroll: true }); ${VIEW_OF(70002)}.scrollIntoView({ block: "center", behavior: "instant" }); return true; })()`);
+      await new Promise((r) => setTimeout(r, 300));
+      const away = await p.evalJs(`(() => { const r = ${DOT_OF(70012)}.getBoundingClientRect(); return { focused: document.activeElement === ${DOT_OF(70012)}, below: r.top >= innerHeight }; })()`);
+      assert.deepEqual(away, { focused: true, below: true }, "control: the focused control is out of sight below the reader");
+      const before = await p.evalJs(PLACE);
+      await shot1762(p, `fix3-prior-focus-before-${width}`);
+      await pressWhereItIs(p, VIEW_OF(70002), how, "the first answer's View 2 replies");
+      await p.until(`!!${IN_VIEW(70030)}`, "the first answer's replies, open");
+      await new Promise((r) => setTimeout(r, 600));
+      await shot1762(p, `fix3-prior-focus-after-${width}`);
+      // CAN FAIL: the reader put the focus back on the eleventh answer's control, far below, and the page scrolled to it
+      assert.deepEqual(await p.evalJs(PLACE), before, "OPENING A THREAD KEEPS THE PLACE when another control held the focus: the page and the answer stand where they were");
     } finally { await p.close(); }
   });
 }

@@ -72,16 +72,19 @@ export function restoredDraft(kept, { login, view } = {}) {
 }
 
 /**
- * Whether the entry kept for a login is still exactly the words that were just said, so that a say's success removes only what it said: words typed
- * since, or another household's, are kept.
+ * Whether the entry kept for a login is still exactly the draft that was just said, its words AND the reply they answered, so that a say's success
+ * removes only what it said: words typed since, another reply chosen since (even with the same words), or another household's entry are kept.
  *
  * @param {string|null|undefined} kept  what the browser holds under draftKey(login)
  * @param {string|null|undefined} login  the login the say was made under
  * @param {string} said  the box's words as they stood when the say was sent
+ * @param {any} [replyId]  the id of the line the say answered, or null for a say that answered none
  */
-export function keptIsSaid(kept, login, said) {
+export function keptIsSaid(kept, login, said, replyId = null) {
   if (typeof kept !== "string" || !loginOk(login) || typeof said !== "string") return false;
   let k;
   try { k = JSON.parse(kept); } catch { return false; }
-  return !!k && typeof k === "object" && k.login === login && k.text === [...said].slice(0, DRAFT_MAX).join("");
+  if (!k || typeof k !== "object" || k.login !== login || k.text !== [...said].slice(0, DRAFT_MAX).join("")) return false;
+  const keptReply = own(k, "reply") && k.reply && typeof k.reply === "object" && idOk(k.reply.id) ? String(k.reply.id) : null;
+  return keptReply === (replyId === null || replyId === undefined ? null : String(replyId));
 }

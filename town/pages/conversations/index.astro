@@ -1967,16 +1967,20 @@ for (const r of residentRoll as any[]) {
       // The room step keeps the address: the selected conversation is still the one the visitor chose.
       function followSelected(sel, n) {
         if (selected !== sel || !n) return;
+        // POS-1762: what the reader shows now (its first show on mounting is the view itself), so a reply's view can tell its room step from its circle;
+        // and the view is made what is on screen BEFORE "selected-change" is said, so a reply's view is judged against where the reader is now
+        sel.shown = n.view === "circle" ? "circle:" + String(n.circleId) : "room:" + String(n.roomId);
+        var id = n.view === "circle" && n.circleId !== undefined && n.circleId !== null ? String(n.circleId) : null;
+        var another = id !== null && /^\d{1,18}$/.test(id) && id !== sel.cid;
+        if (another) {
+          sel.cid = id;
+          sel.link = null;                        // POS-1429: from here the address is the circle's, not the room link that opened the view
+          sel.says = null;                      // the count the view holds is the earlier circle's until this one's answer lands
+          sel.card.setAttribute("data-selected-card", id);
+          try { history.pushState(null, "", "#circle-" + encodeURIComponent(id)); } catch (e) { /* the address stays; the view on screen is right */ }
+        }
         document.dispatchEvent(new CustomEvent("pm:selected-change"));
-        if (n.view !== "circle" || n.circleId === undefined || n.circleId === null) return;
-        var id = String(n.circleId);
-        if (!/^\d{1,18}$/.test(id) || id === sel.cid) return;
-        sel.cid = id;
-        sel.link = null;                        // POS-1429: from here the address is the circle's, not the room link that opened the view
-        sel.says = null;                      // the count the view holds is the earlier circle's until this one's answer lands
-        sel.card.setAttribute("data-selected-card", id);
-        try { history.pushState(null, "", "#circle-" + encodeURIComponent(id)); } catch (e) { /* the address stays; the view on screen is right */ }
-        offerSelected(sel);
+        if (another) offerSelected(sel);
       }
 
       // ── THE ONE CONVERSATION ASKS ONLY WHEN ITS READER DOES (CORE-156) ──
@@ -2291,11 +2295,16 @@ for (const r of residentRoll as any[]) {
       // the page's scroll position"): in the one conversation, the World's reader draws "View N replies" and the line and small circle that open and fold
       // a thread. A press that focuses one of them has the reader carry that focus to the circle once the thread is redrawn (circle-reader.mjs § threadEl,
       // restore), and the circle sits at the thread's midpoint, so the browser scrolled the page to it: a long thread took the message being read off the
-      // screen. So a mouse or touch press on those controls does not move the focus there; the thread opens or folds where it is and the page stands.
+      // screen. So a mouse or touch press on those controls does not move the focus there; and a control of the reader's that held the focus from before
+      // (one the keyboard reached earlier, now scrolled out of sight) lets it go, as a press elsewhere always takes it, so the redraw has nothing to put it
+      // back on and scroll to. The speaking box keeps its focus. The thread opens or folds where it is, and the page stands.
       // Their keyboard use (Enter or Space on a focused control) is unchanged: focus follows to the circle as the reader means it to.
       if (selBox && typeof selBox.addEventListener === "function") selBox.addEventListener("mousedown", function (ev) {
         var t = ev.target && ev.target.closest ? ev.target.closest("[data-thread-view],[data-thread-line],[data-thread-dot]") : null;
-        if (t && ev.button === 0) ev.preventDefault();
+        if (!t || ev.button !== 0) return;
+        ev.preventDefault();
+        var held = document.activeElement;
+        if (held && selected && selected.host && selected.host.contains(held) && !(sayEl && sayEl.contains(held)) && typeof held.blur === "function") held.blur();
       });
       // POS-1726: a room's tab whose room the drawing drew after the answer goes to its newest line then
       ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) { document.addEventListener(e, function () { if (typeof fullToNewest === "function") window.setTimeout(fullToNewest, 0); }); });
@@ -2409,8 +2418,23 @@ for (const r of residentRoll as any[]) {
       });
       document.addEventListener("pm:reply-target", stopWant);
       document.addEventListener("pm:reply-cleared", stopWant);
-      // the view a reply is chosen in, for the module's kept draft: the selected conversation, else "" for the lists (a room's own tab, by its address)
-      window.__pmSayView = function () { return FULL ? "full:" + location.search + location.hash : selected ? selectedKey(selected) || "" : ""; };
+      // THE VIEW A REPLY BELONGS TO (POS-1762), for the module: a reply chosen in one view is cleared when the reader leaves that view (CORE-117), kept with
+      // the unsent words, and comes back only to the same view. So the key names the view itself, whatever order the page's parts arrive in:
+      //   the one conversation of a circle, "circle:<id>", and ITS ROOM STEP inside it (the reader's Back to the room), "circle:<id>|room"; a room asked for
+      //   by its id as written, "room:<id>"; a room link (`#t…`), "link:<link>", each link its own (selectedKey's "room:null" would be every link's);
+      //   a room's own tab, by its address; the lists, "".
+      // Before a selected view exists (a room link is opened once the office has answered), the address says which view it is going to be.
+      window.__pmSayView = function () {
+        if (FULL) return "full:" + location.search + location.hash;
+        if (selected) {
+          var base = selected.cid ? "circle:" + selected.cid : selected.link ? "link:" + selected.link : "room:" + selected.rid;
+          return base + (selected.cid && /^room:/.test(selected.shown || "") ? "|room" : "");
+        }
+        var want = selectedHash();
+        if (want) return want.cid ? "circle:" + want.cid : "room:" + want.rid;
+        var h = linkHash();
+        return ROOM_LINK.test(h) ? "link:" + h : "";
+      };
       // DOCK:END
 
       // A TAP SHOWS PRONOUNS IN PLACE (Facet's fix round on UI-9 point 2; withPronouns above): a resident's name is a link to their page, so on a
@@ -2825,6 +2849,7 @@ for (const r of residentRoll as any[]) {
     // A Reply pressed in a circle hands over { id, handle, said }: the id is the one the OFFICE served on that line, the words are
     // theirs (text, cut for the row). `reply_to` rides the say only while a target is chosen, and is cleared once the say lands.
     let replyTarget = null;
+    let replyView = null;    // POS-1762: the view the reply target was chosen in (the inline script's key, window.__pmSayView), while there is one
     let bounceOf = null;     // POS-1622: the reply target the refusal under Speak is about, or null
     const SAID_CUT = 80;
     function renderReply() {
@@ -2853,7 +2878,7 @@ for (const r of residentRoll as any[]) {
     // Reply, or leaving the conversation. The unsent draft stays in the box.
     function clearReply() {
       const was = replyTarget;
-      replyTarget = null; renderReply();
+      replyTarget = null; replyView = null; renderReply();
       if (was && bounceOf === was) clearBounce();
       document.dispatchEvent(new CustomEvent("pm:reply-cleared"));
       keepDraft();                          // POS-1762 (P2): the words stay kept, now answering nothing
@@ -2865,14 +2890,17 @@ for (const r of residentRoll as any[]) {
       clearHeard();                         // POS-1762: nor is the last say's "Said."
       if (lostShown) { lostShown = false; setStatus(""); }   // POS-1762 (P2): a reply is chosen now: the note about the one left behind is spent
       replyTarget = { id: t.id, handle: String(t.handle ?? ""), said: String(t.said ?? "") };
+      replyView = sayView();                // POS-1762: the view this reply belongs to
       renderReply();
       keepDraft();
       // UI-9 point 5: the inline script has moved the box in under the pressed line (DOCK); the caret follows it there, without moving the page
       form.scrollIntoView?.({ block: "nearest" });
       textEl?.focus({ preventScroll: true });
     });
-    // CORE-117: a chosen reply target belongs to the conversation it was chosen in; choosing or leaving a selected conversation clears it
-    document.addEventListener("pm:selected-change", () => { if (replyTarget) clearReply(); else renderReply(); });
+    // CORE-117: a chosen reply target belongs to the conversation it was chosen in; choosing or leaving a selected conversation clears it.
+    // POS-1762: only a real change of view does. The page also says "selected-change" as the view it already is arrives (the reader's first show on
+    // mounting; a room link opened once the office answers), and a reply put back with its words for exactly that view stays.
+    document.addEventListener("pm:selected-change", () => { if (replyTarget && replyView !== sayView()) clearReply(); else renderReply(); });
     $("[data-say-reply-clear]")?.addEventListener("click", () => { clearReply(); textEl?.focus({ preventScroll: true }); });
 
     // ── WHOSE SHOULDER (UI-9, CORE-122 points 3 and 7; postmark#4780) ──────
@@ -3008,15 +3036,17 @@ for (const r of residentRoll as any[]) {
     function keepDraft() {
       const key = draftKey(draftLogin);
       if (!key || !textEl) return;
-      const kept = draftText({ login: draftLogin, text: textEl.value, reply: replyTarget, view: sayView() });
+      const kept = draftText({ login: draftLogin, text: textEl.value, reply: replyTarget, view: replyTarget ? replyView : sayView() });
       try { if (kept) localStorage.setItem(key, kept); else localStorage.removeItem(key); } catch { /* this browser keeps nothing: the words last this visit */ }
     }
-    // a say that landed: its words leave this browser, unless the entry is no longer those words (typed since)
-    function forgetSaid(login, said) {
+    // a say that landed: its draft leaves this browser, unless the entry is no longer that draft (words typed since, or another reply chosen)
+    function forgetSaid(login, said, reply) {
       const key = draftKey(login);
       if (!key) return;
-      try { if (keptIsSaid(localStorage.getItem(key), login, said)) localStorage.removeItem(key); } catch { /* nothing kept, nothing to forget */ }
+      try { if (keptIsSaid(localStorage.getItem(key), login, said, reply ? reply.id : null)) localStorage.removeItem(key); } catch { /* nothing kept, nothing to forget */ }
     }
+    // the reply a draft answers, as an id to compare (the same line chosen again is the same reply)
+    const replyIdOf = (r) => (r ? String(r.id) : null);
     // boot's login: this login's words come back, as they were left. A different login than the box last kept words for empties the box first (those
     // words stay kept under their own login, for its return), and the reply goes with them.
     function restoreDraft(login) {
@@ -3038,7 +3068,7 @@ for (const r of residentRoll as any[]) {
       if (back.reply) {
         // the line these words answer, as it was chosen in this same view: the reply row says so again, and the box is put back under the line once it
         // is drawn (the inline script, pm:reply-restored); nothing is focused and the page is not moved
-        replyTarget = back.reply; renderReply();
+        replyTarget = back.reply; replyView = sayView(); renderReply();
         document.dispatchEvent(new CustomEvent("pm:reply-restored", { detail: { id: back.reply.id } }));
       } else if (back.lost) {
         // chosen in another conversation: here the words are not a reply, and the box says so rather than send them anywhere else
@@ -3214,10 +3244,13 @@ for (const r of residentRoll as any[]) {
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
-      // the say landed: its words leave the box and this browser. POS-1762 (P2): words typed while it was out, or another login's box, are not what was
-      // said, so they stay where they are
-      if (textEl.value === sentWords && draftLogin === sentLogin) { textEl.value = ""; syncCount(); }
-      forgetSaid(sentLogin, sentWords);
+      // the say landed: its draft leaves the box and this browser. POS-1762 (P2): only if the box still holds THAT draft, its words and the reply they
+      // answered, under the same login. A newer draft (words typed while it was out, another reply chosen since, even with the same words, or another
+      // login's box) is not what was said: it stays as it is, its words and its reply, and is kept as it stands.
+      const sentDraft = draftLogin === sentLogin && textEl.value === sentWords && replyIdOf(replyTarget) === replyIdOf(sentFor);
+      if (sentDraft) { textEl.value = ""; syncCount(); }
+      forgetSaid(sentLogin, sentWords, sentFor);
+      if (!sentDraft) keepDraft();
       showHeard(data);
       // the office's own sentence about the link (`said.note`: "linked by name"; `said.id_note`: why a say has no act number), as served
       const notes = [data.said?.note, data.said?.id_note].filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
@@ -3228,7 +3261,9 @@ for (const r of residentRoll as any[]) {
       // the human's say names where the office stood them (`standing_with`, `where`): the box says the same
       if (as === HUMAN && data.where) paintShoulder(besidePlace(data.where) ? ", " + besidePlace(data.where) : "");
       else paintWho();
-      if (replyTarget) clearReply();          // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5)
+      // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5). POS-1762: the reply THIS say answered, with its draft; a
+      // newer draft keeps the reply it has now
+      if (sentDraft && replyTarget) clearReply();
       // the threads are painted by the inline poller; ask it for an immediate
       // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
       document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null } }));

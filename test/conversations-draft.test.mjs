@@ -49,9 +49,17 @@ test("a reply comes back only to the view it was chosen in; elsewhere the words 
     "another view: never retargeted, never sent as a reply there");
 });
 
-test("a say's success removes only what it said, under the login it was said under", () => {
+test("a say's success removes only what it said, its words and its reply, under the login it was said under", () => {
   const kept = draftText({ login: "tern-login", text: "what was said" });
   assert.equal(keptIsSaid(kept, "tern-login", "what was said"), true);
+  // the reply is part of the draft: another reply chosen since, even with the same words, is a newer draft (POS-1762's own-review FIX, item 2)
+  const toA = draftText({ login: "tern-login", text: "what was said", reply: LINE, view: "" });
+  const toB = draftText({ login: "tern-login", text: "what was said", reply: { id: 61002, handle: "pica", said: "It came in an hour ago." }, view: "" });
+  assert.equal(keptIsSaid(toA, "tern-login", "what was said", 61004), true, "the same words to the same line: what was said");
+  assert.equal(keptIsSaid(toA, "tern-login", "what was said", "61004"), true, "an id as served, number or digits");
+  assert.equal(keptIsSaid(toB, "tern-login", "what was said", 61004), false, "THE SAME WORDS TO ANOTHER LINE, CHOSEN SINCE, STAY");
+  assert.equal(keptIsSaid(toA, "tern-login", "what was said"), false, "a reply chosen since a plain say stays");
+  assert.equal(keptIsSaid(kept, "tern-login", "what was said", 61004), false, "words whose reply was let go since stay");
   assert.equal(keptIsSaid(draftText({ login: "tern-login", text: "what was said, and more typed since" }), "tern-login", "what was said"), false, "words typed since stay");
   assert.equal(keptIsSaid(kept, "reed-login", "what was said"), false, "another household's entry stays");
   assert.equal(keptIsSaid(null, "tern-login", "what was said"), false, "nothing kept, nothing to remove");
