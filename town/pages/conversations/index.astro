@@ -950,6 +950,8 @@ for (const r of residentRoll as any[]) {
           view: function () { return viewChoice; },
           facesKey: function () { return faces; },
           pinNext: function () { return pinNext; },
+          // POS-1835: the say just spoken, by the office's id ("" when it gave none), so the drawing takes no neighbour's reply for the reader's own
+          ownSay: function () { return typeof pinOwn === "string" ? pinOwn : null; },
           onReply: function (detail) { document.dispatchEvent(new CustomEvent("pm:reply-target", { detail: detail })); },
           // UI-9 (CORE-122 on this page only; the event pages' rooms give none of these and draw as before): a human line's "· beside Kogane" (points 4
           // and 6; the pronouns on a name, point 2, ride `personLink`'s third argument), what of a line a redraw compares, and the speaking box a Reply
@@ -1310,6 +1312,12 @@ for (const r of residentRoll as any[]) {
       // one beats both.
       var PIN_SLACK_PX = 40;  // close enough to the bottom to still count as following
       var pinNext = false;    // set by pm:spoke, consumed by the paint it triggers
+      // POS-1835 (Erin Donovan, week 53: "once you've sent it you're dropped out of the conversation"; Leo Hart's diagnosis): what that paint knows of the
+      // say just spoken. `pinOwn` is its id as the office answered it ("" when it gave none): the drawing finds the reader's own reply by it, never by
+      // which reply arrived last. `pinReply` says it answered a line: a reply lands under that line, so no room is sent to its newest line for it.
+      var pinOwn = "";
+      var pinReply = false;
+      var keepAt = null;      // the pane and line a sent reply answered, at the reader's heights for them, held again once that answer is painted (DOCK)
 
       // YOUR OWN LINE IS MARKED (POS-1726 row 5): the say's id, as the office answered it (`said.id`, handed over on pm:spoke), marks that line in
       // every room this page draws it in, after each drawing (the drawing rebuilds its rows, so the mark is put back each time). Only ids the office
@@ -1372,6 +1380,10 @@ for (const r of residentRoll as any[]) {
           if (!prior) { list.scrollTop = list.scrollHeight; return; }
           var mine = land && land.own ? keyed(list, land.own) : null;
           if (mine) { list.scrollTop = prior.top; showInPane(list, mine); return; }
+          // POS-1835: a REPLY lands under the line it answers, so its paint sends no room to its newest line. The room it landed in has just shown it
+          // (above); this keeps that place when the same answer paints the room again (a pinned room is painted once per list: Leo Hart's "paint() runs
+          // paintHeld() twice on one answer"), and every other room keeps its reader's place as on any tick. A new opening message still pins to newest.
+          if (pinNext && pinReply && !prior.following) { list.scrollTop = prior.top; return; }
           if (pinNext || prior.following) { list.scrollTop = list.scrollHeight; return; }
           list.scrollTop = prior.top;
           var at = land && land.anchor ? keyed(list, land.anchor.key) : null;
@@ -2401,7 +2413,6 @@ for (const r of residentRoll as any[]) {
         if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
         dockSay(String(t.id), t.line || null);
       });
-      document.addEventListener("pm:reply-cleared", homeSay);
       // POS-1762 (P2): a reply put back with the reader's unsent words when they come back (the module script below, pm:reply-restored) goes under its
       // line as a Reply press put it, once that line is drawn (a room's pane or the one conversation's reader may draw it after the box is back). Only
       // the box moves: nothing is focused and the page is not scrolled. Another Reply, or the reply's clearing, ends the wait.
@@ -2435,6 +2446,55 @@ for (const r of residentRoll as any[]) {
         var h = linkHash();
         return ROOM_LINK.test(h) ? "link:" + h : "";
       };
+      // POS-1835 (Erin Donovan, week 53: "Keep your place in the conversation after you've sent a reply"): a SENT reply's box goes home too, but the
+      // reader stays where they were. The line they answered keeps its place on the screen (its pane, opened while the box sat in it, closes back to
+      // its height scrolled to that line, and the page moves by what the box's going took or gave above it), and the keyboard stays on that line: its
+      // own Reply when it has one, else the box where it now sits (the one conversation's, just under it). Stop replying is unchanged.
+      // The answer's paint that follows (pm:spoke) can move the line again (its card's header takes the new speakers), so the line is held there once
+      // more when that answer has been painted (show), unless the reader has moved the page, or pressed or typed anything, in between.
+      // The reader's place is where the line was when they pressed Speak (`sentFrom`): by the time the answer clears the reply, the box has already
+      // lost its "replying to" row, which moves a page that has reached its end. Their own move while the say is out (a scroll, a press, a key) drops it.
+      var sentFrom = null;
+      if (sayEl) sayEl.addEventListener("submit", function () {
+        var line = dock && dock.wrap ? dock.wrap.parentNode : null;
+        sentFrom = line && visible(line) ? { say: dock.id, y: line.getBoundingClientRect().top } : null;
+      }, true);
+      document.addEventListener("pm:reply-cleared", function (ev) {
+        var line = ev.detail && ev.detail.sent && dock && dock.wrap ? dock.wrap.parentNode : null;
+        var y = !line || !visible(line) ? null : sentFrom && sentFrom.say === dock.id ? sentFrom.y : line.getBoundingClientRect().top;
+        sentFrom = null;
+        homeSay();
+        if (y === null || !line.isConnected) return;
+        var pane = line.closest(".c-voices"), card = line.closest("[data-thread]");
+        if (pane) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - 4;
+        var moved = Math.round(line.getBoundingClientRect().top - y);
+        if (moved) window.scrollBy({ top: moved, behavior: "instant" });     // the site's smooth scrolling is for the reader's own moves, not this one
+        // a room at the page's end: the page, shorter now, may not scroll that far, so the pane takes the rest (the same words at the same height)
+        var rest = Math.round(line.getBoundingClientRect().top - y);
+        if (rest && pane) pane.scrollTop += rest;
+        // from here the place INSIDE the pane is the paint's (restoreScroll: kept, then the reader's own reply shown); the page holds the pane
+        keepAt = pane && card ? { thread: card.getAttribute("data-thread"), y: pane.getBoundingClientRect().top, say: line.getAttribute("data-say"), lineY: y } : null;
+        var own = null, replies = line.querySelectorAll("[data-reply]");
+        for (var i = 0; i < replies.length && !own; i++) if (replies[i].closest("[data-say]") === line) own = replies[i];
+        var to = own || (selected && sayEl.querySelector("textarea"));
+        if (to) { try { to.focus({ preventScroll: true }); } catch (e) { /* the place stands */ } }
+      });
+      // the answered line's pane, at the reader's height on the screen again once the answer is painted; and the line in it, where a pane that could
+      // not take the rest before (it had reached its end) can now, so long as the reader's own reply (`own`, the say's id) stays in view
+      function holdLine(own) {
+        var pane = null, cards = keepAt ? document.querySelectorAll("[data-thread]") : [];
+        for (var i = 0; i < cards.length && !pane; i++) if (cards[i].getAttribute("data-thread") === keepAt.thread && visible(cards[i])) pane = cards[i].querySelector(".c-voices");
+        if (!pane) return;
+        var moved = Math.round(pane.getBoundingClientRect().top - keepAt.y);
+        if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+        var line = pane.querySelector('.c-voice[data-say="' + keepAt.say + '"]'), rest = line ? Math.round(line.getBoundingClientRect().top - keepAt.lineY) : 0;
+        if (!rest) return;
+        var was = pane.scrollTop;
+        pane.scrollTop += rest;
+        var mine = own ? pane.querySelector('.c-voice[data-say="' + own + '"]') : null, p = pane.getBoundingClientRect(), r = mine && mine.getBoundingClientRect();
+        if (r && (r.top < p.top || r.top > p.bottom - 24)) pane.scrollTop = was;
+      }
+      ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (k) { window.addEventListener(k, function () { keepAt = null; sentFrom = null; }, { passive: true, capture: true }); });
       // DOCK:END
 
       // A TAP SHOWS PRONOUNS IN PLACE (Facet's fix round on UI-9 point 2; withPronouns above): a resident's name is a link to their page, so on a
@@ -2631,7 +2691,8 @@ for (const r of residentRoll as any[]) {
         refreshSelected();
         if (typeof fullCheck === "function") fullCheck();            // POS-1726: a room's tab whose lists hold neither its room nor its circle reads it once
         if (!anchored) { anchored = true; anchorFromHash(); }
-        pinNext = false;
+        if (pinNext && typeof holdLine === "function") holdLine(pinOwn);      // POS-1835: the answered line where the reader had it, after this paint
+        pinNext = false; pinOwn = ""; pinReply = false; keepAt = null;
         if (dials && d.earshot_m) {
           dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the next settlement."
             + " This page checks for new talk every " + (POLL_MS / 1000) + " seconds.";
@@ -2684,7 +2745,11 @@ for (const r of residentRoll as any[]) {
       // the doorstep box (module script below) speaks, then asks for a repaint
       // right away — waiting out the poll to see your own voice land feels broken.
       // Their own voice also beats wherever they were reading: pin to newest.
-      document.addEventListener("pm:spoke", function () { pinNext = true; tick(); refreshReaders(liveBox, true); refreshReaders(closedBox, true); refreshSelected(true); });
+      document.addEventListener("pm:spoke", function (ev) {
+        var d = ev && ev.detail ? ev.detail : {}, id = d.id != null ? String(d.id) : "";
+        pinNext = true; pinOwn = /^\d{1,18}$/.test(id) ? id : ""; pinReply = d.reply === true;      // POS-1835: which say, and whether it answered a line
+        tick(); refreshReaders(liveBox, true); refreshReaders(closedBox, true); refreshSelected(true);
+      });
       syncSelected();       // a #circle- or ?room= link on arrival shows its conversation at once, before the first poll answers (and whatever that page holds)
     })();
   </script>
@@ -2876,11 +2941,12 @@ for (const r of residentRoll as any[]) {
     // a reply is answered once, or let go: the box goes home with the target (the inline script moves it, DOCK)
     // POS-1622: a refusal of a reply belongs to that reply (`bounceOf`, set by showBounce below), so it goes when the reply goes: Stop replying, another
     // Reply, or leaving the conversation. The unsent draft stays in the box.
-    function clearReply() {
+    // POS-1835: `sent` when the reply was answered, so the inline script keeps the reader's place and keyboard on the line (DOCK)
+    function clearReply(opts) {
       const was = replyTarget;
       replyTarget = null; replyView = null; renderReply();
       if (was && bounceOf === was) clearBounce();
-      document.dispatchEvent(new CustomEvent("pm:reply-cleared"));
+      document.dispatchEvent(new CustomEvent("pm:reply-cleared", { detail: { sent: !!(opts && opts.sent) } }));
       keepDraft();                          // POS-1762 (P2): the words stay kept, now answering nothing
     }
     document.addEventListener("pm:reply-target", (ev) => {
@@ -3262,11 +3328,12 @@ for (const r of residentRoll as any[]) {
       if (as === HUMAN && data.where) paintShoulder(besidePlace(data.where) ? ", " + besidePlace(data.where) : "");
       else paintWho();
       // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5). POS-1762: the reply THIS say answered, with its draft; a
-      // newer draft keeps the reply it has now
-      if (sentDraft && replyTarget) clearReply();
+      // newer draft keeps the reply it has now. POS-1835: sent, so the reader keeps their place and keyboard on the line
+      if (sentDraft && replyTarget) clearReply({ sent: true });
       // the threads are painted by the inline poller; ask it for an immediate
       // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
-      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null } }));
+      // POS-1835: and whether it answered a line (a reply lands under that line, so the paint keeps each room's place rather than its newest line)
+      document.dispatchEvent(new CustomEvent("pm:spoke", { detail: { id: data.said?.id ?? null, reply: !!sentFor } }));
     }
     form?.addEventListener("submit", speak);
 
@@ -3689,6 +3756,9 @@ for (const r of residentRoll as any[]) {
     /* point 5: the ONE speaking box, moved in under the line Reply was pressed on (in a room's pane, or in the one conversation's reader). It spans
        the line's whole width and keeps its own look; the page's law line above it stays. */
     .convo .c-say-dock { grid-column: 1 / -1; min-width: 0; margin: 0.45em 0 0.2em; }
+    /* POS-1835: on a phone a line is a wrapping row whose parts are put in order (POS-1548, the room stylesheet); the box comes after all of them, under
+       the line's words as everywhere else, not before its name */
+    @media (max-width: 34rem) { .convo .c-voice > .c-say-dock { order: 4; flex: 1 0 100%; } }
     /* a room's pane holding the docked box grows to hold it whole (the review's note: the pane's height clipped its text box and Speak) */
     .convo .c-voices:has([data-say-dock]) { max-height: none; }
     .convo .c-say-dock > .c-say { max-width: none; margin: 0; }

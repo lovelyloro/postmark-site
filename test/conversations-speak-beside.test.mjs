@@ -1920,3 +1920,100 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
     } finally { await p.close(); }
   });
 }
+
+// ── POS-1835: the reader keeps their place in the conversation after a reply is sent ─────────────────────────────────────────────────────────────
+// Erin Donovan (week 53): "Keep your place in the conversation after you've sent a reply." Leo Hart's diagnosis: sending sends the box home, the pane
+// it had opened closes and nothing puts the page back; a pinned room is painted twice on one answer and jumps to its newest line; and `land.own` is "the
+// last new reply to arrive, not necessarily yours". So a LONG room (a circle of 25 lines in a pane the page caps), pinned or not, and the answer to the
+// reply carries a neighbour's reply too, landing after the reader's in another circle at the room's end. Reply and Speak are REAL input (a mouse click
+// at a desk, a touch tap on a phone); Tab and Shift-Tab are real keys. The office's answer is held while the place is read, so the place is the one the
+// reader had when they pressed Speak. POS1835_SHOTS (a directory) saves the deciding frames, before and after the send, ahead of the assertions.
+const LONG = () => [
+  line(61001, "pica", "Has anyone seen the ferry this morning?", 1),
+  ...Array.from({ length: 24 }, (_, i) => line(61010 + i, i % 2 ? "moss-tern" : "pica", `Line ${i + 1} of a long morning at the Swallets.`, 2 + i, { reply_to: 61001 })),
+  line(61005, "pica", "A second circle, opened here.", 30),
+];
+async function shot1835(p, name) {
+  if (!process.env.POS1835_SHOTS) return;
+  const { data } = await p.S("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(process.env.POS1835_SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+}
+const key = (p, k, shift = false) => ["keyDown", "keyUp"].reduce((q, type) => q.then(() => p.S("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: k === "Tab" ? 9 : 0, modifiers: shift ? 8 : 0 })), Promise.resolve());
+// where a line is: its top on the screen, and whether it is on screen (ON_SCREEN: at least its first line, inside its pane and the viewport)
+const PLACE = (id) => `(() => { const r = ${ROW(id)}; if (!r) return null; return { top: Math.round(r.getBoundingClientRect().top), shown: ${ON_SCREEN(id)} }; })()`;
+const FOCUS = `(() => { const a = document.activeElement; return { reply: a?.getAttribute("data-reply") ?? null, line: a?.closest(".c-voice")?.dataset.say ?? null, inCard: !!${CARD}?.contains(a), body: a === document.body }; })()`;
+
+// Both of the page's views (POS-1666): WITHOUT CIRCLES (the page's first view) a reply lands at the room's end, so the room stays where the reader had it
+// on the page, opened at the answered line, and its pane then shows the reader's reply as it always has (POS-1726, "the speaker watches their own voice
+// arrive"); WITH CIRCLES the reply lands under the answered line, which stays exactly where the reader had it, the reply showing under it.
+for (const view of ["flat", "circles"]) for (const pinned of [false, true]) for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  const where = pinned ? "a PINNED room" : "a room in the list";
+  test(`POS-1835 (${view}, ${how}, ${width} wide, ${where}): after a reply is sent the reader keeps their place in the room, their own reply shows, and the keyboard stays on the answered line`, async () => {
+    const { b, base } = await boot();
+    // and a quieter room below it, as the page has: the page does not end with the reader's room, so nothing excuses a moved line
+    const quay = { ...thread([line(62001, "pica", "Quiet on the Quay.", 1), line(62002, "ink-wren", "The gulls are back.", 2, { reply_to: 62001, circle: 62001 })]), id: "t2-the-quay", place: "the Quay" };
+    const state = { live: [thread(LONG()), quay] };
+    // the answer brings the reader's reply under line 11 AND a neighbour's reply to the room's last circle, said after it
+    state.onSaid = (body, id) => { state.live = [thread([...LONG(), line(id, "human-of-tern-hollow", body.text, 31, { reply_to: body.reply_to, speaker: "Rowan, of Tern Hollow", house: "Tern Hollow", house_slug: "tern-hollow", beside: "moss-tern" }),
+      line(id + 50, "ink-wren", "A neighbour answers the second circle at the same moment.", 32, { reply_to: 61005, circle: 61005 })]), quay]; };
+    const office = makeOffice(state);
+    let release = null;
+    const gate = { on: false };
+    const held = (method, path, body) => (gate.on && path === "/world/say" && method === "POST" ? new Promise((ok) => { release = ok; }).then(() => office(method, path, body)) : office(method, path, body));
+    const pin = pinned ? `if (!sessionStorage.getItem("pos1835.pin")) { localStorage.setItem("pm.conversations.pinned", ${JSON.stringify(ROOM)}); sessionStorage.setItem("pos1835.pin", "1"); }` : FRESH;
+    const init = pin + (view === "circles" ? CIRCLES : `localStorage.removeItem("pm.conversations.view");`);
+    const p = await openPage(b, base, { office: held, actAs: "moss-tern", width, height, init });
+    const name = (when) => `${view}-${pinned ? "pinned" : "list"}-${when}-${width}`;
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      if (pinned) await p.until(`!!document.querySelector('[data-held] [data-thread="${ROOM}"]')`, "the room in the pinned box");
+      await asHuman(p);
+      await p.until(`${BESIDE}.value === "moss-tern" && ${BESIDE}.send`, "the shoulder");
+      if (view === "circles") { await p.until(`!!${FOLD}`, "the replies button"); await press(p, FOLD, how, "the replies button"); }
+      await p.until(`!!${ROW(61020)}?.querySelector("[data-reply]")`, "Reply on line 11");
+      await press(p, `${ROW(61020)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`${BOX}.closest(".c-voice")?.dataset.say === "61020"`, "the box under line 11");
+      const order = await p.evalJs(`(() => { const words = ${ROW(61020)}.querySelector(".c-said").getBoundingClientRect(); return { words: Math.round(words.bottom), box: Math.round(${BOX}.getBoundingClientRect().top) }; })()`);
+      assert.ok(order.box >= order.words, `the box is UNDER the line's words, at a phone's width too (words end at ${order.words}px, the box begins at ${order.box}px)`);
+      await p.S("Input.insertText", { text: "it did, I saw it go" });
+      gate.on = true;
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      const before = await p.evalJs(PLACE(61020));
+      await shot1835(p, name("before-send"));
+      gate.on = false;
+      for (const t0 = Date.now(); !release && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 20));
+      assert.ok(release, "the say reached the office");
+      release();
+      await p.until(`${BOX}.parentElement.matches("main") &&!document.querySelector("[data-say-dock]") && !!${ROW(61101)}`, "the box home and the reply drawn");      await new Promise((r) => setTimeout(r, 600));          // every paint of the one answer (a pinned room is painted once per list)
+      await shot1835(p, name("after-send"));
+      const after = await p.evalJs(PLACE(61020));
+      assert.equal(state.said.length, 1); assert.equal(state.said[0].reply_to, 61020, "the reply answered line 11");
+      assert.ok(before.shown, `line 11, with the box under it, was on the screen when Speak was pressed (${JSON.stringify(before)})`);
+      // the one limit: this room is the page's last, so the page (shorter once the pane closes) and the pane may have no further to scroll
+      const ends = await p.evalJs(`(() => { const l = ${CARD}.querySelector(".c-voices"), r = l.getBoundingClientRect(); return { page: Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 1,
+        pane: Math.ceil(l.scrollTop + l.clientHeight) >= l.scrollHeight - 1, top: Math.round(r.top), bottom: Math.round(r.bottom) }; })()`);
+      if (view === "circles") {
+        const held = Math.abs(after.top - before.top) <= 2 || (ends.page && ends.pane && after.top > before.top);
+        assert.ok(held, `THE FALSIFIER: line 11 stays where the reader had it (${before.top}px from the top before the send, ${after.top}px after; page at its end ${ends.page}, pane at its end ${ends.pane})`);
+      } else {
+        // the pane, closed back to its height, opens at the answered line where the reader had it (and then shows the reply at the room's end)
+        const held = (ends.top <= Math.max(before.top, 0) + 8 || ends.page) && ends.bottom >= Math.min(before.top + 48, height);
+        assert.ok(held, `THE FALSIFIER: the room's pane is still where the reader was reading (line 11 at ${before.top}px before the send, the pane ${ends.top}px to ${ends.bottom}px after; page at its end ${ends.page})`);
+      }
+      const mine = await p.evalJs(PLACE(61101));
+      assert.ok(mine.shown, `the reader's own reply shows, in the pane, on the screen (${JSON.stringify(mine)})`);
+      if (view === "circles") assert.ok(mine.top > after.top, "under the line it answers");
+      assert.equal(await p.evalJs(`${ROW(61101)}.classList.contains("is-mine")`), true, "and it is marked theirs");
+      const focus = await p.evalJs(FOCUS);
+      assert.deepEqual({ reply: focus.reply, line: focus.line }, { reply: "61020", line: "61020" }, "the keyboard is on the answered line's Reply, not the top of the page");
+      await key(p, "Tab");
+      const onward = await p.evalJs(FOCUS);
+      assert.ok(onward.inCard && !onward.body, `Tab goes on within the conversation (${JSON.stringify(onward)})`);
+      await key(p, "Tab", true);
+      assert.deepEqual(await p.evalJs(FOCUS).then((f) => f.reply), "61020", "and Shift-Tab comes back to the line's Reply");
+      NO_PRESENCE(state, "Reply, send");
+    } finally { await p.close(); }
+  });
+}
