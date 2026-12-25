@@ -30,7 +30,7 @@ import { orientingHandle } from "./world-cockpit-door.mjs";
 // WHOSE SHOULDER A HUMAN SPEAKS FROM (POS-1517): UI-9's one model, shared with the Conversations box — the World page's Act As choice as the
 // default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
 import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
-import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "./say-once.mjs";
+import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome, sayReply } from "./say-once.mjs";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -4097,7 +4097,8 @@ export function mountCockpit(o) {
       const said = whole[form.getAttribute("data-chat")] ?? "";
       state.open = null; state.act = null; state.said = null; formValues = null;
       paint();
-      sendAct(action, whole).then(() => {
+      sendAct(action, whole).then((back) => {
+        if (!back) return;                // it landed: a reason standing now is another line's, and so is the line
         if (state.said && state.said.ok === false) reopenChat(action, said);
       });
       return;
@@ -4152,11 +4153,14 @@ export function mountCockpit(o) {
 
   // A SPOKEN LINE'S RETRY KEY (say-once.mjs): the same line sent again after a lost answer carries the same key, so the room hears it once.
   const sayKeys = sayKeeper();
+  // THE NEWEST SAY SENT. The line closes before its answer comes, so a second can be out while the first waits: a late answer is about its own say alone.
+  let sayTurn = 0;
 
   /** A spoken line whose answer was lost, or can't be read: it may have landed, so it is never said as a refusal. The words come back to the box. All of it
    *  is `text`: the chat line draws a note's `text` alone, never its `hint`, and what to do next must be read. */
   const unsureSaid = (words) => ({ ok: false, text: [SAY_WORDS.unsureVerdict, SAY_WORDS.unsure, SAY_WORDS.againByEnter, ...(words ? [`(The door's answer: ${words})`] : [])].join(" ") });
 
+  /** Sends the act and paints its answer. Answers true when a spoken line did not land, or may not have: the chat line brings its words back. */
   async function sendAct(action, args, form = null) {
     // READ BEFORE THE ACT, because after it the answer is the new standpoint and
     // the room we left is no longer in it. `leavingName` is the same reader the
@@ -4164,6 +4168,8 @@ export function mountCockpit(o) {
     // two cannot name different places.
     const leftRoom = action === "exit" ? leavingName(state.answer)?.id ?? null : null;
     const spoken = action === "say";
+    const turn = spoken ? ++sayTurn : 0, sentReply = state.replyTo;
+    let back = false, landed = false;
     try {
       // The resident the door was READ as travels with every act, the human's
       // included: `as` says who acts, `handle` says whose standing the key is
@@ -4205,16 +4211,31 @@ export function mountCockpit(o) {
       // The refusal path below already knows how to render a defect; all that was
       // missing was arriving at it.
       const defect = typeof res.body?.defect === "string" && res.body.defect ? res.body.defect : null;
-      if (res.ok && !defect) {
+      // a say has landed only on the office's own receipt (say-once.mjs): `null`, `[]` or `{}` with a 200 is not one
+      const outcome = spoken ? sayOutcome(res) : null;
+      if (outcome === "unsure") state.said = unsureSaid(defect);
+      else if (outcome === "refused" && res.ok && !defect) {
+        // the say verb's own refusal inside the apex's wrapper
+        const b = readBounce(sayReply(res.body), res.status);
+        state.said = { ok: false, text: b.defect, hint: b.hint, terms: b.terms };
+      } else if (res.ok && !defect) {
         // THE OFFICE'S OWN WORDS ABOUT THE REPLY LINK ("linked by name", or why there is no act number), exactly as served and never composed
         // here. They sit under the receipt line, and in the feed too, because a chat line closes its form the moment it is sent.
         const notes = saidNotes(res.body);
-        state.said = { ok: true, text: chat ? "sent." : "done — the door took it.", notes };
-        if (spoken) { sayKeys.settle(); if (saidBefore(res.body?.result ?? res.body)) state.said.text = SAY_WORDS.before; }
+        if (spoken) { landed = true; sayKeys.settle(args.nonce); }
+        // a say answered after a newer one went out, or while another's words are back in the line with their reason: that line, its reply and its reason are
+        // the other say's, and stay
+        const mine = !spoken || (turn === sayTurn && (state.said?.turn ?? turn) === turn);
+        if (mine) {
+          state.said = { ok: true, text: chat ? "sent." : "done — the door took it.", notes };
+          if (spoken && saidBefore(sayReply(res.body))) state.said.text = SAY_WORDS.before;
+        }
         for (const n of notes) ingest([{ id: `n:${Date.now()}:${n}`, seq: null, at: Date.now(), kind: "note", tone: "plain", who: null, text: n }]);
         // a reply is answered once: the target goes with the say that carried it (a refused say keeps it, below)
-        if (REPLY_FIELD in args) state.replyTo = null;
-        formValues = null;
+        if (mine && state.replyTo === sentReply) {
+          if (REPLY_FIELD in args) state.replyTo = null;
+        }
+        if (mine) formValues = null;
         // AN AIMED ACT PUTS ITSELF DOWN once the door has taken it. A swing does
         // not stay armed: the reader chose an act, chose a target, and the act
         // happened, so the next click on the map is a fresh gesture rather than
@@ -4266,16 +4287,18 @@ export function mountCockpit(o) {
       } else {
         const b = readBounce(res.body, res.status);
         state.said = { ok: false, text: b.defect, hint: b.hint, terms: b.terms };
-        if (spoken && sayOutcome(res) === "unsure") state.said = unsureSaid(defect);
         // UI-9 point 8 (POS-1517): ONLY the office's own refusal of a reply aimed outside the room this resident's say would be heard in
         // (speak-beside.mjs § notInRoom, its words) is said as "<name> isn't in this room."; every other refusal keeps the office's words
         if (beside && notInRoom(res.body)) state.said = { ok: false, text: `${notHereWords(residentLabel(beside))} Nothing was said.`, hint: b.defect, terms: b.terms };
       }
     } catch (err) {
       state.said = { ok: false, text: "the door could not be reached", hint: String(err?.message ?? err).slice(0, 200) };
-      if (spoken) state.said = unsureSaid(null);
+      if (spoken) state.said = landed ? { ok: true, text: "sent." } : unsureSaid(null);     // a trip after the receipt is the page's own, not the say's
     }
+    // the words that come back come back whole: with the line they answered, which is part of the say (and of its key)
+    if (spoken && state.said?.ok === false && state.said.turn === undefined) { state.said.turn = turn; state.replyTo = sentReply; back = true; }
     paint();
+    return back;
   }
 
   /**

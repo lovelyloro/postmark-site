@@ -3348,7 +3348,7 @@ for (const r of residentRoll as any[]) {
     }
 
     let speaking = false;
-    const sayKeys = sayKeeper();          // the retry key of the say not yet known to have landed (say-once.mjs)
+    const sayKeys = sayKeeper();          // the retry keys of the says not yet known to have landed (say-once.mjs)
     async function speak(ev) {
       ev.preventDefault();
       if (speaking) return;
@@ -3383,12 +3383,13 @@ for (const r of residentRoll as any[]) {
       const onSpeak = document.activeElement === sendBtn;
       const giveBack = () => { if (onSpeak && (!document.activeElement || document.activeElement === document.body)) sendBtn.focus({ preventScroll: true }); };
       speaking = true; syncSend(); setStatus("saying it…");
+      const keyed = sayKeys.keyed(payload);
       let res, data;
       try {
         res = await fetch(OFFICE_BASE + "/world/say", {
           method: "POST",
           headers: siteWriteHeaders(tok.access_token),
-          body: JSON.stringify(sayKeys.keyed(payload)),
+          body: JSON.stringify(keyed),
         });
         data = await res.json().catch(() => null);
       } catch {
@@ -3420,7 +3421,7 @@ for (const r of residentRoll as any[]) {
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
-      sayKeys.settle();                       // it landed: the same words said again on purpose are a new say
+      sayKeys.settle(keyed.nonce);            // it landed: the same words said again on purpose are a new say
       // the say landed: its draft leaves the box and this browser. POS-1762 (P2): only if the box still holds THAT draft, its words and the reply they
       // answered, under the same login. A newer draft (words typed while it was out, another reply chosen since, even with the same words, or another
       // login's box) is not what was said: it stays as it is, its words and its reply, and is kept as it stands.

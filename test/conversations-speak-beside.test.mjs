@@ -741,6 +741,7 @@ const LOST = [
   ["the connection drops", () => "fail", null],
   ["a gateway gives up (504, a page)", () => ({ status: 504, raw: "<html><body><h1>504 Gateway Time-out</h1></body></html>" }), null],
   ["a 200 that can't be read", () => ({ status: 200, raw: "<html>half an answ" }), null],
+  ...[null, [], {}].map((body) => [`a 200 that says nothing (${JSON.stringify(body)})`, () => ({ status: 200, raw: JSON.stringify(body) }), null]),
   ["the office trips after writing it (500)", () => ({ status: 500, body: { error: "bounce", code: 500, defect: "the world door tripped", hint: "it is in the log" } }), "the world door tripped"],
 ];
 const NOTE = `document.querySelector("[data-say-bounce]").textContent`;

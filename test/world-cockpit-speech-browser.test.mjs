@@ -97,12 +97,15 @@ function office(method, path, body, opts) {
     if (opts.refuse === "room" && env?.args?.reply_to) return [422, { error: "bounce", code: 422, defect: OUT_OF_ROOM, hint: "reply from where that conversation can hear you" }];
     if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
     // a say whose answer never gets back, and the office's retry key: a spent key answers with the first say's receipt (`result`, the apex's wrapper)
+    // (`hold`, a promise by the line's words, keeps that say's answer until the test lets it go)
     if (env?.do === "say") {
+      const receipt = { did: "say", result: { spoke: true, said: { id: 71010 } } }, gate = opts.hold[env.args?.text];
       const key = env.args?.nonce;
       if (key && opts.spent.has(key)) return [200, { did: "say", result: { spoke: true, duplicate: true, nonce: key, note: "this nonce was already spent" } }];
       opts.landed.push(env.args?.text);
       if (key) opts.spent.add(key);
-      if (opts.lose) return opts.lose === "drop" ? ["drop"] : [504, null];
+      const answer = !opts.lose ? [200, receipt] : opts.lose === "drop" ? ["drop"] : opts.lose === "504" ? [504, null] : [opts.lose.status, opts.lose.body];
+      return gate ? gate.then(() => answer) : answer;
     }
     return [200, { did: env?.do ?? null, said: { id: 71010 } }];
   }
@@ -128,7 +131,7 @@ async function openPage(b, base, { width, height, mobile, actAs, holdFaces = fal
     ${actAs ? `localStorage.setItem("pm.world.act_as", ${JSON.stringify(actAs)});` : `localStorage.removeItem("pm.world.act_as"); localStorage.removeItem("pm.world.last_resident");`} } catch {}` });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
   const calls = [];
-  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [], lose: null, spent: new Set(), landed: [] };
+  const opts = { refuse: null, extra: [], holdFaces, heldFaces: [], lose: null, hold: {}, spent: new Set(), landed: [] };
   const listener = (m) => {
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
@@ -347,15 +350,17 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
     const p = await openPage(await ready(), base, { ...vp, actAs: "moss-tern" });
     try {
       await openHumanSay(p);
-      for (const [lose, words] of [["drop", "The reeds are lit."], ["504", "And the water too."]]) {
-        p.opts.lose = lose; p.opts.landed.length = 0;
+      // a 200 whose JSON says nothing about the say, bare or inside the apex's wrapper; and an office that trips with the out-of-room words, which is not that refusal
+      for (const [lose, words, body] of [["drop", "The reeds are lit."], ["504", "And the water too."], ["list", "And the sky.", []], ["empty", "And the boats.", {}], ["no-result", "And the quay.", { did: "say", result: null }], ["bare-result", "And the bell.", { did: "say", result: {} }],
+        ["room-500", "And the bridge.", { error: "bounce", code: 500, defect: OUT_OF_ROOM }]]) {
+        p.opts.lose = body === undefined ? lose : { body, status: body.code ?? 200 }; p.opts.landed.length = 0;
         const from = acts(p.calls).length;
         await p.press(Q.line, "the chat line");
         await p.type(words);
         await p.key("Enter", "Enter", 13);
         await p.until(`${Q.said}?.textContent.includes("Not sure that was said.")`, `${lose}: unsure, and it says so`);
-        assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /could not be reached|did not say what went wrong|[Nn]othing was said/, `${lose}: not told as a refusal`);
-        assert.match(await p.evalJs(`${Q.said}.textContent`), /press Enter to send the same words again\. They won't be said twice\./, "the way THIS line is sent (it has no Speak button)");
+        assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /could not be reached|did not say what went wrong|[Nn]othing was said|isn't in this room/, `${lose}: not told as a refusal`);
+        assert.match(await p.evalJs(`${Q.said}.textContent`), /press Enter without changing anything\. Within half an hour of first sending them, and without leaving or reloading this page, they won't be said twice\./, "the way THIS line is sent (it has no Speak button)");
         assert.equal(await p.evalJs(`${Q.line}.value`), words, `${lose}: the words came back`);
         assert.ok(await p.evalJs(`(() => { const b = ${Q.line}, d = document.getElementById(b.getAttribute("aria-describedby")); return document.activeElement === b && d === ${Q.said} && d.getAttribute("role") === "status"; })()`),
           `${lose}: the caret is back in the line, and the reason is its description`);
@@ -375,6 +380,81 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
         assert.deepEqual(p.opts.landed, [words], `${lose}: said ONCE`);
         await openHumanSay(p);
       }
+    } finally { await p.close(); }
+  });
+
+  test(`${vp.width}: a late answer settles its own line alone: another line sent meanwhile keeps its key, its words and its reason (say-once.mjs)`, { skip: SKIP, timeout: 120_000 }, async () => {
+    const p = await openPage(await ready(), base, { ...vp, actAs: "moss-tern" });
+    const say = async (words) => { await p.press(Q.line, "the chat line"); if (words) await p.type(words); await p.key("Enter", "Enter", 13); };
+    const seen = async () => ({ line: await p.evalJs(`${Q.line}?.value ?? null`), said: await p.evalJs(`${Q.said}?.textContent ?? ""`), target: await p.evalJs(`document.querySelector(".pmc-chat [data-reply-target]")?.getAttribute("data-reply-target") ?? null`) });
+    const holding = (words) => { let go; p.opts.hold[words] = new Promise((ok) => { go = ok; }); return go; };
+    const keys = (words) => acts(p.calls).filter((c) => c.args.text === words).map((c) => c.args.nonce);
+    try {
+      await openHumanSay(p);
+      await new Promise((r) => setTimeout(r, 1500));
+      const A = "The first line.", B = "The second line.", C = "The third line.", D = "The fourth line.";
+      // B's answer is lost while A still waits; then A lands, late
+      const letA = holding(A);
+      await say(A);
+      await openHumanSay(p);
+      await p.evalJs(`window.dispatchEvent(new CustomEvent("pm:reply-target", { detail: { id: 71001, handle: "pica", said: "Has anyone seen the heron move?" } })), true`);
+      await p.until(`document.querySelector(".pmc-chat [data-reply-target]")`, "B answers a line");
+      p.opts.lose = "drop";
+      await say(B);
+      await p.until(`${Q.said}?.textContent.includes("Not sure that was said.")`, "B is unsure");
+      p.opts.lose = null; letA(); await new Promise((r) => setTimeout(r, 700));
+      const late = await seen();
+      assert.equal(late.line, B, "A landed: B's words are still in the line");
+      assert.match(late.said, /^Not sure that was said\./, "with B's reason, not A's 'sent.'");
+      assert.equal(late.target, "71001", "and the line B answers");
+      await p.shot(`${vp.name}-box-late-answer`);
+      await say();
+      await p.until(`!${Q.chat}`, "B leaves"); await new Promise((r) => setTimeout(r, 400));
+      assert.equal(new Set(keys(B)).size, 1, "B kept its key through A's landing");
+      assert.deepEqual(p.opts.landed, [A, B], "each said ONCE");
+      // the other way about: C's answer is lost while D, sent after it, is still out
+      await openHumanSay(p);
+      const letC = holding(C), letD = holding(D);
+      p.opts.lose = "drop"; await say(C); p.opts.lose = null;
+      await openHumanSay(p); await say(D);
+      letC(); await p.until(`${Q.said}?.textContent.includes("Not sure that was said.")`, "C is unsure");
+      letD(); await new Promise((r) => setTimeout(r, 700));
+      const back = await seen();
+      assert.equal(back.line, C, "C's words came back"); assert.match(back.said, /^Not sure that was said\./, "and D's landing left their reason");
+      await say(); await p.until(`!${Q.chat}`, "C leaves"); await new Promise((r) => setTimeout(r, 400));
+      assert.equal(keys(C).length, 2); assert.equal(new Set(keys(C)).size, 1, "C kept its key though D was sent after it");
+      assert.deepEqual(p.opts.landed, [A, B, C, D], "each said ONCE");
+      // the line each say answers goes with it: a target chosen while a say is out is the next one's, and a say that comes back brings its own
+      const aim = (id) => p.evalJs(`window.dispatchEvent(new CustomEvent("pm:reply-target", { detail: { id: ${id}, handle: "pica", said: "An invented line." } })), true`);
+      const E = "The fifth line.", F = "The sixth line.";
+      await openHumanSay(p); await aim(71001);
+      const letE = holding(E); await say(E);
+      await openHumanSay(p); await aim(71002); await p.until(`document.querySelector('.pmc-chat [data-reply-target="71002"]')`, "another line chosen");
+      letE(); await new Promise((r) => setTimeout(r, 700));
+      assert.equal((await seen()).target, "71002", "E landed: the target chosen since stays");
+      const letF = holding(F); p.opts.lose = "drop"; await say(F); p.opts.lose = null;
+      await openHumanSay(p); await aim(71001); await p.until(`document.querySelector('.pmc-chat [data-reply-target="71001"]')`, "and another");
+      letF(); await p.until(`${Q.said}?.textContent.includes("Not sure that was said.")`, "F is unsure");
+      assert.deepEqual([(await seen()).line, (await seen()).target], [F, "71002"], "F comes back with the line F answered");
+      await say(); await p.until(`!${Q.chat}`, "F leaves"); await new Promise((r) => setTimeout(r, 400));
+      assert.equal(new Set(keys(F)).size, 1, "so it is the same say, with its key");
+      // two out at once: the older one's landing says nothing over the line, since the newer is not answered yet
+      const G = "The eighth line.", H = "The ninth line.", letG = holding(G), letH = holding(H);
+      await openHumanSay(p); await say(G); await openHumanSay(p); await say(H); await openHumanSay(p);
+      letG(); await new Promise((r) => setTimeout(r, 700));
+      assert.equal((await seen()).said, "", "nothing is said to have landed while the last say is still out");
+      letH(); await p.until(`${Q.said}?.textContent.includes("the door took it")`, "and then the last one is");
+      await p.key("Escape", "Escape", 27);
+      // a refusal inside the apex's wrapper is the office's refusal, in its own words
+      await openHumanSay(p); p.opts.lose = { status: 200, body: { did: "say", result: { error: "bounce", code: 422, defect: "you just spoke" } } };
+      await say("The seventh line."); p.opts.lose = null;
+      await p.until(`${Q.said}?.textContent.includes("you just spoke")`, "the refusal");
+      assert.doesNotMatch((await seen()).said, /Not sure/); assert.equal((await seen()).line, "The seventh line.");
+      await p.key("Escape", "Escape", 27);
+      p.opts.landed.length = 4;
+      // and a line that landed, said again on purpose, is a new say
+      await openHumanSay(p); await say(D); await new Promise((r) => setTimeout(r, 400));
+      assert.equal(new Set(keys(D)).size, 2); assert.equal(p.opts.landed.length, 5);
     } finally { await p.close(); }
   });
 
