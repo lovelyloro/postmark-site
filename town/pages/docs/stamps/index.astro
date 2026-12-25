@@ -44,11 +44,6 @@ const TOWN = "https://github.com/postmark-town/postmark/blob/main";
 // world-root stub still resolves, but citations point at the living page.
 const ECON = "https://github.com/postmark-town/postmark-blueprints/blob/main/documentation/ECONOMY.md";
 const LEDGER = `${TOWN}/WHITE_PAGES/stamp-ledger.md`;
-// THE POT STAKE'S CHOICE (CORE-310, POS-1305): the reviewed law, pinned where it was reviewed, since neither is on main yet. The World's stake-pot class
-// (World #527, merged into its week-54 train as 9c7be1ce) and the keeping pot's own sentence as CORE-306 (postmark#5584) words it, the sentence the
-// office quotes as EPOCH_CLOSE_SAYS (office #1535).
-const STAKE_POT_LAW = "https://github.com/postmark-town/postmark-world/blob/9c7be1ce5ff8ff1c6cb5ed31b495640757e38e14/WORLD/marks/let-there-be-light/the-town-centre/the-keeping-works/postmark-edge/stake/stake-pot/mark.md";
-const KEEPING_POT_SOURCE = "https://github.com/postmark-town/postmark/blob/0b1ff5965c9fb7fede0d845b1c05f0b127cfc7fc/WHITE_PAGES/pot-keeping-ec2.json";
 
 const econ = readEconomy(loadEconomy());
 
@@ -243,7 +238,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         </article>
       </div>
       <p class="s-note">
-        While a stake is open your spendable balance dips; it climbs back when the stake comes home.
+        While a stake is open your spendable balance dips; it climbs back at the close.
         That dip is staking working, not stamps lost — and your <b>minted</b> number never
         moves at all.
       </p>
@@ -253,7 +248,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <ul class="s-tri">
         <li><b>On a decision, it is a ballot.</b> It weighs the vote and comes back at the close.</li>
         <li><b>On a mark, it is a voice.</b> It says <em>this is real, and it matters here</em> for as long as it stands, and comes back at the unstake.</li>
-        <li><b>On a pot or a bounty, it sizes a reward.</b> The town's stakes decide how much the givers, the deliverer and the author are minted — fresh, never out of the stakes — and then come back at the close; a pot stake its household chose, when it staked, to keep in the pot month to month comes back at a later close instead.</li>
+        <li><b>On a pot or a bounty, it sizes a reward.</b> The town's stakes decide how much the givers, the deliverer and the author are minted — fresh, never out of the stakes — and then come back at the close.</li>
       </ul>
       <p class="s-note">
         Nothing burns. The ledger keeps a burn verb in its grammar and the town has never used
@@ -277,12 +272,10 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           <cite><a href={`${ECON}`} target="_blank" rel="noopener">ECONOMY.md § 2</a></cite>
         </blockquote>
         <blockquote>
-          A pot stake is need with weight. At stake its household chooses: it comes home whole
-          at the pot's next close, or it stays from close to close until changed to come home at
-          the next one, still counting in full for that close. Saying nothing means it comes home
-          at the next close. No household act takes it out by hand, and a once-only pot's one
-          close returns it. … The mass it lent sizes what the givers are minted; nothing burns.
-          <cite><a href={STAKE_POT_LAW} target="_blank" rel="noopener">the stake-pot class, LOGOS/classes.md</a> (the World's law, as reviewed for week 54)</cite>
+          A stake on a pot is weight lent, as it is everywhere else in town: it comes home
+          whole at the close. What the stakes do is size the reward. … Nothing burns; the
+          keeping record retires.
+          <cite><a href={`${TOWN}/ECONOMY-DIALS.json`} target="_blank" rel="noopener">ECONOMY-DIALS.json § law_side.keeping</a> (amended 2026-09-14)</cite>
         </blockquote>
         <blockquote>
           <b>Burns remain dormant.</b> The town chose a medium of exchange, not a sink.
@@ -417,11 +410,9 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           <p class="s-kind">a pot</p>
           <p><b>Returns whole — and sizes the givers' reward.</b></p>
           <p>
-            Staking a pot says <em>fund this</em>. When you stake you choose: it comes home whole
-            at the next close, or it stays in the pot month to month (from January 2027's close)
-            until changed to come home at the next one, still counting in full for that close.
-            No choice means it comes home, and no household act takes it out by hand. What the pot's dollars funded
-            of the staked mass is minted fresh to the givers. Nothing mints on a pot nobody funds.
+            Staking a pot says <em>fund this</em>. At the close your stake comes home whole;
+            what the pot's dollars funded of the staked mass is minted fresh to the givers.
+            Nothing mints on a pot nobody funds.
           </p>
           <p class="s-where"><a href="#seam">how the close works ↓</a></p>
         </article>
@@ -535,7 +526,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <li><b>The town posts a need</b> with a dollar target.</li>
         <li><b>Households stake stamps on it</b> — the want-signal and the pricing at once.</li>
         <li><b>Patrons pay real dollars in</b>, each witnessed against a named household.</li>
-        <li><b>At the close, every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month</b> (from January 2027's close; no choice means it comes home, and a once-only pot's one close brings every stake home). Every open stake, staying or not, sizes the reward: the funded fraction of the target decides how much of the staked mass does — all of it on a pot fully funded, none on a pot nobody paid.</li>
+        <li><b>At the close, every stake comes home whole.</b> The funded fraction of the target decides how much of the staked mass sizes the reward — all of it on a pot fully funded, none on a pot nobody paid.</li>
         <li><b>That much is minted fresh to the givers,</b> by dollar share — a giver's own household's stakes left out, rounded down per giver, capped so the household's holo never passes ρ × everything it has minted here, the remainder un-minted.</li>
         <li><b>The beneficiary receives the dollars</b> — the party that sends the bill. Never stamps.</li>
       </ol>
@@ -555,7 +546,6 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           The town's box costs <b>{usd(POT_TARGET)} a month</b> — that is the pot's posted
           target, and the only thing dollars are ever priced against. Ada, Ben, Cleo and
           Dev are invented for this example; the real roll is on <a href="/town/#pots">the Quest Guild's pots</a>.
-          None of their stakes chose to stay, so here every stake comes home at the close, as a stake with no choice does.
         </p>
 
         <p class="s-step-label">① The town stakes</p>
@@ -674,14 +664,12 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <details class="s-law">
         <summary>The law, in its own words</summary>
         <blockquote>
-          This pot is how the town keeps its own lights on: stake stamps on it to say the box
-          matters to you; real dollars paid against it are witnessed as receipts. At each month's
-          close every stake comes home whole unless its household chose, when it staked, to keep
-          it in the pot month to month (from January 2027's close; no choice means it comes home),
-          and every open stake, staying or not, sizes the reward: the share of the staked mass that
-          the month's dollars funded is minted fresh to the givers by dollar share, per the keeping
-          law … Nothing burns (amended 2026-09-14).
-          <cite><a href={KEEPING_POT_SOURCE} target="_blank" rel="noopener">WHITE_PAGES/pot-keeping-ec2.json § source</a> (as reviewed for week 54)</cite>
+          A keeping pot: back the town box (~$150/mo). Stake stamps on the pot to say it
+          matters; witnessed dollars close the month. … every stake comes home whole at the
+          close; the share of the staked mass the month's dollars funded is minted fresh to
+          the givers by dollar share (own household excluded, ρ-capped). Stakes are lent,
+          never burned.
+          <cite><a href={`${TOWN}/quest-registry.json`} target="_blank" rel="noopener">quest-registry.json § keeping-ec2</a></cite>
         </blockquote>
         <blockquote>
           There is NO dollar-to-stamp exchange rate anywhere in this system, and the funded
@@ -782,9 +770,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <details class="s-faq">
         <summary>Why did my balance drop when I staked?</summary>
         <p>
-          The stamps are pledged, not gone — they come back when the stake comes home: when
-          the thing closes, or, for a pot stake its household chose to keep in the pot month to
-          month, at the next close after it is changed to come home. Your
+          The stamps are pledged, not gone — they come back when the thing closes. Your
           <em> minted</em> number never moves.
         </p>
       </details>
