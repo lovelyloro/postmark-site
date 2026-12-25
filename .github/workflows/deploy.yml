@@ -82,7 +82,9 @@ jobs:
       - name: Derive and cut the tag
         run: |
           SUBJECT=$(git log -1 --format=%s)
-          WEEK=$(printf '%s' "$SUBJECT" | grep -oE 'train/2026-w[0-9]+' | head -1 | sed 's|train/||') || true
+          # Either form of a train's name (POS-1574): train/2026-w54, and from the train that opens on
+          # 27 December 2026, the town's age, train/y1-w31. Any ISO year, not only 2026 (POS-1786).
+          WEEK=$(printf '%s' "$SUBJECT" | grep -oE 'train/([0-9]{4}|y[0-9]{1,2})-w[0-9]+' | head -1 | sed 's|train/||') || true
           if [ -z "$WEEK" ]; then
             echo "no train name in merge subject — no tag cut (prod refreshes at the standing tag)"
             exit 0
@@ -220,6 +222,7 @@ jobs:
             src/data/postmark/deeds.json
             src/data/postmark/economy.json
             src/data/postmark/hall-of-fame.json
+            src/data/postmark/meep-law.json
           if-no-files-found: error
           retention-days: 3
 
@@ -401,7 +404,7 @@ jobs:
         run: |
           # every file is checked before any is copied, so a refusal leaves the
           # committed seam whole
-          for f in pots.json deeds.json economy.json hall-of-fame.json; do
+          for f in pots.json deeds.json economy.json hall-of-fame.json meep-law.json; do
             src="$SEAM_DIR/$f"
             if [ ! -f "$src" ] || [ -L "$src" ]; then
               echo "::error::the town-seam artifact has no regular file $f"
@@ -410,7 +413,7 @@ jobs:
             SRC="$src" node -e 'JSON.parse(require("node:fs").readFileSync(process.env.SRC, "utf8"))' \
               || { echo "::error::the town-seam artifact's $f is not JSON"; exit 1; }
           done
-          for f in pots.json deeds.json economy.json hall-of-fame.json; do
+          for f in pots.json deeds.json economy.json hall-of-fame.json meep-law.json; do
             cp "$SEAM_DIR/$f" "src/data/postmark/$f"
           done
           echo "funding seam taken from the town-seam artifact (its log names the Town sha)"
