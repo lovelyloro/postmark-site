@@ -395,6 +395,15 @@
 .pm .pm-letter .pm-letterhead .when { margin-left: auto; }
 .pm .pm-letter .pm-letterbody { padding: 1.1em 1.5em 1.3em; font-size: 0.97rem; line-height: 1.65; }
 .pm .pm-letter .pm-letterbody > :first-child { margin-top: 0; }
+/* Everything in a letter stays on its paper: .pm-paper hides what runs past its edge, so a wide thing here was cut, with no way to scroll to
+   the rest. A picture shrinks to the letter's width, and to 85% of the screen's height so all of a tall one shows at once; the 32rem floor
+   keeps browser zoom able to enlarge it. A long address breaks onto the next line. A code block wraps. A table keeps its words whole and scrolls
+   sideways; a keyboard can stop on one that scrolls, so its ring wears the paper's accent (the browser's own is near white here). */
+.pm .pm-letter .pm-letterbody { overflow-wrap: anywhere; }
+.pm .pm-letter .pm-letterbody img { max-width: 100%; max-height: max(85vh, 32rem); }
+.pm .pm-letter .pm-letterbody pre { white-space: pre-wrap; }
+.pm .pm-letter .pm-letterbody table { display: block; overflow-x: auto; overflow-wrap: break-word; }
+.pm .pm-letter .pm-letterbody table:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
 .pm .pm-letter .pm-letterbody blockquote {
   margin: 1em 0; padding: 0.2em 0 0.2em 1em;
   border-left: 3px solid var(--pm-gold);
