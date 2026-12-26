@@ -108,13 +108,14 @@ const NOW = `(() => {
     shownDetail: rest ? [...rest.querySelectorAll("[data-card-detail]")].filter((d) => !d.hidden).map((d) => d.getAttribute("data-card-detail")) : [],
     cards: rest ? [...rest.querySelectorAll("[data-card-open]")].filter((c) => !c.hidden).map((c) => c.getAttribute("data-card-open")) : [],
     wrapTop: wrap ? Math.round(wrap.getBoundingClientRect().top) : null, vh: innerHeight,
-    detailTop: (() => { const d = rest ? [...rest.querySelectorAll("[data-card-detail]")].find((e) => !e.hidden) : null; return d ? Math.round(d.getBoundingClientRect().top) : null; })() };
+    ...(() => { const d = rest ? [...rest.querySelectorAll("[data-card-detail]")].find((e) => !e.hidden) : null; const r = d?.getBoundingClientRect();
+      return { detailTop: r ? Math.round(r.top) : null, detailBottom: r ? Math.round(r.bottom) : null }; })() };
 })()`;
-// scrolled to the card: the page has moved, and the card row or the open card's read stands in the top quarter of the window (a fragment that is
-// also an element's id, #home, is the browser's own jump to that read; the row can settle a little below the top as the page lays out), or the
-// page has scrolled as far as it goes
-const near = (v, n) => v !== null && Math.abs(v) <= n.vh / 4;
-const scrolledTo = (n) => n.y > 0 && (near(n.wrapTop, n) || near(n.detailTop, n) || n.y >= n.max - 1);
+// scrolled to the card: the page has moved down, and the card row has come up to the top quarter of the window or past it (a suppressed
+// anchor would leave the page at the top, with the row below). How far past is the page's own: a fragment that is also an element's id (#home)
+// is the browser's own jump to that read, which ended 444px past the row on the Actions build at 390 as the long page laid out, and the row can
+// settle a little below the top. All of this was so before POS-1886, which changes no fragment's path.
+const scrolledTo = (n) => n.y > 0 && n.wrapTop !== null && n.wrapTop <= n.vh / 4;
 
 for (const width of [1440, 390]) {
   test(`POS-1886 (${width} wide): YOUR OWN resident, by its bare address and by a name link, opens at the top with your window card open`, { skip: SKIP }, async (t) => {
