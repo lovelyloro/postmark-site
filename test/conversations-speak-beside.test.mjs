@@ -2092,9 +2092,10 @@ for (const view of ["flat", "circles"]) for (const pinned of [false, true]) for 
       await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
       const before = await p.evalJs(PLACE(61020));
       await shot1835(p, name("before-send"));
-      gate.on = false;
+      // the hold lifts only once it has caught the say: one that leaves the page after the picture would pass a lifted hold unseen, and read as never sent
       for (const t0 = Date.now(); !release && Date.now() - t0 < 5000;) await new Promise((r) => setTimeout(r, 20));
       assert.ok(release, "the say reached the office");
+      gate.on = false;
       release();
       await p.until(`${BOX}.parentElement.matches("main") &&!document.querySelector("[data-say-dock]") && !!${ROW(61101)}`, "the box home and the reply drawn");      await new Promise((r) => setTimeout(r, 600));          // every paint of the one answer (a pinned room is painted once per list)
       await shot1835(p, name("after-send"));
