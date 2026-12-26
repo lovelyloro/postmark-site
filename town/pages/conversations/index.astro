@@ -3394,14 +3394,15 @@ for (const r of residentRoll as any[]) {
         data = await res.json().catch(() => null);
       } catch {
         // no answer is not "nothing was said": the office may have taken the say before the connection went
+        sayKeys.answered(keyed.nonce, "unsure");
         speaking = false; syncSend(); setStatus("");
         showUnsure(null);
         giveBack();
         return;
       }
       speaking = false; syncSend(); setStatus("");
+      const outcome = sayKeys.answered(keyed.nonce, sayOutcome({ ok: res.ok, status: res.status, body: data }));
       if (res.status === 401) { boot(); return; }
-      const outcome = sayOutcome({ ok: res.ok, status: res.status, body: data });
       if (outcome === "unsure") {
         showUnsure(data && typeof data.defect === "string" ? data.defect : null);
         giveBack();
@@ -3421,7 +3422,6 @@ for (const r of residentRoll as any[]) {
         else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
         return;
       }
-      sayKeys.settle(keyed.nonce);            // it landed: the same words said again on purpose are a new say
       // the say landed: its draft leaves the box and this browser. POS-1762 (P2): only if the box still holds THAT draft, its words and the reply they
       // answered, under the same login. A newer draft (words typed while it was out, another reply chosen since, even with the same words, or another
       // login's box) is not what was said: it stays as it is, its words and its reply, and is kept as it stands.

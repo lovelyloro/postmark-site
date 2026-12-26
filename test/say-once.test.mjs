@@ -42,7 +42,8 @@ test("the very same say keeps its key until it is known to have landed; any diff
   assert.deepEqual(k.keyed(SAY), { ...SAY, nonce: "k1" }, "the say as it was, with its key beside it");
   assert.equal(k.keyed({ ...SAY }).nonce, "k1", "sent again");
   assert.equal(k.keyed(SAY).nonce, "k1", "and again");
-  k.settle("k1");
+  for (const told of ["unsure", "refused"]) assert.equal(k.answered("k1", told), "unsure", "one of the three was lost, so the say is unsure whatever the others were told");
+  assert.equal(k.answered("k1", "said"), "said");
   assert.equal(k.keyed(SAY).nonce, "k2", "the same words said again on purpose, after a landing, are a new say");
   let last = "k2";
   for (const change of [{ text: "light them all" }, { with: "ink-wren" }, { reply_to: 61002 }]) {
@@ -60,11 +61,36 @@ test("each say has its own key: one sent while another waits neither takes it no
   const a = k.keyed(A).nonce, b = k.keyed(B).nonce;
   assert.notEqual(a, b);
   assert.equal(k.keyed(A).nonce, a, "A's answer lost while B was out: sent again, it is still A");
-  k.settle(a);
+  k.answered(a, "unsure"); k.answered(a, "said");
   assert.equal(k.keyed(B).nonce, b, "A lands late: B's key is B's, still held");
   assert.notEqual(k.keyed(A).nonce, a, "and A said again on purpose is a new say");
-  k.settle(undefined); k.settle("nobody's");
+  assert.equal(k.answered(undefined, "said"), "said"); k.answered("nobody's", "said");
   assert.equal(k.keyed(B).nonce, b, "a key nobody holds settles nothing");
+});
+
+test("two tries of one say out at once: what is known of it is the best that is known, in either order, and its key outlives a landing until both are answered", () => {
+  const ends = ["said", "refused", "unsure"];
+  for (const one of ends) for (const two of ends) {
+    const k = sayKeeper(counter()), n = k.keyed(SAY).nonce;
+    assert.equal(k.keyed(SAY).nonce, n);
+    assert.equal(k.answered(n, one), one, `${one} first: all that is known yet`);
+    // between the two answers the key still holds, a landing included: a third try would be the same say
+    const known = one === "said" || two === "said" ? "said" : one === "unsure" || two === "unsure" ? "unsure" : "refused";
+    assert.equal(k.answered(n, two), known, `${one}, then ${two}`);
+    assert.equal(k.keyed(SAY).nonce === n, known !== "said", `${one}, then ${two}: the key is let go only by a landing`);
+  }
+  // a third try sent between a landing and the answer still out is that same say
+  const k = sayKeeper(counter()), n = k.keyed(SAY).nonce; k.keyed(SAY); k.answered(n, "said");
+  assert.equal(k.keyed(SAY).nonce, n); k.answered(n, "unsure"); assert.equal(k.answered(n, "unsure"), "said");
+  assert.notEqual(k.keyed(SAY).nonce, n, "all answered: said again on purpose, it is new");
+  // one after the other, not at once: a refusal after a lost answer is the office's last word (it reads a spent key first)
+  const q = sayKeeper(counter()), m = q.keyed(SAY).nonce; q.answered(m, "unsure"); q.keyed(SAY);
+  assert.equal(q.answered(m, "refused"), "refused");
+});
+
+test("a line the box no longer holds is told by its words, and by the door's reason when it gave one", () => {
+  assert.equal(SAY_WORDS.other(true, "A line.", "the ring is quiet"), "Your other line wasn't said: “A line.” (The door's answer: the ring is quiet)");
+  assert.equal(SAY_WORDS.other(false, "A line.", null), "Your other line may not have been said: “A line.”");
 });
 
 test("the promise goes no further than the key does: the office's 30 minutes, this page, this very say", () => {
