@@ -646,17 +646,21 @@ const settledAt = async (p) => {
 for (const motion of ["reduce", "no-preference"]) {
   test(`POS-1911 · 'See how it works' lands the Letters flush at the top, none of the hero above, at 1440 × 900 (a mouse) and 390 × 844 (a touch), motion ${motion}`, { skip: SKIP }, async () => {
     await setup();
+    const landed = {};
     for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
       const p = await openPage(browser, base, "/", { width, height, touch, motion });
       try {
         assert.equal(await p.evalJs(`getComputedStyle(document.documentElement).scrollBehavior`), motion === "reduce" ? "auto" : "smooth", `the town's own scroll at ${width}`);
         assert.ok(await p.evalJs(`document.getElementById("letters").getBoundingClientRect().top`) > 400, `the Letters start under the hero at ${width}`);
         if (touch) await p.tap("[data-landing-how]"); else await p.click("[data-landing-how]");
-        const at = await settledAt(p);
-        if (motion === "reduce") await p.shot("see-how-it-works");   // saved before anything is asserted, so the base build's frame is kept too
-        assert.ok(Math.abs(at.letters) < 1, `at ${width}: the Letters' top settled ${at.letters}px from the window's top (scrollY ${at.y})`);
-        assert.ok(at.hero < 1, `at ${width}: ${at.hero}px of the hero still showing above the Letters`);
+        landed[width] = await settledAt(p);
+        if (motion === "reduce") await p.shot("see-how-it-works");
       } finally { await p.close(); }
+    }
+    // both widths read (and their frames saved) before either is judged, so a failure reports both
+    for (const [width, at] of Object.entries(landed)) {
+      assert.ok(Math.abs(at.letters) < 1, `at ${width}: the Letters' top settled ${at.letters}px from the window's top (scrollY ${at.y}); all: ${JSON.stringify(landed)}`);
+      assert.ok(at.hero < 1, `at ${width}: ${at.hero}px of the hero still showing above the Letters`);
     }
   });
 }
