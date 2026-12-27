@@ -1510,7 +1510,7 @@ for (const r of residentRoll as any[]) {
             cursor = target;
             // POS-1898: a page read further back says what it was read from (`earlier.source`), and its rooms carry that wherever they are drawn
             // or moved; the newest page is the poll's own memory, and a page that says nothing is not taken for the record
-            markSource(d.closed, target ? sourceWord(d.earlier && d.earlier.source) : "memory");
+            if (typeof markSource === "function") markSource(d.closed, target ? sourceWord(d.earlier && d.earlier.source) : "memory");
             closedList = d.closed;
             earlierInfo = d.earlier && typeof d.earlier === "object" ? d.earlier : null;
             redraw();
@@ -2802,7 +2802,7 @@ for (const r of residentRoll as any[]) {
       }
       function show(d) {
         // POS-1898: the poll's rooms are this office's memory (its `voices_note`: "this feed is the office's memory"), said on the rooms themselves
-        markSource(d.live, "memory"); markSource(d.closed, "memory");
+        if (typeof markSource === "function") { markSource(d.live, "memory"); markSource(d.closed, "memory"); }
         paintPinned(d.pinned);
         // live threads follow the newest voice (every room opens at its newest line: restoreScroll)
         paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
