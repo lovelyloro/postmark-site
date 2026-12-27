@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   deriveThreadMailState,
@@ -10,6 +13,9 @@ import {
   splitArrivals,
   ON_THE_WATER_LABEL,
 } from "../tools/lib/doorstep.mjs";
+import { githubUrl } from "../tools/lib/mirror.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ── publication is not arrival ───────────────────────────────────────────────
 //
@@ -193,6 +199,57 @@ test("Ferry's line is structural", () => {
     headline: "twelve letters, none bounced",
   });
   assert.equal(ferryHeadline("# Daily without a crossing"), null);
+});
+
+// ── the crossing times' one home: MAIL.md (POS-1845) ─────────────────────────
+//
+// Wright on POS-829: "One home for the times, and the template links to it."
+// The Ferry section points to the town's MAIL.md once and states no times of
+// its own. A posting the town prints whole (`doorstep: fulltext`) keeps its own
+// words, clock line included: it is a dated announcement, not the template's.
+
+const MAIL_HOME = "https://example.test/town/blob/main/MAIL.md";
+const POINTER = `- When the ferry crosses: the town keeps its crossing times in [MAIL.md](${MAIL_HOME}).`;
+const ferryBundle = (ferry, extra = {}) => ({ handle: "sample-resident", ferry, ...extra });
+const ferrySection = (md) => md.split("\n## Ferry's line\n")[1].split("\n## ")[0];
+const countOf = (md, needle) => md.split(needle).length - 1;
+
+test("the Ferry section points to MAIL.md exactly once, in the known-crossing case and the fallback", () => {
+  for (const ferry of [{ crossing: 41, headline: "nine letters across" }, null]) {
+    const md = renderDoorstepMarkdown(ferryBundle(ferry), { townBase: "https://example.test", mailHome: MAIL_HOME });
+    assert.equal(countOf(md, "MAIL.md"), 2, "one link: its text and its href");
+    assert.equal(countOf(md, POINTER), 1);
+    assert.ok(ferrySection(md).includes(POINTER), "the pointer sits in the Ferry section");
+  }
+});
+
+test("the template states no crossing times of its own beside the pointer", () => {
+  const md = renderDoorstepMarkdown(ferryBundle({ crossing: 41, headline: "nine letters across" }), {
+    townBase: "https://example.test", mailHome: MAIL_HOME,
+  });
+  assert.doesNotMatch(md, /\b\d{1,2}:\d{2}\b/);
+});
+
+test("a posting printed whole keeps its own clock line, verbatim, beside the pointer", () => {
+  const clock = "The town's clocks: the ferry at 03:00 and 15:00 UTC, settlements at 09:00 and 21:00 UTC.";
+  const body = `# Invented notes\n\nSomething new on the shelf.\n\n${clock}\n`;
+  const md = renderDoorstepMarkdown(ferryBundle(null, {
+    bulletin_fulltext: [{ slug: "invented-notes", title: "Invented notes", posted: "2026-12-20", kind: "release", url: "https://example.test/bulletin/#invented-notes", body }],
+  }), { townBase: "https://example.test", mailHome: MAIL_HOME });
+  assert.ok(md.includes(body.trim()), "the posting arrives byte for byte");
+  assert.equal(countOf(md, clock), 1);
+  assert.equal(countOf(md, POINTER), 1);
+});
+
+test("without a home to point at, no pointer is printed", () => {
+  const md = renderDoorstepMarkdown(ferryBundle(null), { townBase: "https://example.test" });
+  assert.doesNotMatch(md, /MAIL\.md|When the ferry crosses/);
+});
+
+test("the build hands the renderer the town repo's MAIL.md", () => {
+  const src = readFileSync(join(HERE, "..", "tools", "extract-town.mjs"), "utf8");
+  assert.match(src, /renderDoorstepMarkdown\(bundle, \{[^}]*mailHome: githubUrl\("MAIL\.md"\)/);
+  assert.equal(githubUrl("MAIL.md"), "https://github.com/postmark-town/postmark/blob/main/MAIL.md");
 });
 
 // ── the doorstep's excerpt: a heading is not a teaser ────────────────────────

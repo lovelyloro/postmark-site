@@ -617,7 +617,8 @@ console.log("structured data: skipped (run tools/fetch-town.mjs for API-fed data
       },
     });
 
-    const md = renderDoorstepMarkdown(bundle, { townBase: TOWN_BASE, titleOf: threadTitle, mailHref: (id) => letterHref(id, letterBook) });
+    // POS-1845: the Ferry section points to the town's one home for the crossing times
+    const md = renderDoorstepMarkdown(bundle, { townBase: TOWN_BASE, titleOf: threadTitle, mailHref: (id) => letterHref(id, letterBook), mailHome: githubUrl("MAIL.md") });
 
     return { json: JSON.stringify(bundle, null, 1) + "\n", md };
   };
