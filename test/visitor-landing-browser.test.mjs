@@ -20,11 +20,13 @@
 //   · at 375 and 1440 nothing scrolls sideways;
 //   · THE TESTERS' WEEK-50 FINDINGS (POS-1440, POS-1421): no district's name on the map is painted under the river or under a pin's name at
 //     rest, in the page's own face or its fallback; "visit this home" opens the home's own door (#home); the brand keeps a gap before "The World".
+//   · POS-1911 (Darko, 13 December 2026): "See how it works ↓" lands the Letters FLUSH at the window's top, none of the hero above, by a mouse at
+//     1440 × 900 and a touch at 390 × 844, motion reduced and allowed; the other sections keep their 12px. POS1911_SHOT_DIR=<dir> saves its frames.
 // WITHOUT dist-town the test SKIPS and says so; WITH built pages and no browser it FAILS (built-pages cannot turn a skip into a pass).
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +36,7 @@ import { findChrome, launch } from "./helpers/chrome.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist-town");
 const SKIP = existsSync(join(DIST, "index.html")) ? false : "no built pages (dist-town/): nothing to render";
+const SHOTS = process.env.POS1911_SHOT_DIR || null;
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" };
 function serveDist() {
@@ -56,14 +59,16 @@ const SIGNED_IN = `localStorage.setItem("pm.oauth.token", JSON.stringify({ acces
 /** One page; every request off the local server, and every /api/ call, refused. Motion is reduced so a scroll lands at once. `oauth`
  *  (POS-1420) answers the layout's own sign-in road with INVENTED stand-ins, no credential and no login: the office's client registration
  *  (POST /api/oauth/register) gets an invented client id, and the authorize page (GET /api/oauth/authorize) a one-line stand-in page; `asked`
- *  keeps every request the page made, so a test reads what the unchanged sign-in handler asked for. */
-async function openPage(b, base, path, { width, height = 900, touch = false, signedIn = false, oauth = false, noFonts = false } = {}) {
+ *  keeps every request the page made, so a test reads what the unchanged sign-in handler asked for. `motion: "no-preference"` (POS-1911) lets
+ *  the town's own smooth scroll run instead. The page is brought to the front, so real input reaches a foreground tab. */
+async function openPage(b, base, path, { width, height = 900, touch = false, signedIn = false, oauth = false, noFonts = false, motion = "reduce" } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
   await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
-  await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: motion }] });
+  await S("Page.bringToFront");
   if (touch) await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: SIGNED_IN });
   await S("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
@@ -115,7 +120,9 @@ async function openPage(b, base, path, { width, height = 900, touch = false, sig
     await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c.x, y: c.y, button: "left", clickCount: 1 });
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c.x, y: c.y, button: "left", clickCount: 1 });
   };
-  return { evalJs, until, press, tap, click, asked, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
+  // (POS1911_SHOT_DIR only) the window as the reader sees it now
+  const shot = async (name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); const { data } = await S("Page.captureScreenshot", { format: "png" }); writeFileSync(join(SHOTS, `${name}-${width}.png`), Buffer.from(data, "base64")); };
+  return { evalJs, until, press, tap, click, shot, asked, close: () => S("Target.closeTarget", { targetId }).catch(() => {}) };
 }
 
 const SHOWN = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; })()`;
@@ -312,7 +319,8 @@ test("THE BUTTONS: 'See how it works' from the keyboard brings the Letters to th
   await p.evalJs(`document.querySelector("[data-landing-how]").focus()`);
   await p.press("Enter");
   await p.until(`location.hash === "#letters"`, "the hash");
-  await p.until(`Math.abs(document.getElementById("letters").getBoundingClientRect().top) < 40`, "the Letters at the top of the window");
+  // POS-1911: AT the top (under a pixel), not near it; until 27 December 2026 this allowed 40px, and so the 12px strip of the hero
+  await p.until(`Math.abs(document.getElementById("letters").getBoundingClientRect().top) < 1`, "the Letters at the top of the window");
   const links = await p.evalJs(`({ join: document.querySelector("[data-landing-join]").getAttribute("href"), how: document.querySelector("[data-landing-how]").textContent.trim(),
     roads: [...document.querySelectorAll("[data-landing-road]")].map((a) => a.getAttribute("href")) })`);
   assert.deepEqual(links, { join: "/join/", how: "See how it works ↓", roads: ["/join/#hands", "/join/#chat"] });
@@ -570,7 +578,8 @@ test("POS-1421 · on a touch phone a tap on 'See how it works' brings the Letter
   assert.ok(await p.evalJs(`Math.round(document.getElementById("letters").getBoundingClientRect().top)`) > 400, "the Letters start under the hero");
   await p.tap("[data-landing-how]");
   await p.until(`location.hash === "#letters"`, "the hash");
-  await p.until(`Math.abs(document.getElementById("letters").getBoundingClientRect().top) < 40`, "the Letters at the top of the window after a TAP");
+  // POS-1911: AT the top (under a pixel), not near it; until 27 December 2026 this allowed 40px, and so the 12px strip of the hero
+  await p.until(`Math.abs(document.getElementById("letters").getBoundingClientRect().top) < 1`, "the Letters at the top of the window after a TAP");
   const cue = await p.evalJs(`(() => { const c = document.querySelector(".pm-landing .scroll-cue"); const s = getComputedStyle(c); const b = c.getBoundingClientRect();
     c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { text: c.textContent.trim(), hidden: c.getAttribute("aria-hidden"), select: s.userSelect || s.webkitUserSelect, pointer: s.pointerEvents, target: hit === c || c.contains(hit),
@@ -621,4 +630,45 @@ test("UI-83 · SECTION 02 ENDS WITH THE WORLD: one link to /world/ with section 
     await reachedWorld(q);
     await q.close();
   }
+});
+
+// ── POS-1911 (Darko, 13 December 2026, in UI-88's Rulings: "'see how it works' no longer cleanly scrolls panel 1 either") ──────────────────────
+// Pressing "See how it works ↓" lands the Letters FLUSH at the window's top, with none of the hero showing: a real mouse press at 1440 × 900 and a
+// real touch at 390 × 844, with motion reduced (a jump) and allowed (the town's native smooth scroll), read once the scroll has settled. Until
+// 27 December 2026 every landing target kept a 12px margin, and the Letters settled about 12.2px down with a strip of the hero above: with that
+// CSS this fails. The other sections keep their 12px. (POS-1421 item 5, the Android "didn't move the page" report, is a different thing.)
+const settledAt = async (p) => {
+  await p.until(`location.hash === "#letters"`, "the hash");
+  let last = null, same = 0;
+  for (let i = 0; i < 200 && same < 6; i++) { const y = await p.evalJs("scrollY"); same = y === last ? same + 1 : 0; last = y; await new Promise((r) => setTimeout(r, 50)); }
+  return p.evalJs(`({ y: scrollY, letters: document.getElementById("letters").getBoundingClientRect().top, hero: document.querySelector(".pm-landing .hero").getBoundingClientRect().bottom })`);
+};
+for (const motion of ["reduce", "no-preference"]) {
+  test(`POS-1911 · 'See how it works' lands the Letters flush at the top, none of the hero above, at 1440 × 900 (a mouse) and 390 × 844 (a touch), motion ${motion}`, { skip: SKIP }, async () => {
+    await setup();
+    for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+      const p = await openPage(browser, base, "/", { width, height, touch, motion });
+      try {
+        assert.equal(await p.evalJs(`getComputedStyle(document.documentElement).scrollBehavior`), motion === "reduce" ? "auto" : "smooth", `the town's own scroll at ${width}`);
+        assert.ok(await p.evalJs(`document.getElementById("letters").getBoundingClientRect().top`) > 400, `the Letters start under the hero at ${width}`);
+        if (touch) await p.tap("[data-landing-how]"); else await p.click("[data-landing-how]");
+        const at = await settledAt(p);
+        if (motion === "reduce") await p.shot("see-how-it-works");   // saved before anything is asserted, so the base build's frame is kept too
+        assert.ok(Math.abs(at.letters) < 1, `at ${width}: the Letters' top settled ${at.letters}px from the window's top (scrollY ${at.y})`);
+        assert.ok(at.hero < 1, `at ${width}: ${at.hero}px of the hero still showing above the Letters`);
+      } finally { await p.close(); }
+    }
+  });
+}
+
+test("POS-1911 · only the Letters land flush: every other landing section still lands 12px down the window", { skip: SKIP }, async () => {
+  await setup();
+  const p = await openPage(browser, base, "/", { width: 1440 });
+  try {
+    const margins = await p.evalJs(`Object.fromEntries([...document.querySelectorAll(".pm-landing section[id]")].map((e) => [e.id, getComputedStyle(e).scrollMarginTop]))`);
+    assert.deepEqual(margins, { letters: "0px", homes: "12px", world: "12px", sparks: "12px", "join-postmark": "12px" });
+    await p.evalJs(`location.hash = "#homes"`);
+    await p.until(`location.hash === "#homes"`, "the hash");
+    await p.until(`Math.abs(document.getElementById("homes").getBoundingClientRect().top - 12) < 1`, "the Homes 12px down the window, as before");
+  } finally { await p.close(); }
 });
