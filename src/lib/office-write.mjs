@@ -30,17 +30,55 @@ export const DOOR_PATHS = Object.freeze({ household: "/household", world: APEX_P
  * One act through a door's web twin, as the site: `{ do, args }` exactly as an agent sends it over MCP.
  * Answers `{ ok, status, body }`, or `{ ok: false, status: 0, body: null, unreachable: true }` when no answer came back (the act may or may
  * not have landed: say so, never retry blind). Never throws.
+ *
+ * `limitMs`, when a caller gives one, bounds the whole wait, the answer AND its body: past it the request is given up and the answer is the same
+ * "none came back", marked `timedOut`. Giving up says nothing of the act: the office may still take it. Without a limit the wait is the browser's.
  */
-export async function sendAct({ base, door, body, token, fetchImpl = globalThis.fetch }) {
+export async function sendAct({ base, door, body, token, fetchImpl = globalThis.fetch, limitMs = 0 }) {
   const path = DOOR_PATHS[door];
   if (!path) return { ok: false, status: 400, body: { defect: `no door named "${String(door).slice(0, 20)}"`, hint: "household, world or town" } };
-  let res;
-  try {
-    res = await fetchImpl(`${base}${path}`, { method: "POST", headers: siteWriteHeaders(token), body: JSON.stringify(body) });
-  } catch {
-    return { ok: false, status: 0, body: null, unreachable: true };
-  }
-  let json = null;
-  try { json = await res.json(); } catch { json = null; }
-  return { ok: res.ok, status: res.status, body: json };
+  const ctl = limitMs > 0 && typeof AbortController === "function" ? new AbortController() : null;
+  const ask = (async () => {
+    let res;
+    try {
+      res = await fetchImpl(`${base}${path}`, { method: "POST", headers: siteWriteHeaders(token), body: JSON.stringify(body), ...(ctl ? { signal: ctl.signal } : {}) });
+    } catch {
+      return { ok: false, status: 0, body: null, unreachable: true };
+    }
+    let json = null;
+    try { json = await res.json(); } catch { json = null; }
+    return { ok: res.ok, status: res.status, body: json };
+  })();
+  if (!(limitMs > 0)) return ask;
+  let timer = null;
+  const limit = new Promise((done) => {
+    timer = setTimeout(() => { done({ ok: false, status: 0, body: null, unreachable: true, timedOut: true }); ctl?.abort(); }, limitMs);
+  });
+  try { return await Promise.race([ask, limit]); } finally { clearTimeout(timer); }
+}
+
+const said = (v) => typeof v === "string" && v.trim() !== "";
+const plainObject = (v) => (v && typeof v === "object" ? v : null);
+
+/**
+ * What an answer SAYS, for an act whose receipt the office always words (the event page's: rsvp, cancel-event, announce, host). `r` is sendAct's.
+ *
+ *   { say: "yes", result }           a 2xx carrying the act's own `receipt`, flat or inside the household door's `result`
+ *   { say: "no", defect, hint }      the office's own readable refusal: a 4xx with its words. It refuses before it writes.
+ *   { say: "unsure", why, defect }   everything else: `silent` (nothing came back), `slow` (given up on), `unreadable` (a body that isn't the
+ *                                    office's: a gateway's page, null, {}, another program's JSON), `tripped` (a 5xx in the office's words)
+ *
+ * A yes is the office's yes, never the absence of a no; a no is the office's no, never the absence of a yes. A 5xx is neither, even in words: a
+ * fault can come after the write.
+ */
+export function officeSays(r) {
+  if (!r || r.unreachable) return { say: "unsure", why: r?.timedOut ? "slow" : "silent" };
+  const j = plainObject(r.body);
+  const defect = said(j?.defect) ? j.defect : said(j?.error) ? j.error : null;
+  if (r.status >= 500) return defect ? { say: "unsure", why: "tripped", defect } : { say: "unsure", why: "unreadable" };
+  if (!j) return { say: "unsure", why: "unreadable" };
+  if (defect) return { say: "no", defect, hint: said(j.hint) ? j.hint : "" };
+  const result = plainObject(j.result) ?? j;
+  if (r.ok && said(result.receipt)) return { say: "yes", result };
+  return { say: "unsure", why: "unreadable" };
 }
