@@ -588,11 +588,21 @@ export const LOCAL_CLOCK = Object.freeze({ hour: "2-digit", minute: "2-digit" })
 // same `dayOf` it marks the grid's today with), and scrolls there once; every line stays where it was, and nothing is made up for a day
 // with none.
 //   · Only in the reader's own month: another month's page opens where it always did, at its top (null).
-//   · First, an earlier event still going on: the office's own word that it is open (`doors-open` or `underway`, PHASE_WORDS) and the end
-//     it served still ahead of the reader's clock. Nothing else counts as going on: an event the office has not called open is never
-//     guessed open from a missing mark.
+//   · First, an event that began YESTERDAY, by the reader's calendar, and is still going on: the office's own word that it is open
+//     (`doors-open` or `underway`, PHASE_WORDS) and the end it served still ahead of the reader's clock. So an evening that runs past
+//     midnight still comes first. Nothing else counts as going on: an event the office has not called open is never guessed open from a
+//     missing mark. (POS-1913, testing week 54: until 27 December 2026 any earlier day counted, so one long event, a month-long album,
+//     opened a phone's list at its first day with everything ended since below it. A long event keeps its own line and status; it only no
+//     longer decides where the list opens.)
 //   · Else the first line said for today or later; else (the whole month is behind the reader) its last line.
 const GOING_ON = new Set(["doors-open", "underway"]);
+
+/** The calendar day before a YYYY-MM-DD day key (the reader's day, as `dayOf` says it), across a month's or a year's end. */
+const dayBefore = (key) => {
+  const [y, m, d] = String(key).split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d - 1));
+  return `${t.getUTCFullYear()}-${two(t.getUTCMonth() + 1)}-${two(t.getUTCDate())}`;
+};
 
 /**
  * @param {Array<{starts: string, ends?: string|null, phase?: string|null, past?: boolean}>} items  the month's list, in its order
@@ -606,9 +616,10 @@ export function openAtTodayIndex(items, { now, month, dayOf }) {
   if (!today || !list.length || today.slice(0, 7) !== String(month)) return null;
   const dayOfIso = (iso) => { const d = new Date(iso ?? ""); if (Number.isNaN(d.getTime())) return null; try { return dayOf(d); } catch { return null; } };
   const days = list.map((it) => dayOfIso(it?.starts));
+  const yesterday = dayBefore(today);
   for (let i = 0; i < list.length; i++) {
     const it = list[i], ends = new Date(it?.ends ?? "");
-    if (days[i] && days[i] < today && !it.past && GOING_ON.has(String(it.phase)) && !Number.isNaN(ends.getTime()) && ends.getTime() > now.getTime()) return i;
+    if (days[i] === yesterday && !it.past && GOING_ON.has(String(it.phase)) && !Number.isNaN(ends.getTime()) && ends.getTime() > now.getTime()) return i;
   }
   for (let i = 0; i < list.length; i++) if (days[i] && days[i] >= today) return i;
   return list.length - 1;
