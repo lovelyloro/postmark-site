@@ -105,6 +105,8 @@ function office(method, path, body, opts) {
       // second receipt can be lost like a first one. "never": the line is dropped before the office has it)
       const turn = opts.turns.shift();
       if (turn) {
+        // "door": turned away before the office looks for the key (a sign-in that ran out), so it says nothing of an earlier try
+        if (turn.end === "door") return turn.gate.then(() => [401, { error: "bounce", code: 401, defect: "your sign-in has run out" }]);
         const spent = opts.spent.has(key), lands = !spent && (turn.end === "said" || turn.end === "lost");
         if (lands) { opts.spent.add(key); opts.landed.push(env.args?.text); }
         const back = turn.end === "lost" || turn.end === "never" ? ["drop"] : spent ? [200, { did: "say", result: { spoke: true, duplicate: true, nonce: key } }]
@@ -296,6 +298,45 @@ test("1440: two lines out at once, every pair of ends, in either order: followed
       if ((await box()).line !== null) await p.key("Escape", "Escape", 27);
     }
     assert.equal(n, 64);
+  } finally { await p.close(); }
+});
+
+// AND ONE TRY AFTER ANOTHER (Bevel's case): the first is answered, or lost, before the second goes; the second is turned away at the door, refused, or
+// lost; another line is typed while it waits, or not. A line that may have landed is never called unsaid, and followed, it is said exactly once.
+test("1440: one try after another, every pair of ends, with another line typed or not: a lost answer stays unsure until a receipt (say-once.mjs)", { skip: SKIP, timeout: 300_000 }, async () => {
+  const p = await openPage(await ready(), base, { width: 1440, height: 900, mobile: false, actAs: "moss-tern" });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const box = () => p.evalJs(`({ line: ${Q.line}?.value ?? null, all: ${Q.said}?.textContent ?? "" })`);
+  const enter = () => p.key("Enter", "Enter", 13);
+  const open = async () => { if (!(await p.evalJs(`!!${Q.chat}`))) { await p.press(Q.saySlot, "the SAY seat"); await p.until(Q.chat, "the line"); } };
+  try {
+    await openHumanSay(p); await wait(1500); await p.key("Escape", "Escape", 27);
+    let n = 0;
+    for (const one of ["lost", "never", "refused", "door"]) for (const two of ["door", "refused", "lost", "never"]) for (const typed of [false, true]) {
+      const at = `${one}, then ${two}${typed ? ", another line typed" : ""}`, A = `Run ${++n} a.`, B = `Run ${n} b.`; let go;
+      p.opts.landed.length = 0;
+      p.opts.turns = [{ end: one, gate: Promise.resolve() }, { end: two, gate: new Promise((r) => { go = r; }) }];
+      await open(); await p.type(A); await enter();
+      await p.until(`${Q.line}?.value === ${JSON.stringify(A)} && !!${Q.said}`, `${at}: the line is back`);
+      await enter(); for (let i = 0; i < 100 && p.opts.turns.length; i += 1) await wait(20);
+      assert.equal(p.opts.turns.length, 0, `${at}: sent again`);
+      if (typed) { await open(); await p.type(B); }
+      go();
+      const mayHaveLanded = [one, two].some((e) => e === "lost" || e === "never");
+      if (one === "lost" && two === "refused") {                                  // the office reads the spent key first: this one is the receipt
+        await p.until(typed ? `!${Q.said}?.textContent.includes(${JSON.stringify(A)})` : `!${Q.chat} || ${Q.line}?.value === ""`, `${at}: settled by the receipt`);
+      } else {
+        await p.until(typed ? `${Q.said}?.textContent.includes(${JSON.stringify(A)})` : `${Q.line}?.value === ${JSON.stringify(A)} && !!${Q.said}`, `${at}: told`);
+        const told = (await box()).all;
+        if (mayHaveLanded) { assert.match(told, typed ? /may not have been said/ : /^Not sure that was said/, `${at}: ${told}`); assert.doesNotMatch(told, /wasn't said:/, at); }
+        else { assert.match(told, typed ? /wasn't said:/ : /^(your sign-in has run out|the reed ring is quiet)/, `${at}: a plain refusal stays one: ${told}`); }
+      }
+      // follow it: whatever the box holds is sent as it stands, until nothing is
+      for (let i = 0; i < 5; i += 1) { await wait(250); const now = await box(); if (!now.line) break; await enter(); await wait(250); }
+      assert.deepEqual([...p.opts.landed].sort(), typed ? [A, B] : [A], `${at}: each said exactly once`);
+      if ((await box()).line !== null) await p.key("Escape", "Escape", 27);
+    }
+    assert.equal(n, 32);
   } finally { await p.close(); }
 });
 

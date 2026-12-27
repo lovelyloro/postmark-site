@@ -25,9 +25,10 @@ export function newSayKey(c = globalThis.crypto) {
  * words, its voice, its shoulder, the line it answers) is sent again, another for a say that differs in any of them. EACH SAY HAS ITS OWN: a second say
  * sent while the first still waits neither takes nor clears the first one's key.
  * `answered(nonce, outcome)` is called ONCE for every try that was `keyed`, whatever came back, and answers what is known of the SAY by now, which can be
- * more than this one answer tells when two tries of it were out at once:
+ * more than this one answer tells when it was tried more than once:
  *   · it is "said" once ANY try's receipt has come, however this one ended (the office says a key's words once);
- *   · else it is "unsure" while a try that was out beside this one is unsure: one try's refusal does not unsay another's lost answer;
+ *   · else it is "unsure" once ANY try's answer was lost, beside this one or before it: a refusal judges the try it answers, never an earlier one (a
+ *     sign-in that ran out is refused before the office looks for the key), so only a receipt settles a say that may have landed;
  *   · else it is what this answer said.
  * A key is let go when its say has landed AND no try of it is still out, so the same words said again on purpose after that are a new say. A refusal
  * spends no key, so its key is kept and need not be.
@@ -39,8 +40,6 @@ export function sayKeeper(mint = newSayKey) {
       const sig = JSON.stringify(payload);
       if (!held.has(sig)) held.set(sig, { nonce: mint(), out: 0, landed: false, lost: false });
       const say = held.get(sig);
-      // a try sent when none is out: the office reads a spent key before anything else, so its refusal, if one comes, is about a say that never landed
-      if (!say.out) say.lost = false;
       say.out += 1;
       return { ...payload, nonce: say.nonce };
     },

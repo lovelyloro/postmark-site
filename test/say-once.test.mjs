@@ -83,9 +83,20 @@ test("two tries of one say out at once: what is known of it is the best that is 
   const k = sayKeeper(counter()), n = k.keyed(SAY).nonce; k.keyed(SAY); k.answered(n, "said");
   assert.equal(k.keyed(SAY).nonce, n); k.answered(n, "unsure"); assert.equal(k.answered(n, "unsure"), "said");
   assert.notEqual(k.keyed(SAY).nonce, n, "all answered: said again on purpose, it is new");
-  // one after the other, not at once: a refusal after a lost answer is the office's last word (it reads a spent key first)
-  const q = sayKeeper(counter()), m = q.keyed(SAY).nonce; q.answered(m, "unsure"); q.keyed(SAY);
-  assert.equal(q.answered(m, "refused"), "refused");
+});
+
+test("one try after another, every run of three ends: once an answer was lost, only a receipt settles the say; a refusal judges its own try", () => {
+  const ends = ["said", "refused", "unsure"];
+  for (const a of ends) for (const b of ends) for (const c of ends) {
+    const k = sayKeeper(counter()); let lost = false, first = null;
+    for (const end of [a, b, c]) {
+      const n = k.keyed(SAY).nonce;
+      if (first) assert.equal(n, first, `${a}, ${b}, ${c}: the same say, the same key, until it lands`);
+      if (end === "unsure") lost = true;
+      assert.equal(k.answered(n, end), end === "said" ? "said" : lost ? "unsure" : "refused", `${a}, ${b}, ${c}: at ${end}`);
+      first = end === "said" ? null : n; if (end === "said") lost = false;
+    }
+  }
 });
 
 test("a line the box no longer holds is told by its words, and by the door's reason when it gave one", () => {
