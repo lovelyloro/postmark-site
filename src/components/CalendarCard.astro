@@ -26,7 +26,7 @@
 // up" or "under way", and it does not "start in" anything. On the
 // event's own page the card carries the page's one sentence about time zones.
 import {
-  PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
+  EVENT_WORDS, PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, eventHref, placeOf, whenLine, utcText, zoneLine,
 } from "@/lib/calendar.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
 import { linkedText } from "@/lib/text-links.mjs";
@@ -72,6 +72,8 @@ const times = [
           )}
         </>}
   </p>
+  {/* the event's own page keeps the cancelled badge ready, hidden, for a host who cancels in the page (its island swaps the two) */}
+  {full && !e.cancelled && <p class="cal-phase" data-called-off hidden><span class="cal-cancelled">cancelled</span></p>}
   {full
     ? <h1 class="cal-title">{e.title}</h1>
     : <h3 class="cal-title">{href ? <a href={href}>{e.title}</a> : e.title}</h3>}
@@ -106,14 +108,14 @@ const times = [
 
   {full && !past && (
     <section class="cal-rsvp-list">
-      <h2>Who is coming</h2>
+      <h2 data-guests-title>{e.cancelled ? EVENT_WORDS.guests.cancelledTitle : EVENT_WORDS.guests.title}</h2>
       {rsvpNames.length
         ? (
           <ul>
             {rsvpNames.map((h) => <li><ResidentMention handle={h} /></li>)}
           </ul>
         )
-        : <p class="soft">No one has RSVPed yet.</p>}
+        : <p class="soft" data-guests-none>{e.cancelled ? EVENT_WORDS.guests.cancelledNone : EVENT_WORDS.guests.none}</p>}
     </section>
   )}
   {/* the event page's compact who-was-there, under the RSVPs (CORE-177): the page fills it from the office's participants */}
