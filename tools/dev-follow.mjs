@@ -3,14 +3,14 @@
 //
 // THE LAW (postmark-internal docs/SHIPPING.md § 2.6, Darko, 2026-11-23): "The frozen release
 // runs on UAT, and dev stays flexible ... Dev keeps following the open train." Two trains are
-// on origin from the Friday freeze until the frozen one ships: the open train, taking new work,
+// on origin from the freeze until the frozen one ships: the open train, taking new work,
 // and the frozen release, which is tested on UAT and takes fixes and take-mains. deploy.yml sent
 // a push to ANY train/** branch to dev, so a fix or a take-main on the frozen train put the
 // frozen release on dev until the open train's next push (POS-1396).
 //
 // THE OPEN TRAIN is the newest train/<year>-w<week>[suffix] among origin's branches: the next
-// train opens from the frozen tip on the night of the freeze (SHIPPING § 2.1), so the frozen
-// release's train is always an older one. This is the office's rule, parsed the same way
+// train opens when the last one closes, Saturday 06:00 UTC (SHIPPING § 2.9), so a train that has
+// closed or frozen is always an older one. This is the office's rule, parsed the same way
 // (postmark-office .github/scripts/dev-follow-lib.mjs: parseTrain, newestTrain, isOpenTrain,
 // POS-1256). A branch not named like a week's train (train/birthday-dev, train/site-lift) is
 // never the open train, so a push to it skips dev too; a PR's own preview is pr-preview.yml's.
