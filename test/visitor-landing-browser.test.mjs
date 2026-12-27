@@ -104,7 +104,9 @@ async function openPage(b, base, path, { width, height = 900, touch = false, sig
     await S("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: vk, text: text || undefined, modifiers: shift ? 8 : 0 });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers: shift ? 8 : 0 });
   };
-  const centre = (selector) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect();
+  // the element is brought to the middle AT ONCE, even where the town's smooth scroll is on (POS-1911's motion "no-preference"): a smooth
+  // scroll still moving would carry the element away from the point measured here before the press lands
+  const centre = (selector) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const b = e.getBoundingClientRect();
     const x = b.left + b.width / 2, y = b.top + b.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
   const tap = async (selector) => {
     const c = await centre(selector);
