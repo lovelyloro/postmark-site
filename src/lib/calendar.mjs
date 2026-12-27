@@ -155,11 +155,14 @@ export function participantsOf(ev) {
  *
  * `before` is the office's phase word "announced" (its doors have not opened, and the evidence is only served once they have); it
  * is never worked out from a clock. A missing `evidence` on any other phase is UNAVAILABLE, not empty: the office did not serve it.
+ *
+ * `after` is the past layout: the phase "ended", or `over`, the page's word that a CANCELLED event has ended too (isOver, below), because a
+ * cancelled event's phase stays "cancelled" for good (office POS-1655) and never says so itself.
  */
-export function eventSections(event) {
+export function eventSections(event, { over = false } = {}) {
   const phase = String(event?.phase ?? "");
   const ev = isObj(event?.evidence) ? event.evidence : null;
-  const after = phase === "ended";
+  const after = phase === "ended" || over;
   const cancelled = Boolean(event?.cancelled);
   const out = { after, cancelled, phase };
   if (cancelled) {
@@ -289,6 +292,16 @@ export const EVENT_WORDS = Object.freeze({
     unknown: "The gallery couldn't be read just now, so this page cannot say whether it is empty.",
     sofar: "These are the sparks so far; the event is still on.",
     unsure: "The office did not say whether this is every spark, so it may not be all of them.",
+  },
+  // the announcements box with nothing in it: "yet" and "while the event is on" are only true before it is over, or cancelled
+  announcements: {
+    none: "No announcements yet. While the event is on, the host's announcements are also pinned at its place.",
+    noneOver: "No announcements were made.",
+  },
+  // the card's guest list: a cancelled event still to end keeps it (its RSVPs can still be taken back), but nobody is coming
+  guests: {
+    title: "Who is coming", none: "No one has RSVPed yet.",
+    cancelledTitle: "Who had RSVPed", cancelledNone: "No one had RSVPed.",
   },
   past: {
     title: "Past events",
@@ -495,12 +508,33 @@ export function referenceInstant(calendar, now = new Date()) {
 // the office lists it as ended (the calendar's `ended` group, or the lasting list, which holds only ended events). A grid entry carries it
 // as `past`, and the month draws it greyed, as calendars do.
 
-/** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
-export function calendarEvents(calendar, events) {
-  const ended = new Set([
+/** The ids the office lists as ended: the calendar's `ended` group, and the lasting list, which holds only ended events. */
+export function endedIds(calendar, events) {
+  return new Set([
     ...(Array.isArray(calendar?.ended) ? calendar.ended : []),
     ...(Array.isArray(events?.past?.events) ? events.past.events : []),
   ].map((e) => e?.id));
+}
+
+/**
+ * Is this event over? Its phase is "ended", or it was CANCELLED and the office lists it as ended (`ended`, from endedIds). Since office
+ * POS-1655 a cancelled event reads `phase: "cancelled"` before and after its end, so its phase alone never makes it a past event. The page
+ * and the Past events list both ask this, so the two can't disagree. By the office's word, never by a clock.
+ */
+export const isOver = (e, ended) => e?.phase === "ended" || (Boolean(e?.cancelled) && ended.has(e?.id));
+
+/** The events that are over, newest end first: the rows of /events/. */
+export function pastEvents(calendar, events) {
+  const ended = endedIds(calendar, events);
+  return allEventViews(calendar, events).filter((e) => isOver(e, ended)).sort((a, b) => String(b.ends).localeCompare(String(a.ends)));
+}
+
+/** A past event's row, in words before its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled event says so. */
+export const pastRowWords = (e) => `hosted by ${e?.host} · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
+
+/** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
+export function calendarEvents(calendar, events) {
+  const ended = endedIds(calendar, events);
   return allEventViews(calendar, events).map((e) => ({ ...e, past: e.phase === "ended" || ended.has(e.id) }));
 }
 

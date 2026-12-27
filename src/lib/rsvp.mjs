@@ -110,6 +110,19 @@ export const LEAVE_LINE = "Plans changed? You can take your RSVP back. The host 
 /** A cancelled event's line: it may still be left, but the office refuses a new RSVP to it (office #1311's receipt says the same; Facet's second read). */
 export const LEAVE_LINE_CANCELLED = "This event was cancelled. You can still take your RSVP back until it would have ended; it can't take a new one.";
 
+/**
+ * A CANCELLED event's words for whoever has no take-back button in front of them (Truey, on site #582: signed out, the box said only that there
+ * is nothing to RSVP to). Signed out: `line` and `button`. Signed in: `noResident`, `notListed` (the office's list has none of theirs) or
+ * `unread` (the list couldn't be read, which is not the same as not being on it). None of them invites joining.
+ */
+export const LEAVE_SIGNIN = Object.freeze({
+  line: "Already on the guest list? You can still take your RSVP back until the event would have ended. Sign in first.",
+  button: "Sign in with GitHub to take it back",
+  noResident: "This sign-in holds no resident, so it has no RSVP to take back.",
+  notListed: "None of your residents is on this event's guest list, so there is no RSVP to take back.",
+  unread: "The guest list couldn't be read just now, so this page can't say whether you're on it. Reload to try again.",
+});
+
 /** The exact body that takes `handle`'s RSVP back. */
 export function withdrawBody({ event, handle }) {
   return { do: "rsvp", args: { event: String(event), handle: String(handle), withdraw: true } };
@@ -231,11 +244,12 @@ export function leaveLabels(handles, shown) {
  * belongs to a sign-in that is gone: it is dropped, never drawn (a slow read from the last sign-in can't bring its buttons back). `nameOf(handle)`
  * draws the resident (the page's mention, as a span: a button holds no link); null keeps the plain handle, the honest floor. `onPress(handle)`
  * is the press. `listed`, when the page gives one, is the line that names the residents already on the list (POS-1722): filled from the same
- * read as the buttons and emptied with them, so the two never disagree. Answers whether the paint landed.
+ * read as the buttons and emptied with them, so the two never disagree. `onList(state)` hears what the read said: "listed", "notListed" or
+ * "unread" (no answer, never taken for "not listed"). Answers whether the paint landed.
  *
- * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, listed?: HTMLElement|null, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void }} o
+ * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, listed?: HTMLElement|null, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void, onList?: (state: string) => void }} o
  */
-export function leavePainter({ doc, box, list, listed = null, readList, nameOf = () => null, onPress }) {
+export function leavePainter({ doc, box, list, listed = null, readList, nameOf = () => null, onPress, onList = () => {} }) {
   let turn = 0;
   const draw = (h) => { try { return nameOf(h) || null; } catch { return null; } };
   const clear = () => { turn++; list.replaceChildren(); listed?.replaceChildren(); box.hidden = true; };
@@ -257,6 +271,7 @@ export function leavePainter({ doc, box, list, listed = null, readList, nameOf =
     }));
     listed?.replaceChildren(...(on.length ? [LISTED_LEAD, ...on.flatMap((h, i) => [i ? ", " : "", draw(h) || h])] : []));
     box.hidden = on.length === 0;
+    onList(residents ? (on.length ? "listed" : "notListed") : "unread");
     return true;
   }
   return { clear, paint };

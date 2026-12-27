@@ -11,11 +11,10 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 import PageFreshness from "@/components/PageFreshness.astro";
 import calendar from "@/data/postmark/calendar.json";
 import eventsData from "@/data/postmark/events.json";
-import { EVENT_WORDS, allEventViews, eventHref, utcText } from "@/lib/calendar.mjs";
+import { EVENT_WORDS, eventHref, pastEvents, pastRowWords, utcText } from "@/lib/calendar.mjs";
 
-const ended = allEventViews(calendar, eventsData)
-  .filter((e) => e.phase === "ended")
-  .sort((a, b) => String(b.ends).localeCompare(String(a.ends)));
+// a cancelled event whose time has passed is here too, and its row says it was cancelled (calendar.mjs § isOver, pastRowWords)
+const ended = pastEvents(calendar, eventsData);
 const read = eventsData?.past?.read ?? "absent";
 const next = eventsData?.past?.next ?? null;
 ---
@@ -40,7 +39,7 @@ const next = eventsData?.past?.next ?? null;
           {ended.map((e) => (
             <li class="evl-item pm-paper" data-event={e.id}>
               <a class="evl-title" href={eventHref(e.id)}>{e.title}</a>
-              <span class="evl-meta">hosted by {e.host} · ended <time datetime={e.ends} title={`${e.ends} (UTC)`}>{utcText(e.ends)}</time></span>
+              <span class="evl-meta">{pastRowWords(e)}<time datetime={e.ends} title={`${e.ends} (UTC)`}>{utcText(e.ends)}</time></span>
             </li>
           ))}
         </ol>
@@ -60,7 +59,7 @@ const next = eventsData?.past?.next ?? null;
   <script>
     // Older events, from the office's own continuation: the button asks `before` exactly as the office served it, and what it draws
     // is text. A refusal or a failure says so and leaves the list as it was.
-    import { eventHref, utcText } from "@/lib/calendar.mjs";
+    import { eventHref, pastRowWords, utcText } from "@/lib/calendar.mjs";
     import { officeBase } from "@/lib/auth.mjs";
     const more = document.querySelector("[data-past-more]");
     const btn = more?.querySelector("[data-past-more-btn]");
@@ -83,7 +82,7 @@ const next = eventsData?.past?.next ?? null;
             if (!e?.id || have.has(e.id) || !eventHref(e.id)) continue;
             const li = document.createElement("li"); li.className = "evl-item pm-paper"; li.dataset.event = e.id;
             const a = document.createElement("a"); a.className = "evl-title"; a.href = eventHref(e.id); a.textContent = String(e.title ?? e.id);
-            const m = document.createElement("span"); m.className = "evl-meta"; m.textContent = `hosted by ${e.host} · ended ${utcText(e.ends)}`;
+            const m = document.createElement("span"); m.className = "evl-meta"; m.textContent = pastRowWords(e) + utcText(e.ends);
             li.append(a, m); ol.append(li);
           }
           if (body.next?.before) { before = body.next.before; btn.disabled = false; say(""); }
