@@ -817,6 +817,31 @@ test("a lost say's key is that say's alone: changed words are a new say, and the
   } finally { await p.close(); }
 });
 
+test("a lost say sent again and turned away (at the sign-in, or by the office's own refusal) is still 'not sure', with the reason; followed, it is said once", async () => {
+  const { b, base } = await boot();
+  for (const [how, words] of [["say401", "not signed in"], ["refuseSay", "you just spoke"]]) {
+    const state = { live: [thread()], lose: "fail" };
+    const p = await openPage(b, base, { office: makeOffice(state) });
+    try {
+      await p.until(SAY, "the speak box");
+      await sendSay(p, "light them");
+      await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "unsure");
+      // the office turns this try away before it looks for the key, so its answer says nothing of the first try
+      const spent = state.spent; state.lose = null; state.spent = new Set(); state[how] = true;
+      await p.evalJs(`document.querySelector("[data-say-form]").requestSubmit(); true`);
+      await p.until(`(() => { const n = document.querySelector("[data-say-bounce]"); return !n.hidden && n.textContent.includes(${JSON.stringify(words)}); })()`, `${how}: the reason for this try`);
+      assert.ok((await p.evalJs(NOTE)).startsWith(SAY_WORDS.unsureVerdict), `${how}: and the line is still not known to be unsaid`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "light them", `${how}: the words are kept`);
+      state.spent = spent; state[how] = false; state.said.length = 1;
+      await p.evalJs(`document.querySelector("[data-say-form]").requestSubmit(); true`);
+      await p.until(`!document.querySelector("[data-say-heard]").hidden`, `${how}: the receipt`);
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-heard]").textContent`), "Said. " + SAY_WORDS.before);
+      assert.equal(state.said.length, 1, `${how}: said once`);
+      assert.equal(new Set(state.keys).size, 1, `${how}: one key for every try`);
+    } finally { await p.close(); }
+  }
+});
+
 test("a lost say that never reached the office is simply said by the second press; a real refusal is still 'Not said.'", async () => {
   const { b, base } = await boot();
   const state = { live: [thread()], lose: "fail" };

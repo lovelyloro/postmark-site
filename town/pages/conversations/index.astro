@@ -3402,7 +3402,12 @@ for (const r of residentRoll as any[]) {
       }
       speaking = false; syncSend(); setStatus("");
       const outcome = sayKeys.answered(keyed.nonce, sayOutcome({ ok: res.ok, status: res.status, body: data }));
-      if (res.status === 401) { boot(); return; }
+      if (res.status === 401) {
+        // turned away at the door, before the office looked for the say's key: an earlier try whose answer was lost may be in the room, and still says so
+        if (outcome === "unsure") showUnsure(data && typeof data.defect === "string" ? data.defect : null);
+        boot();
+        return;
+      }
       if (outcome === "unsure") {
         showUnsure(data && typeof data.defect === "string" ? data.defect : null);
         giveBack();
