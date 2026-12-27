@@ -288,8 +288,11 @@
 @media (max-width:820px){.pm .pm-landing .logo{--mark:26px}.pm .pm-landing .logos{gap:12px 18px;padding:10px 14px}}
 /* the companies' line is the footer's, small, under its legal links (Darko, 2026-11-28: "all the way at the bottom in like small font") */
 .pm .pm-landing footer .aff{display:inline-block;margin-top:10px;font-size:11px;color:var(--muted)}
-/* a link to a section lands with the section's top in view, under the town's header */
+/* a link to a section lands with the section's top in view, 12px down the window. The Letters are the one exception: "See how it works ↓" lands
+   them flush at the top, with none of the hero above (POS-1911, Darko, 13 December 2026: "'see how it works' no longer cleanly scrolls panel 1";
+   until 27 December 2026 the 12px left a strip of the hero showing). The landing's header doesn't stay on the screen, so nothing covers them. */
 .pm .pm-landing [id]{scroll-margin-top:12px}
+.pm .pm-landing #letters{scroll-margin-top:0}
 /* A PRESSED PIN'S NAME SHOWS ONLY WHILE IT IS POINTED AT OR FOCUSED (POS-1440, the Mirror Shard House: "a house's tooltip sits over a
    district's label"). The mockup kept the pressed pin's name up at rest (`.pin.on::after` above), where the Lanternstep House's covered
    the High Ground's; the card beside the map already names the chosen home in its title. Hover shows any pin's name, as in the mockup,
