@@ -169,6 +169,8 @@ const conversations = (threads, closed = []) => ({ now: 1, earshot_m: 60, settle
 function makeOffice(state) {
   return (method, path, body) => {
     if (state.down) return "fail";
+    // (POS-1898: a page of finished rooms read further back, `&before=<cursor>`, when a test gives one: its own body, as the office answers it)
+    if (path.startsWith("/world/conversations?closed=") && /[?&]before=/.test(path) && state.closedPage) return { status: 200, body: state.closedPage(decodeURIComponent(/[?&]before=([^&]+)/.exec(path)[1])) };
     if (path.startsWith("/world/conversations?closed=")) return { status: 200, body: conversations(state.live, state.closed ?? []) };
     // POS-1726: the office's opt-in room read of earlier lines (POS-1232), when a test gives one: { status, body } or "fail"
     // (POS-1898: and which room it asked for, as the second argument, so two rooms on one page can hold two different records)
@@ -1635,13 +1637,15 @@ const twoRooms = (aOver = {}) => [
 const CARD_B = `document.querySelector('[data-thread="${ROOM_B}"]')`;
 const COUNT = (card) => `(() => { const c = ${card}; const w = c.querySelector("[data-room-earlier-words]")?.textContent ?? ""; const m = c.querySelector("[data-room-earlier-more]");
   const holds = /holds (\\d+) statements/.exec(w), newest = /The newest (\\d+) are shown/.exec(w), left = /Show (\\d+) earlier message/.exec(m?.textContent ?? "");
+  const head = /^(\\d+) statements?$/.exec(c.querySelector("[data-c-count]")?.textContent ?? "");
   return { words: w, button: m ? m.textContent : null, holds: holds ? Number(holds[1]) : null, newest: newest ? Number(newest[1]) : null, left: left ? Number(left[1]) : null,
-    rows: c.querySelectorAll(".c-voices .c-voice").length }; })()`;
+    rows: c.querySelectorAll(".c-voices .c-voice").length, header: head ? Number(head[1]) : null }; })()`;
 
 test("POS-1898 · ONE ROOM, ONE HONEST COUNT: two rooms, one whose record is longer than its memory; the memory never claims the room, each press's count is that room's shown plus left, and a poll keeps it", async () => {
   const { b, base } = await boot(false);
   const state = { live: twoRooms(), roomVoices: (before, room) => (room === ROOM ? recordPage(ROOM, RECORD_A, 54, 10, before) : room === ROOM_B ? recordPage(ROOM_B, RECORD_B, 24, 5, before) : { status: 404, body: { error: "bounce", code: 404 } }) };
-  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 900 });
+  // (no pin an earlier test left in this run's shared profile: room A is drawn where its answer puts it, live and then finished)
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 900, init: PIN_FRESH });
   try {
     await p.until(`!!${MORE} && !!${CARD_B}?.querySelector("[data-room-earlier-more]")`, "both rooms, each with its one button");
     // 2: before any press, each room's count is its memory's, and says so
@@ -1650,6 +1654,7 @@ test("POS-1898 · ONE ROOM, ONE HONEST COUNT: two rooms, one whose record is lon
     assert.equal(bb.words, "This office's memory holds 24 statements from this room. The newest 14 are shown here; the 10 said before them are not shown yet.");
     assert.equal(/This room holds/.test(a.words + bb.words), false, "no memory count claims the whole room");
     assert.deepEqual([a.button, bb.button], ["Show 20 earlier messages", "Show 10 earlier messages"]);
+    assert.deepEqual([a.header, bb.header], [34, 24], "each header counts what its sentence counts");
     assert.deepEqual(reads(state), [], "nothing read before a press: no count is asked for");
     // 1 and 3: the first press brings room A's record, and its count becomes the record's: shown plus left, the same number in the words and the button
     await p.evalJs(`${MORE}.click(); true`);
@@ -1658,12 +1663,13 @@ test("POS-1898 · ONE ROOM, ONE HONEST COUNT: two rooms, one whose record is lon
     assert.equal(a.words, "This room holds 54 statements. The newest 24 are shown here; the 30 said before them are not shown yet.", "THE FALSIFIER: the record's total, said as the room's");
     assert.equal(a.button, "Show 30 earlier messages");
     assert.equal(a.holds, a.rows + a.left, "this room holds = what's shown + what the button says is left");
-    assert.deepEqual(await p.evalJs(COUNT(CARD_B)), bb, "room B is untouched: its words, its button and its lines are its own");
+    assert.equal(a.header, 54, "THE FALSIFIER (the lead's review of site 749): the header takes the room's count at once, not 34 beside 54 until a poll");
+    assert.deepEqual(await p.evalJs(COUNT(CARD_B)), bb, "room B is untouched: its words, its button, its header and its lines are its own");
     // the next press: the button goes down by what was just shown, and the room's count stays the record's
     await p.evalJs(`${MORE}.click(); true`);
     await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "room A's second earlier page");
     a = await p.evalJs(COUNT(CARD));
-    assert.deepEqual([a.holds, a.newest, a.left, a.rows], [54, 34, 20, 34], "54 still; 10 more shown, 10 fewer left");
+    assert.deepEqual([a.holds, a.newest, a.left, a.rows, a.header], [54, 34, 20, 34, 54], "54 still, in the words and the header; 10 more shown, 10 fewer left");
     // a quiet poll: the list still says 34 from memory, and the room keeps the record's 54
     await p.poll();
     await new Promise((ok) => setTimeout(ok, 400));
@@ -1674,18 +1680,78 @@ test("POS-1898 · ONE ROOM, ONE HONEST COUNT: two rooms, one whose record is lon
     await p.poll();
     await p.until(`${ROWS}.length === ${FLAT.length + 21}`, "the new line beside every line shown");
     a = await p.evalJs(COUNT(CARD));
-    assert.deepEqual([a.holds, a.left, a.rows], [55, 20, 35], "the record's 54 and the one line said since; never the memory's 35");
+    assert.deepEqual([a.holds, a.left, a.rows, a.header], [55, 20, 35, 55], "the record's 54 and the one line said since, in the words and the header; never the memory's 35");
     // room B, pressed: its own record's count, never room A's
     await p.evalJs(`${CARD_B}.querySelector("[data-room-earlier-more]").click(); true`);
     await p.until(`${CARD_B}.querySelectorAll(".c-voices .c-voice").length === 19`, "room B's first earlier page");
     bb = await p.evalJs(COUNT(CARD_B));
     assert.equal(bb.words, "This room holds 24 statements. The newest 19 are shown here; the 5 said before them are not shown yet.", "room B's count is room B's");
     assert.equal(bb.holds, bb.rows + bb.left);
-    assert.equal((await p.evalJs(COUNT(CARD))).holds, 55, "and room A's stays its own");
+    assert.equal(bb.header, 24, "and its header");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.header], [55, 55], "and room A's stays its own");
+    // room A goes quiet: its card is made again in the finished list (card replacement), and it still counts what the page holds for it
+    const quiet = twoRooms({ live: false, voice_count: 35, latest: said.at, voices: [...voicesOf().slice(1), said], voices_earlier: { remaining: 21, before_ms: FLAT[1].at_ms, before: FLAT[1].at, note: "this is the office's memory" } });
+    state.live = [quiet[1]]; state.closed = [quiet[0]];
+    // (a poll asked while room B's read is still settling can be folded into the one in flight, so it is asked again until the answer has been painted)
+    const QUIET = `!!document.querySelector('[data-closed] [data-thread="${ROOM}"]')`;
+    for (let i = 0; i < 6 && !(await p.evalJs(QUIET)); i++) { await p.poll(); await new Promise((ok) => setTimeout(ok, 700)); }
+    await p.until(QUIET, "room A's card, made again among the finished rooms");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.left, a.rows, a.header], [55, 20, 35, 55], "a replaced card keeps the room's count, in the words and the header");
+    assert.match(a.words, /^This room holds 55 statements\./);
     // every room read was a reader's press, of the cursor that room's own answer served: no count-only read
     assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(RECORD_A[30].at_ms), String(FLAT[0].at_ms)]);
     assert.deepEqual(state.voiceRooms, [ROOM, ROOM, ROOM_B], "two reads for room A's two presses, one for room B's one");
-  } finally { await p.close(); }
+  } finally { await p.evalJs(PIN_BACK).catch(() => {}); await p.close(); }
+});
+
+// POS-1898, THE SOURCE BELONGS TO THE ROOM (the lead's review of site 749: "a new record-page card is labelled as memory"; the card's words were drawn
+// before paintBox put it in its box, and pinning or a view redraw could change the word without the data changing). A finished room on a page read further
+// back from the record says "This room holds" as it is first drawn, once pinned, after the view redraws it, and after a poll; a page that names no source
+// says it doesn't know, never the record. Invented speech; the pin this test makes is taken away again.
+// (a pin an earlier test left in this run's shared profile is set aside for these pages, and put back after them, so the tests after them start as before)
+const PIN_FRESH = `try { if (!sessionStorage.getItem("pos1898.fresh")) { sessionStorage.setItem("pos1898.pinWas", localStorage.getItem("pm.conversations.pinned") ?? ""); localStorage.removeItem("pm.conversations.pinned"); sessionStorage.setItem("pos1898.fresh", "1"); } } catch (e) { /* about:blank has none */ }`;
+const PIN_BACK = `(() => { try { const was = sessionStorage.getItem("pos1898.pinWas"); if (was) localStorage.setItem("pm.conversations.pinned", was); else localStorage.removeItem("pm.conversations.pinned"); } catch (e) { /* nothing kept */ } return true; })()`;
+const RECORD_BTN = `[...document.querySelectorAll("[data-closed] .c-pager button")].find((x) => x.textContent === "Read earlier conversations from the record")`;
+const olderPage = (source) => ({ now: 1, earshot_m: 60, settlement_since: "2026-11-14T06:00:00.000Z", live: [], pinned: [],
+  closed: [thread({ live: false, voice_count: 64, voices_earlier: { remaining: 50, before_ms: FLAT[0].at_ms, before: FLAT[0].at, note: "pass voices_before" } })],
+  earlier: { ...(source ? { source } : {}), remaining: 0, before: null } });
+
+test("POS-1898 · THE SOURCE BELONGS TO THE ROOM: a finished room on a page read from the record says so as it is drawn, pinned, redrawn for the view and polled; a page that names no source says it doesn't know", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [], closed: [], closedPage: () => olderPage("record") };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 900, init: PIN_FRESH });
+  const RECORD_WORDS = "This room holds 64 statements. The newest 14 are shown here; the 50 said before them are not shown yet.";
+  try {
+    await p.until(`!!${RECORD_BTN}`, "the button that reads the record");
+    await p.evalJs(`${RECORD_BTN}.click(); true`);
+    await p.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"] [data-room-earlier-words]')?.textContent`, "the finished room from the record, drawn");
+    let c = await p.evalJs(COUNT(CARD));
+    assert.equal(c.words, RECORD_WORDS, "THE FALSIFIER: a room drawn before it is put in its box is still the record's");
+    assert.equal(c.header, 64);
+    // pinned: the same card moves to the pinned box; the view's toggle then redraws every room the page holds, the pinned one too
+    await p.evalJs(`${CARD}.querySelector("[data-pin]").click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="${ROOM}"]')`, "the room pinned");
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.until(`${VIEW_BTN}.getAttribute("aria-pressed") === "true"`, "the view redrawn, with circles");
+    c = await p.evalJs(COUNT(CARD));
+    assert.equal(c.words, RECORD_WORDS, "THE FALSIFIER: pinned and redrawn for the view, still the record's");
+    assert.equal(c.header, 64);
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.poll();
+    await new Promise((ok) => setTimeout(ok, 400));
+    assert.equal((await p.evalJs(COUNT(CARD))).words, RECORD_WORDS, "and a poll changes nothing");
+  } finally { await p.evalJs(PIN_BACK).catch(() => {}); await p.close(); }
+  // a page read further back that doesn't say what it was read from: unknown, in the room readers' own words, never the record
+  const vague = { live: [], closed: [], closedPage: () => olderPage(null) };
+  const q = await openPage(b, base, { office: makeOffice(vague), view: "flat", height: 900, init: PIN_FRESH });
+  try {
+    await q.until(`!!${RECORD_BTN}`, "the button that reads the record");
+    await q.evalJs(`${RECORD_BTN}.click(); true`);
+    await q.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"] [data-room-earlier-words]')?.textContent`, "the finished room, drawn");
+    assert.equal((await q.evalJs(COUNT(CARD))).words, "This answer counts 64 statements in this room. The newest 14 are shown here; the 50 said before them are not shown yet.");
+  } finally { await q.evalJs(PIN_BACK).catch(() => {}); await q.close(); }
 });
 
 // Review F1 on site 677: the load's own draw left a landing (the reader's place when the load fired) that the next poll spent, putting the reader back there
