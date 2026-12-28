@@ -913,7 +913,10 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     if (!u.pathname.startsWith("/api/")) return S("Fetch.continueRequest", { requestId }).catch(() => {});
     asked.push(u.pathname + u.search);
     const own = office?.(u.pathname, request);
-    if (own) return json(requestId, own[0], own[1]);
+    // (the Whitefly: an office's answer may also come later (a promise), never come ({ lost: true }), or be somebody else's page ({ code, page }))
+    if (own) return Promise.resolve(own).then((o) => o.lost ? S("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" }).catch(() => {})
+      : "page" in o ? S("Fetch.fulfillRequest", { requestId, responseCode: o.code, responseHeaders: [{ name: "content-type", value: "text/html" }], body: Buffer.from(o.page).toString("base64") }).catch(() => {})
+      : json(requestId, o[0], o[1]));
     if (u.pathname === `/api/calendar/${id}`) return json(requestId, 200, withLateRoom(id, lines));
     if (u.pathname === "/api/world/conversations" && u.searchParams.get("room") === LATE_ROOM && u.searchParams.get("room_voices") === "1")
       return json(requestId, 200, { now: "2026-10-16T00:00:00Z", find: { room: LATE_ROOM, history: "complete", source: "record", room: { id: LATE_ROOM, latest: lines.at(-1).at }, circles: { timeline: [] }, voices: lines, voices_page: { source: "record", order: "oldest first", total: lines.length, served: lines.length, cap: 400, complete: true } } });
@@ -947,7 +950,14 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     for (const nodeId of nodeIds) { const { nodes } = await S("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false }); out.push({ name: nodes[0]?.name?.value ?? "", description: nodes[0]?.description?.value ?? "" }); }
     return out;
   };
-  return { evalJs, until, press, clickAt, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // the Whitefly: a REAL key, and a REAL finger
+  const key = async (k) => { const code = { Tab: 9, Enter: 13, Escape: 27 }[k]; for (const type of ["keyDown", "keyUp"]) await S("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code, ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
+  const tap = async (sel) => {
+    const c = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await S("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [c] }); await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  return { evalJs, until, press, clickAt, asked, shot, called, key, tap, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 const VIEW = `document.querySelector("[data-view-toggle]")`;
 const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
@@ -1376,6 +1386,156 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
   });
 }
 
+// ── THE WHITE-LIE WHITEFLY · AN ANSWER THAT ISN'T CLEAR, ON THE BUILT PAGE ──────────────────────────────────────────────────────────────────
+// The rules and their whole table are test/rsvp.test.mjs. Here the page itself is pressed, by mouse, key and finger, with an INVENTED office that keeps
+// a list and can lose its answers. WHITEFLY_SHOTS (a directory) saves whole frames. CAN FAIL at be318db: "nothing was recorded" for an RSVP that is on
+// the list, "you're on the guest list" for one that isn't, "sending your RSVP…" for good, and the keyboard at the top of the page.
+const F_SHOTS = process.env.WHITEFLY_SHOTS;
+const F_BTNS = "[data-rsvp-leave-btns] button", F_COME = '[data-rsvp-form] button[type="submit"]';
+const F_SAID = `(() => { const r = document.querySelector("[data-rsvp-receipt]"); return !r || r.hidden ? "" : [...r.children].map((c) => c.textContent).join(" | "); })()`;
+const F_NOT_PENDING = `!!document.querySelector("[data-rsvp-receipt]:not([hidden])") && document.querySelector("[data-rsvp-receipt]").dataset.kind !== "pending"`;
+function losingOffice({ on = [], next = [] } = {}) {
+  const o = { on, next, posts: 0, me: 0, meGate: null };
+  o.office = (path, request) => {
+    if (path === "/api/me") { o.me++; return o.meGate?.(o.me) ?? [200, { handles: [N_ADA] }]; }
+    if (path === `/api/calendar/${COMING}`) return [200, { event: { ...eventOf(COMING), rsvps: { total: o.on.length, residents: [...o.on] } } }];
+    if (path !== "/api/household") return null;
+    o.posts++;
+    const { args } = JSON.parse(request.postData), how = o.next.shift() ?? "ok";
+    if (how === "never") return { lost: true };
+    if (how === "page-never") return { code: 200, page: "<html>somebody else's page</html>" };
+    if (args.withdraw && !o.on.includes(args.handle)) return [409, { error: "bounce", defect: `${args.handle} is not on the guest list of "${COMING}"`, hint: "there is nothing to take back" }];
+    o.on = args.withdraw ? o.on.filter((h) => h !== args.handle) : [...new Set([...o.on, args.handle])];
+    if (how === "lost") return { lost: true };
+    if (how === "504") return { code: 504, page: "<html>Gateway Time-out</html>" };
+    const yes = [200, { did: "rsvp", result: { event: COMING, handle: args.handle, act_id: o.posts, ...(args.withdraw ? { withdrawn: true } : { harness: null }), receipt: "invented receipt" } }];
+    return typeof how === "object" ? how.then(() => yes) : yes;
+  };
+  return o;
+}
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · WHITEFLY IN A BROWSER (${width}): a lost or garbled answer is never said as a yes or a no; the page says what the guest list says, and following it gets there`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(chrome);
+    const snap = async (p, name) => { if (F_SHOTS) await p.shot(join(F_SHOTS, `${name}-${width}.png`)); };
+    const open = async (o) => {
+      const p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office: o.office });
+      await p.until(o.on.length ? `!!document.querySelector(${JSON.stringify(F_BTNS)})` : shown(`document.querySelector(${JSON.stringify(F_COME)})`), "the box, signed in");
+      return p;
+    };
+    const fits = async (p, why) => {
+      assert.equal(await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`), true, `${why}: nothing runs off the side`);
+      assert.equal(await p.evalJs(`(() => { const r = document.querySelector("[data-rsvp-receipt]"), c = r.closest("section").getBoundingClientRect(); return [r, ...r.children].every((e) => { const q = e.getBoundingClientRect(); return q.left >= c.left && q.right <= c.right && e.scrollWidth <= e.clientWidth + 1; }); })()`), true, `${why}: the note is whole inside its card`);
+    };
+    try {
+      // I'm coming, and the answer is lost after the office wrote it down
+      let o = losingOffice({ next: ["lost"] }), p = await open(o);
+      await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /^you're on the guest list \| No answer came back from the town, so this page asked for the guest list: ada-listed-test is on it now\./);
+      assert.equal(await p.evalJs(`document.querySelectorAll(${JSON.stringify(F_BTNS)}).length`), 1, "and it can be taken back");
+      assert.equal(await p.evalJs(`document.querySelector("[data-rsvp-receipt]").getAttribute("aria-live")`), "polite", "said out loud, in the page's own status");
+      await fits(p, "landed"); await snap(p, "1-lost-it-landed"); await p.close();
+      // it never arrived: not sure, press again, once on the list
+      o = losingOffice({ next: ["never", "504"] }); p = await open(o);
+      await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /^not sure your RSVP went through \| .*doesn't have ada-listed-test on it yet\. Press “I'm coming” again/);
+      await fits(p, "not sure"); await snap(p, "2-lost-never-arrived");
+      await p.press(F_COME); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "following it gets there, through a 504 page");
+      assert.deepEqual(o.on, [N_ADA], "once"); await p.close();
+      // somebody else's 200 page: not a yes
+      o = losingOffice({ next: ["page-never"] }); p = await open(o);
+      await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /^not sure your RSVP went through \| The town's answer couldn't be read/); await snap(p, "3-garbled-nothing-landed");
+      // the sign-in lapses before the next press: the way back in is shown, and the note about the try nobody could settle stays beside it
+      await p.evalJs(`localStorage.removeItem("pm.oauth.token"); true`); await p.press(F_COME);
+      await p.until(shown(`document.querySelector("[data-rsvp-signin]")`), "the way back in");
+      assert.match(await p.evalJs(F_SAID), /^not sure your RSVP went through/); assert.equal(o.posts, 1, "and nothing was sent"); await p.close();
+      // the same lapse, met by keyboard: Sign in takes it, on both buttons
+      for (const [on, sel] of [[[], F_COME], [[N_ADA], F_BTNS]]) {
+        o = losingOffice({ on }); p = await open(o); await p.evalJs(`localStorage.removeItem("pm.oauth.token"); document.querySelector(${JSON.stringify(sel)}).focus({ focusVisible: true }); true`);
+        await p.key("Enter"); await p.until(`document.activeElement === document.querySelector("[data-rsvp-signin]")`, "the keyboard on Sign in"); assert.equal(o.posts, 0); await p.close();
+      }
+      // a webhook's answer is lost: its secret may have been in it, so the page says that, and how to get a new one
+      o = losingOffice({ next: ["lost"] }); p = await open(o);
+      await p.evalJs(`document.querySelector("[data-rsvp-experimental]").open = true; document.querySelector('[data-rsvp-form] [name="url"]').value = "https://hooks.example.net/invented"; true`);
+      await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      assert.ok((await p.evalJs(F_SAID)).includes(RSVP.WEBHOOK_UNSURE_LINE)); assert.ok((await p.evalJs(F_SAID)).endsWith(RSVP.REBUILD_LINE), "and when the page's own list will show it");
+      await fits(p, "webhook"); await p.close();
+      // taking it back, by finger on the phone and by mouse on the desktop: lost after it landed; the focus isn't dragged anywhere
+      o = losingOffice({ on: [N_ADA], next: ["lost"] }); p = await open(o);
+      await (mobile ? p.tap(F_BTNS) : p.press(F_BTNS)); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /^you're off the guest list \| /); assert.equal(await p.evalJs(`document.querySelectorAll(${JSON.stringify(F_BTNS)}).length`), 0);
+      assert.equal(await p.evalJs(`document.activeElement === document.querySelector("[data-rsvp-receipt]")`), false, "a click or a tap moves no focus");
+      await snap(p, "4-take-back-lost-it-landed"); await p.close();
+      // taking it back by keyboard: not sure keeps the keyboard on the same button; done puts it on the receipt, never at the top of the page
+      o = losingOffice({ on: [N_ADA], next: ["never", "ok"] }); p = await open(o);
+      await p.evalJs(`document.querySelector(${JSON.stringify(F_COME)}).focus({ focusVisible: true })`); await p.key("Tab");
+      assert.equal(await p.evalJs(`document.activeElement.matches(${JSON.stringify(F_BTNS)})`), true, "Tab goes from I'm coming to the take-back");
+      await p.key("Enter"); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /^not sure your RSVP was taken back \| .*still has ada-listed-test on it\. Press the button again/); await snap(p, "5-take-back-never-arrived");
+      assert.equal(await p.evalJs(`document.activeElement.matches(${JSON.stringify(F_BTNS)})`), true, "still on the button it says to press");
+      await p.key("Enter"); await p.until(`${F_SAID}.startsWith("you're off the guest list")`, "taken back");
+      await p.until(`document.activeElement === document.querySelector("[data-rsvp-receipt]")`, "the keyboard is on the receipt");
+      assert.deepEqual(o.on, []); await p.close();
+      // the header's own sign-in read lands while the RSVP is on its way: the same person, so the office's yes is kept
+      let letMe, letPost; const meGate = new Promise((r) => { letMe = r; }), post = new Promise((r) => { letPost = r; });
+      o = losingOffice({ next: [post] }); const held = [];
+      o.meGate = (n) => { const a = [200, { handles: [N_ADA] }]; held.push(n); return n >= 3 ? meGate.then(() => a) : null; };
+      p = await open(o); await p.press(F_COME); await p.until(`document.querySelector("[data-rsvp-receipt]").dataset.kind === "pending"`, "on its way");
+      const lens = `window.__lens = 0; document.addEventListener("pm:lens", () => { window.__lens++; }); true`; await p.evalJs(lens);
+      letMe(); await p.until("window.__lens > 0", "control: the header announced the sign-in mid-press");
+      letPost(); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "the office's yes, not thrown away"); await p.close();
+    } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+
+  test(`BUILT · WHITEFLY, THE HOST'S HALF (${width}): a readable nothing never says cancelled, and the keyboard is never dropped at the top of the page`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(chrome);
+    const answers = [[200, {}], [200, { did: "cancel-event", result: { receipt: "cancelled: invented" } }]];
+    const office = (path) => path === "/api/me" ? [200, { handles: ["readerkeeper-test"] }] : path === `/api/calendar/${COMING}` ? [200, { event: eventOf(COMING) }] : path === "/api/household" ? answers.shift() : null;
+    const p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office });
+    const SAID = `(() => { const r = document.querySelector("[data-host-receipt]"); return r.hidden || r.dataset.kind === "pending" ? "" : r.textContent; })()`;
+    const cancelByKey = async () => {
+      await p.evalJs(`document.querySelector("[data-host-cancel]").focus({ focusVisible: true })`); await p.key("Enter");
+      await p.until(`document.activeElement.matches("[data-host-no]")`, "asked twice"); 
+      await p.evalJs(`document.querySelector("[data-host-yes]").focus({ focusVisible: true })`); await p.key("Enter");
+    };
+    try {
+      await p.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's box");
+      await cancelByKey(); await p.until(`${SAID} !== ""`, "an answer");
+      assert.ok((await p.evalJs(SAID)).startsWith(HOST_WORDS.unreadable), "not cancelled: the office never said so");
+      assert.equal(await p.evalJs(`document.activeElement.matches("[data-host-cancel]")`), true, "the keyboard is back on Cancel, which is offered again");
+      if (F_SHOTS) await p.shot(join(F_SHOTS, `6-host-garbled-${width}.png`));
+      await cancelByKey(); await p.until(`${SAID}.startsWith(${JSON.stringify(HOST_WORDS.done)})`, "cancelled");
+      assert.equal(await p.evalJs(`document.activeElement.matches("[data-host-receipt]")`), true, "the keyboard is on the receipt");
+      // the sign-in runs out while the host is writing: all three acts say so and offer the sign-in, nothing is sent, and the draft comes back with them
+      let sent = 0;
+      const q = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office: (path) => path === "/api/household" ? (sent++, [200, {}]) : office(path) });
+      try {
+        await q.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's box");
+        const SIGN = `document.querySelector("[data-host-signin]")`, TEXT = `document.querySelector("[data-host-text]")`;
+        await q.evalJs(`${TEXT}.value = "Bring a spoon"; window.keptToken = localStorage.getItem("pm.oauth.token"); localStorage.removeItem("pm.oauth.token"); true`);
+        for (const sel of ["[data-host-send]", "[data-host-move-btn]", "[data-host-yes]"]) {
+          if (sel === "[data-host-move-btn]") await q.evalJs(`document.querySelector("[data-host-when]").value = "2099-01-01T10:00"; true`);
+          if (sel === "[data-host-yes]") await q.press("[data-host-cancel]");
+          await q.evalJs(`document.querySelector("[data-host-receipt]").replaceChildren(); ${SIGN}.hidden = true; document.querySelector(${JSON.stringify(sel)}).focus({ focusVisible: true }); true`); await q.key("Enter");
+          await q.until(shown(SIGN), `the sign-in after ${sel}`);
+          assert.ok((await q.evalJs(`document.querySelector("[data-host-receipt]").textContent`)).startsWith(HOST_WORDS.lapsed.title), sel);
+          assert.equal(await q.evalJs(`document.activeElement === ${SIGN} && !document.querySelector("[data-host-hands]").hidden`), true, `${sel}: the box stays, and the keyboard is on Sign in`);
+        }
+        assert.equal(sent, 0, "nothing was sent");
+        if (F_SHOTS) await q.shot(join(F_SHOTS, `7-host-lapsed-${width}.png`));
+        await q.evalJs(`(() => { const b = document.querySelector("[data-auth-signin]") || document.body.appendChild(Object.assign(document.createElement("button"), { hidden: true })); b.setAttribute("data-auth-signin", ""); b.addEventListener("click", (e) => { e.stopImmediatePropagation(); e.preventDefault(); window.asked = true; }, true); return true; })()`);
+        await q.press("[data-host-signin]"); assert.equal(await q.evalJs("window.asked"), true, "it asks the page's own sign-in");
+        await q.evalJs(`${TEXT}.value = ""; localStorage.setItem("pm.oauth.token", window.keptToken); document.dispatchEvent(new Event("pm:lens")); true`);
+        await q.until(`${TEXT}.value === "Bring a spoon"`, "the draft is back"); assert.equal(await q.evalJs(`${SIGN}.hidden`), true, "the offer is gone");
+      } finally { await q.close(); }
+    } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}
+
 // ── (7) POS-1604: a Spark's card names its maker's household by its name, linked to its page ──────────────────────────────────────────────────
 // Wright's morning look, 14 December: "by Keith of hh:shard-house", "by Lupi of hh:seeonee", "by Wright of hh:starforge", on an event's gallery, an ended
 // event's Sparks and a Spark's own page. Done when "a spark's card shows its maker's household by its name, linked to its page, the way a resident is shown".
@@ -1593,4 +1753,32 @@ test("BUILT · IN A BROWSER: the rows \"Show older events\" adds say a cancelled
     assert.equal(await meta("old-test/went-ahead"), "hosted by old-test · ended Tue 1 Sep, 20:00 UTC");
     assert.equal(await meta(C_GONE), "hosted by cancelkeeper-test · cancelled · would have ended Sat 14 Nov, 20:00 UTC", "the built row, the same way");
   } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+// THE THREE TOGETHER (the Stonefly, the Katydid and the Whitefly): a cancelled event, and an answer that gets lost
+test("BUILT · IN A BROWSER: on a cancelled event, a take-back whose answer is lost follows the guest list, and the page never says two things at once", async () => {
+  const chrome = findChrome();
+  assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+  const b = await launch(chrome);
+  const note = `(() => { const n = document.querySelector("[data-rsvp-leave-note]"); return n && !n.hidden ? n.textContent : ""; })()`;
+  const kind = `document.querySelector("[data-rsvp-receipt]")?.dataset.kind`, count = `document.querySelectorAll("[data-rsvp-leave-btns] button").length`;
+  try {
+    for (const [name, lands, listReads, want, buttons] of [["landed", true, true, "settled", 0], ["didn't land", false, true, "unsure", 1], ["landed, list unread", true, false, "unsure", 1]]) {
+      const st = { on: [C_GUEST], pressed: false };
+      const p = await openEvent(b, base, C_OPEN, { token: C_TOKEN, office: (path, q) => {
+        if (path === "/api/me") return [200, { handles: [C_GUEST] }];
+        if (path === `/api/calendar/${C_OPEN}`) return st.pressed && !listReads ? [503, {}] : [200, { event: { ...eventOf(C_OPEN), rsvps: { total: st.on.length, residents: [...st.on] } } }];
+        if (path === "/api/household" && q.method === "POST") { st.pressed = true; if (lands) st.on = []; return [504, "a gateway's page"]; }
+        return null; } });
+      try {
+        await p.until(`${count} === 1`, `${name}: the button`);
+        await p.press("[data-rsvp-leave-btns] button");
+        await p.until(`${kind} === ${JSON.stringify(want)}`, `${name}: ${want}`);
+        assert.equal(await p.evalJs(count), buttons, `${name}: the button follows the list, or stays when it can't be read`);
+        assert.equal(await p.evalJs(note), "", `${name}: the receipt is speaking, so the note isn't`);
+        assert.deepEqual(joinsIn(await p.evalJs(SEEN), C_OPEN), [], `${name}: and nothing invites joining`);
+      } finally { await p.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
