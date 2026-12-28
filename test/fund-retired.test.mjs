@@ -91,7 +91,7 @@ test("3 · the page tells a giver by what the pot's file says, and never calls a
   for (const [file, says] of [["open", RETIRED_GIFT_SAYS], ["closed", RETIRED_CLOSED_SAYS], [undefined, RETIRED_CLOSED_SAYS]]) assert.equal(retiredSays(toPot(ROW({ file_status: file }))), says, `the file says ${file}`);
   assert.equal(RETIRED_CLOSED_SAYS, "This pot has retired and its stakes have gone home. It takes no more dollars. If you've just sent some, write to the Postmaster.");
   const PAGE = readFileSync(join(ROOT, "town", "pages", "fund", "[pot].astro"), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.", "the office's own sentences (its src/funding.mjs § retiredSays), word for word");
+  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now can still be recorded, but it earns no thank-you stamps.", "the office's own sentences (its src/funding.mjs § retiredSays), word for word");
   assert.match(PAGE, /const retired = isRetired\(pot\);/);
   assert.match(PAGE, /\{retired && \(\n\s*<section [^>]*data-retired>[\s\S]*?<strong>\{retiredSays\(pot\)\}<\/strong>/);
   assert.match(PAGE, /\{!open && !funded && !retired && \(\n\s*<section class="f-draft" aria-label="This pot is not open">/, "the draft box is for a draft alone");
@@ -113,7 +113,7 @@ test("4 · it asks for nothing and says nothing false, whatever its history: gif
   assert.equal(pageOf(ROW({ ...last, close: "elastic", min_close_usd: 5, target_usd_per_epoch: null, uncapped: true })).floorBar, false, "no floor to reach");
   assert.deepEqual(pageOf(ROW({ ...empty, status: "open", retired_at: null })), { target: 10, uncapped: false, floorBar: false, gaveBefore: false, opens: true }, "control: an open pot still says what it asks, and opens an empty roll");
   // and the words each reading picks
-  assert.match(PAGE, /\{roll\.length === 0 && retired \? \(\n[^\n]*\n\s*\{gaveBefore\n\s*\? <>Nothing arrived\{pot\.epochLabel && ` in \$\{pot\.epochLabel\}`\}\. What came before is under <a href="#past">Past months<\/a>, below\.<\/>\n\s*: <>Nothing was recorded against this pot\.<\/>\}/);
+  assert.match(PAGE, /\{roll\.length === 0 && retired \? \(\n[^\n]*\n\s*\{gaveBefore\n\s*\? <>Nothing arrived\{pot\.epochLabel && ` in \$\{pot\.epochLabel\}`\}\. Earlier months are below, under <a href="#past">Past months<\/a>\.<\/>\n\s*: <>This pot never received a gift\.<\/>\}/);
   const fine = PAGE.slice(PAGE.indexOf('id="fineprint"'), PAGE.indexOf('<footer class="f-foot'));
   assert.match(fine, /\{retired \? \(\n\s*<p><strong>How this pot ended\.<\/strong>[^\n]*\{retiredSays\(pot\)\}<\/p>\n\s*\) : \(<>\n\s*\{pot\.source && /, "the fine print says only how it ended: the pot's own words ask for stakes and gifts, so they are the other arm's");
 });

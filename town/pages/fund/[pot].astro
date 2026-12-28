@@ -639,8 +639,8 @@ const floorBar = !retired && pot.close === "elastic" && pot.minCloseUsd != null;
           {roll.length === 0 && retired ? (
             <p class="f-roll-empty f-dim">
               {gaveBefore
-                ? <>Nothing arrived{pot.epochLabel && ` in ${pot.epochLabel}`}. What came before is under <a href="#past">Past months</a>, below.</>
-                : <>Nothing was recorded against this pot.</>}
+                ? <>Nothing arrived{pot.epochLabel && ` in ${pot.epochLabel}`}. Earlier months are below, under <a href="#past">Past months</a>.</>
+                : <>This pot never received a gift.</>}
             </p>
           ) : roll.length === 0 ? (
             <p class="f-roll-empty f-dim">
