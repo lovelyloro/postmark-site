@@ -97,3 +97,23 @@ test("3 · the page tells a giver by what the pot's file says, and never calls a
   assert.match(PAGE, /\{!open && !funded && !retired && \(\n\s*<section class="f-draft" aria-label="This pot is not open">/, "the draft box is for a draft alone");
   assert.equal(PAGE.includes("its stakes have gone home"), false, "the page types no copy of the sentence");
 });
+
+test("4 · it asks for nothing and says nothing false, whatever its history: gifts in its last month, only earlier ones, or none at all", () => {
+  const PAGE = readFileSync(join(ROOT, "town", "pages", "fund", "[pot].astro"), "utf8").replace(/\r\n/g, "\n");
+  const lift = (name) => { const m = PAGE.match(new RegExp(`const ${name} = ([^;\\n]+);`)); assert.ok(m, name); return m[1]; };
+  // the page's own readings, run over the page each history makes
+  const read = new Function("pot", "past", "retired", "funded", `const target = ${lift("target")}; const roll = pot.patrons ?? [];
+    return { target, uncapped: ${lift("uncapped")}, floorBar: ${lift("floorBar")}, gaveBefore: ${lift("gaveBefore")}, opens: ${PAGE.match(/<details class="f-fold" open=\{(.+?funded)\}>\n\s*<summary>\n\s*<span class="f-fold-sum">\{funded/)[1]} };`);
+  const pageOf = (...rows) => { const [{ pot, past }] = fundPages(livePots(rows)); return read(pot, past, isRetired(pot), isFunded(pot)); };
+  const empty = { patrons: [], received_usd: 0 }, last = { epoch: "2027-02", retired_at: "2027-02" }, before = { epoch: "2027-01", retired_at: "2027-02" };
+  const nothingAsked = { target: null, uncapped: true, floorBar: false, opens: false };
+  assert.deepEqual(pageOf(ROW({ ...before, ...empty }), ROW(last)), { ...nothingAsked, gaveBefore: false }, "gifts in its last month");
+  assert.deepEqual(pageOf(ROW(before), ROW({ ...last, ...empty })), { ...nothingAsked, gaveBefore: true }, "only earlier ones: its last month is empty and its record is not");
+  assert.deepEqual(pageOf(ROW({ ...before, ...empty }), ROW({ ...last, ...empty })), { ...nothingAsked, gaveBefore: false }, "none at all");
+  assert.equal(pageOf(ROW({ ...last, close: "elastic", min_close_usd: 5, target_usd_per_epoch: null, uncapped: true })).floorBar, false, "no floor to reach");
+  assert.deepEqual(pageOf(ROW({ ...empty, status: "open", retired_at: null })), { target: 10, uncapped: false, floorBar: false, gaveBefore: false, opens: true }, "control: an open pot still says what it asks, and opens an empty roll");
+  // and the words each reading picks
+  assert.match(PAGE, /\{roll\.length === 0 && retired \? \(\n[^\n]*\n\s*\{gaveBefore\n\s*\? <>Nothing arrived\{pot\.epochLabel && ` in \$\{pot\.epochLabel\}`\}\. What came before is under <a href="#past">Past months<\/a>, below\.<\/>\n\s*: <>Nothing was recorded against this pot\.<\/>\}/);
+  const fine = PAGE.slice(PAGE.indexOf('id="fineprint"'), PAGE.indexOf('<footer class="f-foot'));
+  assert.match(fine, /\{retired \? \(\n\s*<p><strong>How this pot ended\.<\/strong>[^\n]*\{retiredSays\(pot\)\}<\/p>\n\s*\) : \(<>\n\s*\{pot\.source && /, "the fine print says only how it ended: the pot's own words ask for stakes and gifts, so they are the other arm's");
+});

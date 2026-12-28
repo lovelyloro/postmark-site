@@ -128,7 +128,7 @@ test("3 · the card and the page wear the sticker, name the fill and link what t
   for (const [name, src, v] of [["card", CARDS, "p"], ["page", PAGE, "pot"]]) {
     assert.ok(src.includes(`<a href={${v}.buys.url} target="_blank" rel="noopener">What we're buying →</a>`), `the ${name} links what the dollars buy, in a new tab`);
   }
-  assert.ok(PAGE.includes(`{!pot.closesAtFill && <span class="f-dim">{retired ? (pot.epochLabel ? \`in \${pot.epochLabel}\` : "") : "this epoch"}</span>}`), "the page's money line drops \"this epoch\"");
+  assert.ok(PAGE.includes(`{!pot.closesAtFill && <span class="f-dim">this epoch</span>}`), "the page's money line drops \"this epoch\"");
   assert.ok(!CARDS.includes("p.thankYou"), "no card carries a thank-you of its own");
   assert.ok(CARDS.includes("{thanksFor(thanks, p) && ("), "only the pot the thank-you names says it on its card");
   assert.ok(PAGE.includes("const thanks = thanksFor(loadThankYou(), pot);") && PAGE.includes("{thanks && open && ("), "and on its own page, while open");

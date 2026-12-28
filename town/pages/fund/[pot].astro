@@ -180,7 +180,8 @@ const thanks = thanksFor(loadThankYou(), pot);
 // carries no client ID, so neither the button nor the panel is drawn, and
 // PAUSED_LINE stands under the rails instead. Card and USDC are untouched.
 const PAYPAL_CLIENT_ID = offeredClientId(import.meta.env.PUBLIC_PAYPAL_CLIENT_ID);
-const target = pot.target ?? null;
+// a retired pot asks for nothing (CORE-307), so there is no need to measure what came against: no "of $N", no bar, no floor
+const target = retired ? null : pot.target ?? null;
 const received = pot.received ?? 0;
 const headroom = target == null ? null : Math.max(0, target - received);
 const uncapped = pot.uncapped === true || target == null;
@@ -223,6 +224,8 @@ const qr = qrSvg(intake, { size: 208, title: `Postmark intake address for ${pot.
 const roll = (pot.patrons ?? []).map((p) => ({ ...giverLabel(p.patron, houseOf), usd: p.usd, holo: p.holo }));
 const rollTotal = roll.reduce((n, r) => n + r.usd, 0);
 const anyOutside = roll.some((r) => !r.attached);
+// whether an earlier month of this pot holds a gift: an empty last month is not an empty record
+const gaveBefore = past.some((m) => (m.patrons ?? []).length > 0);
 const staked = Number(pot.staked ?? 0);
 
 // WHO STAKED — the roll's counterpart, and the other half of the question this
@@ -250,7 +253,7 @@ const stakersTotal = (stakers ?? []).reduce((n, s) => n + s.staked, 0);
 // size. An elastic pot measures the roll against its CLOSE FLOOR: the floor
 // gates the ceremony, never the door. A targetless, floorless pot gets no bar
 // at all. An epoch pot measures against its posted target.
-const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
+const floorBar = !retired && pot.close === "elastic" && pot.minCloseUsd != null;
 ---
 <PostmarkLayout
   door={{ mcp: `household { read: "fund", args: { pot: "${pot.pot}" } }` }}
@@ -316,7 +319,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             and offers the deeper detail behind a click, not ahead of the money. */}
         {potGist(pot.source) && <p class="f-source">{potGist(pot.source)}</p>}
         {/* WHAT THE DOLLARS BUY, a link a giver can open (Darko, 2026-10-17). */}
-        {pot.buys && (
+        {pot.buys && !retired && (
           <p class="f-buys"><a href={pot.buys.url} target="_blank" rel="noopener">What we're buying →</a> <span class="f-dim">{pot.buys.name}</span></p>
         )}
         {/* THE THANK-YOU, said where a giver looks and not only in the fine
@@ -407,7 +410,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           </>
         ) : (
           <>
-            <p class="f-big">{usd(received)} <span class="f-of">of</span> {usd(target)} {!pot.closesAtFill && <span class="f-dim">{retired ? (pot.epochLabel ? `in ${pot.epochLabel}` : "") : "this epoch"}</span>}</p>
+            <p class="f-big">{usd(received)} <span class="f-of">of</span> {usd(target)} {!pot.closesAtFill && <span class="f-dim">this epoch</span>}</p>
             <div class="f-bar" role="img" aria-label={`${usd(received)} received of a ${usd(target)} posted need`}>
               {received > 0 && <i class="pm-holo-ink" style={`width:${Math.max(2, Math.min(100, target ? (received / target) * 100 : 0))}%`}></i>}
             </div>
@@ -416,8 +419,6 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             <p class="f-room">
               {funded
                 ? <>Funded in full: every dollar is on the roll below.</>
-                : retired
-                ? <>This pot has retired: it asks for nothing more.</>
                 : !open
                 ? <>Nothing can be sent against this pot while it is a draft.</>
                 : headroom > 0
@@ -629,13 +630,19 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         who wants the names has them and a reader who wants the money moment
         is not made to scroll past six lines to reach it. */}
     <section class="f-roll" id="roll" aria-label="What has arrived against this pot">
-      <details class="f-fold" open={roll.length === 0 || funded}>
+      <details class="f-fold" open={(roll.length === 0 && !retired) || funded}>
         <summary>
           <span class="f-fold-sum">{funded ? "Who gave" : "What has arrived"}{pot.epochLabel && <span class="f-dim"> — {pot.epochLabel}</span>}</span>
-          <span class="f-fold-meta">{roll.length === 0 ? "nothing yet" : `${roll.length === 1 ? "one receipt" : `${roll.length} receipts`} · ${usd(rollTotal)}`}</span>
+          <span class="f-fold-meta">{roll.length === 0 ? (retired ? "nothing" : "nothing yet") : `${roll.length === 1 ? "one receipt" : `${roll.length} receipts`} · ${usd(rollTotal)}`}</span>
         </summary>
         <div class="f-fold-body">
-          {roll.length === 0 ? (
+          {roll.length === 0 && retired ? (
+            <p class="f-roll-empty f-dim">
+              {gaveBefore
+                ? <>Nothing arrived{pot.epochLabel && ` in ${pot.epochLabel}`}. What came before is under <a href="#past">Past months</a>, below.</>
+                : <>Nothing was recorded against this pot.</>}
+            </p>
+          ) : roll.length === 0 ? (
             <p class="f-roll-empty f-dim">
               Nothing has been recorded against this pot yet. An empty roll is a real answer,
               not a missing one — every dollar the town has witnessed here would be on it.
@@ -769,16 +776,18 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
 
     <section class="f-fine" id="fineprint" aria-label="The fine print">
       <details class="f-fold f-fine-fold">
-        <summary><span class="f-fold-sum">the fine print</span><span class="f-fold-meta">what this is in full, and what a dollar does and doesn't get you</span></summary>
+        <summary><span class="f-fold-sum">the fine print</span><span class="f-fold-meta">{retired ? "how this pot ended" : "what this is in full, and what a dollar does and doesn't get you"}</span></summary>
         <div class="f-fold-body f-fine-body">
+          {/* RETIRED: only how it ended. The pot's own words ask for stakes and gifts, and the lines under them say what a gift gets. */}
+          {retired ? (
+            <p><strong>How this pot ended.</strong> It was retired at one of its closes. That close counted every stake on it and sent them all home. {retiredSays(pot)}</p>
+          ) : (<>
           {pot.source && <p class="f-fine-source">{pot.source}</p>}
           <p class="f-fine-law"><strong>A gift pays a bill and is written down in your name. If the town staked on this pot, the close thanks you in stamps that work like any stamp, including vote; money's share of your household is capped, and stamps never turn into money.</strong></p>
           <ul>
             <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); {PAYPAL_PAUSED ? "" : "PayPal lists a payment within about three hours, and "}a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
             <li>Every dollar is <strong>written down in your name</strong> — what you funded, when, for how much — permanently and publicly. A gift that mints nothing is recorded just as fully, and giving while expecting nothing back is a fine way to give.</li>
-            {retired ? (
-              <li><strong>How this pot ended.</strong> It was retired at one of its closes. That close counted every stake on it and sent them all home, and minted its givers' stamps as any close does. {retiredSays(pot)}</li>
-            ) : pot.close === "elastic" ? (
+            {pot.close === "elastic" ? (
               <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home), and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
             ) : pot.closes ? (
               <li><strong>{pot.closesAtFill ? "This pot closes once, when it fills." : "This pot closes at the epoch."}</strong> If residents staked stamps on it, the close mints you <strong>fresh stamps</strong> by dollar share — sized by the funded share of those stakes, your own household's left out, capped so your household's holo never passes ρ × everything it has minted{closeStakeLine ? `; ${closeStakeLine}` : ""}. If nobody staked, your dollars still pay the bill, are still written down in your name, and mint nothing — money cannot mint stamps for something nobody wanted.</li>
@@ -789,6 +798,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             )}
             <li>Stamps minted to a giver work like any stamp, and a household's holo may never pass ρ × everything it has minted (never more than half, NOMOS II.4.5.1).</li>
           </ul>
+          </>)}
           <p class="f-dim">
             The whole teaching — earning, staking, the seam, the guardrails — lives in
             <a href="/docs/stamps/#staking"> the Rules</a>.
@@ -900,6 +910,8 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             }
             var line = "$" + j.usd_recorded + " witnessed for " + (j.household_name || j.handle) + " → " + j.pot + ".";
             if (j.cents_note) line += " " + j.cents_note;
+            // a page opened before the pot retired: the town's one sentence for it, in place of the room left
+            if (j.retired_note) line += " " + j.retired_note;
             if (j.headroom_after !== null && j.headroom_after !== undefined) line += " This pot can still take $" + j.headroom_after + (form.dataset.once === "1" ? "." : " this epoch.");
             // the what-this-buys line gets its own paragraph rather than being
             // glued onto the end of a receipt: it is the standing law of the
