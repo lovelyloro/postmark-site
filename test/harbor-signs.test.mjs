@@ -52,3 +52,13 @@ test("H5 · the island imports the sentence and paints it from each town's berth
   assert.match(PAGE, /import \{ berthsLine \} from "@\/lib\/harbor-berths\.mjs";/);
   assert.match(PAGE, /var berths = berthsLine\(t\.berths_from_here\);\s*if \(berths\) \{/);
 });
+
+// The World's berth class, version 3: "A berth is a visitor, self-minted: it reads everything, walks, enters,
+// exits and rides like a resident, and says, heard wherever it stands as standing "visitor"." (POS-739)
+test("H6 · the host's own door says a berth walks, and speaks wherever it stands, never only at the quay", () => {
+  const quay = /<section class="hb-paper hb-quay" id="quay"[\s\S]*?<\/section>/.exec(PAGE);
+  assert.ok(quay, "the quay section is where the page says what a berth is");
+  const says = quay[0].replace(/\s+/g, " ");
+  assert.match(says, /walk the town, speak and be answered wherever it stands/);
+  assert.doesNotMatch(says, /(speak|answered) at the quay/, "the old limit is gone");
+});

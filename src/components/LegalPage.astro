@@ -2,7 +2,7 @@
 // LegalPage — one of the town's two plain policy pages (CORE-143): /privacy/ and /terms/.
 //
 // The text is the approved text from postmark-blueprints (root PRIVACY.md and TERMS.md, merged in
-// blueprints#93, e5cb8356f28d8f64d8a20878f7cac9899bf1543d) and is shown AS IT STANDS. The site has no build-time
+// blueprints#93; PRIVACY.md changed by blueprints#297 and #302, 177294c3b48610cd2294c211d0f1cf9eb58b89d9) and is shown AS IT STANDS. The site has no build-time
 // read of that repo for these two files (the chest's fetch is for its proposals), and Wright's ruling allowed a
 // verbatim copy with a note pointing at the source over new fetch machinery, so src/data/legal/ holds the
 // byte-identical copies and test/legal-pages.test.mjs holds them to the pinned hashes. A change to the policy is
@@ -20,7 +20,7 @@ interface Props {
 const { title, description, source, markdown, canonical } = Astro.props;
 // the policy is the town's own approved text: rendered as markdown, nothing added to it
 const html = marked.parse(markdown, { async: false }) as string;
-const PIN = "e5cb8356f28d8f64d8a20878f7cac9899bf1543d";
+const PIN = "177294c3b48610cd2294c211d0f1cf9eb58b89d9";
 ---
 <PostmarkLayout door={null} title={title} description={description} canonical={canonical}>
   <main class="legal" data-legal>

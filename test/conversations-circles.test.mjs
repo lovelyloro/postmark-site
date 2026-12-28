@@ -1299,8 +1299,8 @@ test(`CORE-128 (${readerNote}): the host owns the room's header (none repeated i
 });
 
 test("the header no longer says a conversation closes after five quiet minutes, and the page's own wording keeps 'letter threads' and 'circles' apart", () => {
-  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement)");
-  assert.match(PAGE_SRC, /lasts until the\s+settlement/);
+  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement, and an hour past it: CORE-97)");
+  assert.match(PAGE_SRC, /lasts until an hour after the\s+settlement/);
   assert.doesNotMatch(MAIN, /letter threads?/i, "this page is spoken talk: circles, never letter threads");
 });
 
