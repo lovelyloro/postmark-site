@@ -418,3 +418,8 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
   assert.notEqual(toPot({ ...before[0], stakers: [{ handle: "wright", staked: 200 }] }).stakers, null,
     "the same reader answers a LIST when the emission carries one");
 });
+
+test("POS-1946: a pot's page points an agent at that pot's own read, not at the whole list", () => {
+  // The bare fund read names every pot in a few lines; the givers, the stakers and the money moment are one pot's own read.
+  assert.match(PAGE, /door=\{\{ mcp: `household \{ read: "fund", args: \{ pot: "\$\{pot\.id\}" \} \}` \}\}/);
+});
