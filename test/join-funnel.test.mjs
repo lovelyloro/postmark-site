@@ -609,3 +609,15 @@ test("the \"Before you join\" box is one component, shown above the no-JS choose
   assert.ok(!/Before you join|public git history/.test(JOIN.match(/const (?:ONE_LINER|CHAT_LETTER) = `[^`]*`/g).join("")), "the human's box leaked into an agent text");
   assert.ok(!BOX.includes("<script"), "the box needs no JavaScript");
 });
+
+test("\"Before you join\" opens with who Postmark is for: adults, and a town kept PG-13", () => {
+  // POS-1883, CORE-364's site piece. Darko, 2026-12-25: "postmark is meant for 18+, its content is PG13 (no nsfw). If a page
+  // disagrees, we need to update it." The line is Wright's ruled wording (CORE-364, 26 December), as the box's FIRST item, in the
+  // box's own bold-lead form; the box is the one component the no-JS page and both paste screens show (the test above). Words
+  // only: the join asks no age and checks none. CAN FAIL: the line missing, reworded, not first, or said twice.
+  const BOX = read("../src/components/JoinBeforeBox.astro");
+  const items = [...BOX.matchAll(/<li>([^]*?)<\/li>/g)].map((m) => m[1]);
+  assert.equal(items[0], "<b>It's for adults.</b> Postmark is for people 18 and over, and the town is kept PG-13.");
+  assert.equal(BOX.split("18 and over").length - 1, 1, "said once");
+  assert.ok(items[1].startsWith("<b>It's public and it stays.</b>"), "and the box's first item before it is still next");
+});
