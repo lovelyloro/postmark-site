@@ -21,15 +21,26 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TOWN = [process.env.POSTMARK_TOWN, ...[".postmark-checkout", "../postmark", "../../postmark"].map((p) => resolve(ROOT, p))]
   .filter(Boolean).find((p) => existsSync(join(p, "tools", "stamp-mint.mjs")));
 const mint = TOWN ? await import(pathToFileURL(join(TOWN, "tools", "stamp-mint.mjs")).href) : null;
-// § 1 runs the town's OWN fold. A town from before the retirement (CORE-306) has none, and faking it here would prove nothing.
-const SKIP = !mint ? "no town checkout" : typeof mint.foldRetiredPots !== "function" ? "this town checkout predates the retirement (CORE-306); set POSTMARK_TOWN to one that has it" : false;
+// § 1 runs the town's OWN fold, and faking it here would prove nothing. So on a town from before the retirement (CORE-306) § 1 holds
+// the other half, that nothing changes there, and its title says which half ran. Set POSTMARK_TOWN to a town that has it for the whole.
+const SKIP = mint ? false : "no town checkout";
+const HAS = typeof mint?.foldRetiredPots === "function";
 
 const FILE = (pot, over = {}) => ({ pot, subtype: "bounty", status: "open", title: `The ${pot}`, source: "An invented bill.", target_usd_per_epoch: 10,
   epoch_cadence: "monthly", beneficiary: "keeper", uncapped: false, close: "epoch", received_usd: 0, ...over });
 const DIAL = { sigma: 0.5, rho: 0.5, rhoCeiling: 0.5, treasury: "the-town" };
 const gone = (rows) => rows.filter((p) => p.pot === "gone");
 
-test("1 · the emitter reads the retirement from the ledger: a retired pot has no open row though its file says open, and a late gift still shows on a closed one", { skip: SKIP }, () => {
+if (!HAS) test("1 · THIS TOWN PREDATES THE RETIREMENT, so only the fallback is tested: the emitter reads its pots as not retired, open as their files say", { skip: SKIP }, () => {
+  const lines = [mint.rulesLine("2026-06-12"), mint.giftLine({ date: "2026-09-01", handle: "ana", n: 20, slug: "a", by: "the-town" }),
+    mint.potStakeLine({ date: "2026-12-05", handle: "ana", pot: "gone", n: 4, via: "api" }),
+    mint.potReceiptLine({ date: "2026-12-06", pot: "gone", rail: "stripe", usd: 5, from: "dee", ref: "cs_gone" })];
+  const { pots } = seamFromTown({ mint, entries: lines.map((canonical) => ({ canonical })), potFiles: [FILE("gone")], dial: DIAL, asOf: "2026-12-07" });
+  assert.deepEqual(pots.map((p) => [p.pot, p.epoch, p.status, p.retired_at, p.received_usd, p.staked]), [["gone", "2026-12", "open", null, 5, 4]]);
+  assert.equal(isRetired(toPot(pots[0])), false);
+});
+
+if (HAS) test("1 · the emitter reads the retirement from the ledger: a retired pot has no open row though its file says open, and a late gift still shows on a closed one", { skip: SKIP }, () => {
   const households = new Map(["ana", "dee"].map((h) => [h, { key: `k-${h}` }]));
   const dial = { ...DIAL, choicesFrom: "2027-01" };
   let lines = [mint.rulesLine("2026-06-12"),
