@@ -61,7 +61,7 @@
 // no image service: a strict CSP would block it, and handing a third party the
 // ability to change what an intake QR encodes is handing them the money.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
-import { livePots, loadPots, fundPages, isFunded, isRetired, RETIRED_GIFT_SAYS, loadThankYou, thanksFor, POT_FIXTURE, HOLO_LINE, HOLO_NAME_LINE, intakeFor, potGist, patronLabel, giverLabel, fundCapOf, usd, pct } from "@/lib/funding.mjs";
+import { livePots, loadPots, fundPages, isFunded, isRetired, retiredSays, loadThankYou, thanksFor, POT_FIXTURE, HOLO_LINE, HOLO_NAME_LINE, intakeFor, potGist, patronLabel, giverLabel, fundCapOf, usd, pct } from "@/lib/funding.mjs";
 import { OUTSIDE_NOTE } from "@/lib/docs.mjs";
 import { houseOf } from "@/lib/household.mjs";
 import { qrSvg } from "@/lib/qr.mjs";
@@ -350,7 +350,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         <section class="f-draft f-retired" aria-label="This pot has retired" data-retired>
           <p class="f-draft-tag">RETIRED</p>
           <p>
-            <strong>{RETIRED_GIFT_SAYS}</strong>
+            <strong>{retiredSays(pot)}</strong>
             {" "}It takes no new stakes, and there is no way to pay it here. <a href="/town/#pots">The Town's pots</a> have other needs.
           </p>
         </section>
@@ -777,7 +777,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); {PAYPAL_PAUSED ? "" : "PayPal lists a payment within about three hours, and "}a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
             <li>Every dollar is <strong>written down in your name</strong> — what you funded, when, for how much — permanently and publicly. A gift that mints nothing is recorded just as fully, and giving while expecting nothing back is a fine way to give.</li>
             {retired ? (
-              <li><strong>How this pot ended.</strong> It was retired at one of its closes. That close counted every stake on it and sent them all home, and minted its givers' stamps as any close does. {RETIRED_GIFT_SAYS}</li>
+              <li><strong>How this pot ended.</strong> It was retired at one of its closes. That close counted every stake on it and sent them all home, and minted its givers' stamps as any close does. {retiredSays(pot)}</li>
             ) : pot.close === "elastic" ? (
               <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home), and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
             ) : pot.closes ? (

@@ -252,8 +252,12 @@ export function isRetired(pot) {
   return pot?.status === "closed" && !!pot?.retiredAt && !isFunded(pot);
 }
 
-/** What a giver is told about a retired pot: the office's own sentence, word for word (its src/funding.mjs § RETIRED_GIFT_SAYS). */
+/** What a giver is told about a retired pot: the office's own two sentences, word for word (its src/funding.mjs § retiredSays), by what
+ *  the pot's FILE says. While it says open a late gift is still recorded; once the founder closes it, every money door refuses one. A
+ *  row that doesn't say is told the second, so nobody is told a gift will be taken on a guess. */
 export const RETIRED_GIFT_SAYS = "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.";
+export const RETIRED_CLOSED_SAYS = "This pot has retired and its stakes have gone home. It takes no more dollars.";
+export const retiredSays = (pot) => (pot?.fileStatus === "open" ? RETIRED_GIFT_SAYS : RETIRED_CLOSED_SAYS);
 
 /**
  * THE FUND PAGES, one per pot SLUG (town/pages/fund/[pot].astro's routes):
@@ -624,6 +628,8 @@ export function toPot(raw) {
     closesAtFill,
     // the epoch whose close retired this pot, or null: not retired, or an emission from before the field (§ isRetired)
     retiredAt: EPOCH_RE.test(String(raw.retired_at ?? "")) ? String(raw.retired_at) : null,
+    // what a RETIRED pot's file says (§ retiredSays); null on every other row, whose `status` is the file's already
+    fileStatus: typeof raw.file_status === "string" ? raw.file_status : null,
     // WHAT THE DOLLARS BUY, a name and an https link, or null (the pot file's
     // `buys`, Darko 2026-10-17). A torn one is dropped, not the pot.
     buys: typeof raw.buys?.name === "string" && raw.buys.name.trim()

@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { seamFromTown } from "../tools/extract-seam.mjs";
-import { RETIRED_GIFT_SAYS, fundPages, isFunded, isRetired, livePots, toPot } from "../src/lib/funding.mjs";
+import { RETIRED_CLOSED_SAYS, RETIRED_GIFT_SAYS, fundPages, isFunded, isRetired, livePots, retiredSays, toPot } from "../src/lib/funding.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TOWN = [process.env.POSTMARK_TOWN, ...[".postmark-checkout", "../postmark", "../../postmark"].map((p) => resolve(ROOT, p))]
@@ -56,14 +56,17 @@ if (HAS) test("1 · the emitter reads the retirement from the ledger: a retired 
   }
   const read = (asOf, over = {}) => seamFromTown({ mint, entries: entries(), potFiles: [FILE("gone", over), FILE("here")], dial, asOf }).pots;
   const before = gone(read("2027-01-20"));
-  assert.deepEqual(before.map((p) => [p.status, p.retired_at]), [["open", null]], "control: on a day before the retirement it is an open pot like any other");
+  assert.deepEqual(before.map((p) => [p.status, p.retired_at, "file_status" in p]), [["open", null, false]], "control: on a day before the retirement it is an open pot like any other");
   const rows = read("2027-02-02");
   assert.deepEqual(gone(rows).map((p) => [p.epoch, p.status, p.retired_at]), [["2027-01", "closed", "2027-01"]], "retired: only the months it closed, each naming the retirement");
   assert.deepEqual(rows.filter((p) => p.pot === "here").map((p) => [p.epoch, p.status, p.retired_at]), [["2027-01", "closed", null], ["2027-02", "open", null]], "control: the pot beside it closed the same day and is open for the next month");
   lines.push(mint.potReceiptLine({ date: "2027-02-03", pot: "gone", rail: "stripe", usd: 5, from: "dee", ref: "cs_late" }));
   const late = gone(read("2027-02-04")).find((p) => p.epoch === "2027-02");
+  assert.equal(retiredSays(toPot(late)), RETIRED_GIFT_SAYS, "its file says open, and that gift was recorded");
   assert.deepEqual([late.status, late.received_usd, late.patrons.map((p) => p.patron), late.staked], ["closed", 5, ["dee"], 0], "a gift that came after is on the record, on a row that says closed");
-  assert.deepEqual(gone(read("2027-02-04", { status: "closed" })).map((p) => p.epoch), ["2027-01"], "and once the founder closes the file, its closed months still say it retired");
+  const shut = gone(read("2027-02-04", { status: "closed" }));
+  assert.deepEqual(shut.map((p) => [p.epoch, p.retired_at]), [["2027-01", "2027-01"]], "and once the founder closes the file, its closed months still say it retired");
+  assert.equal(retiredSays(toPot(shut[0])), RETIRED_CLOSED_SAYS, "and that it takes no more dollars");
 });
 
 const ROW = (over = {}) => ({ ...FILE("gone"), epoch: "2027-01", status: "closed", retired_at: "2027-01", received_usd: 5, staked: 0, stakers: [], patrons: [{ patron: "dee", usd: 5, holo: 2 }], ...over });
@@ -84,11 +87,13 @@ test("2 · a retired pot keeps its page, from its newest month, with the earlier
   assert.deepEqual(fundPages(livePots([ROW({ retired_at: null })])), [], "control: a monthly pot that only closed a month gets no page, as before");
 });
 
-test("3 · the page tells a giver in the one sentence, and never calls a retired pot a draft", () => {
+test("3 · the page tells a giver by what the pot's file says, and never calls a retired pot a draft", () => {
+  for (const [file, says] of [["open", RETIRED_GIFT_SAYS], ["closed", RETIRED_CLOSED_SAYS], [undefined, RETIRED_CLOSED_SAYS]]) assert.equal(retiredSays(toPot(ROW({ file_status: file }))), says, `the file says ${file}`);
+  assert.equal(RETIRED_CLOSED_SAYS, "This pot has retired and its stakes have gone home. It takes no more dollars.");
   const PAGE = readFileSync(join(ROOT, "town", "pages", "fund", "[pot].astro"), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.", "the office's own sentence (its src/funding.mjs § RETIRED_GIFT_SAYS), word for word");
+  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.", "the office's own sentences (its src/funding.mjs § retiredSays), word for word");
   assert.match(PAGE, /const retired = isRetired\(pot\);/);
-  assert.match(PAGE, /\{retired && \(\n\s*<section [^>]*data-retired>[\s\S]*?<strong>\{RETIRED_GIFT_SAYS\}<\/strong>/);
+  assert.match(PAGE, /\{retired && \(\n\s*<section [^>]*data-retired>[\s\S]*?<strong>\{retiredSays\(pot\)\}<\/strong>/);
   assert.match(PAGE, /\{!open && !funded && !retired && \(\n\s*<section class="f-draft" aria-label="This pot is not open">/, "the draft box is for a draft alone");
-  assert.equal(PAGE.includes("earns no thank-you stamps"), false, "the page types no copy of the sentence");
+  assert.equal(PAGE.includes("its stakes have gone home"), false, "the page types no copy of the sentence");
 });

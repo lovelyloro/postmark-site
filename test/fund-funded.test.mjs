@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toPot, livePots, loadPots, isFunded, isRetired, RETIRED_GIFT_SAYS, fundPages, thankYouOf, INTAKE, INTAKE_BY_POT } from "../src/lib/funding.mjs";
+import { toPot, livePots, loadPots, isFunded, isRetired, retiredSays, fundPages, thankYouOf, INTAKE, INTAKE_BY_POT } from "../src/lib/funding.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -109,7 +109,7 @@ test("4 · every built fund page whose pot is not open carries no rail; a funded
       assert.ok(!page.includes("DRAFT · NOT OPEN"), `/fund/${pot.pot}/ is not called a draft`);
     }
     if (isRetired(pot)) {
-      assert.ok(page.includes("data-retired") && page.includes(RETIRED_GIFT_SAYS), `/fund/${pot.pot}/ says it has retired, in the one sentence`);
+      assert.ok(page.includes("data-retired") && page.includes(retiredSays(pot)), `/fund/${pot.pot}/ says it has retired, in the one sentence`);
       assert.ok(!page.includes("DRAFT · NOT OPEN"), `/fund/${pot.pot}/ is not called a draft`);
     }
   }

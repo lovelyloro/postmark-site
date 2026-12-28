@@ -214,6 +214,9 @@ export function seamFromTown({ mint, entries: allEntries, potFiles, dial, asOf }
       closes_at_fill: file?.closes_at_fill === true,
       // the epoch whose close retired this pot, on every row of it, or null (retiredPots, above)
       retired_at: retiredPots.get(pot) ?? null,
+      // and, on a retired pot's rows, what its FILE says: a late gift is recorded while that is open and refused once it is closed,
+      // and the row's own status is `closed` either way
+      ...(retiredPots.has(pot) ? { file_status: file?.status ?? null } : {}),
       // WHAT THE DOLLARS BUY, as a link a giver can open (§ _buys, Darko
       // 2026-10-17: "we really need a link to the actual product that I'm
       // trying to buy"). Carried only whole: a name and an https URL, or null.
