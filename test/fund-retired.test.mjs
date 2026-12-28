@@ -86,9 +86,9 @@ test("2 · a retired pot keeps its page, from its newest month, with the earlier
 
 test("3 · the page tells a giver in the one sentence, and never calls a retired pot a draft", () => {
   const PAGE = readFileSync(join(ROOT, "town", "pages", "fund", "[pot].astro"), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home, so a gift that reaches it now is still recorded, but it earns no holo.", "the office's own sentence (its src/funding.mjs § RETIRED_GIFT_SAYS), word for word");
+  assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.", "the office's own sentence (its src/funding.mjs § RETIRED_GIFT_SAYS), word for word");
   assert.match(PAGE, /const retired = isRetired\(pot\);/);
   assert.match(PAGE, /\{retired && \(\n\s*<section [^>]*data-retired>[\s\S]*?<strong>\{RETIRED_GIFT_SAYS\}<\/strong>/);
   assert.match(PAGE, /\{!open && !funded && !retired && \(\n\s*<section class="f-draft" aria-label="This pot is not open">/, "the draft box is for a draft alone");
-  assert.equal(PAGE.includes("earns no holo"), false, "the page types no copy of the sentence");
+  assert.equal(PAGE.includes("earns no thank-you stamps"), false, "the page types no copy of the sentence");
 });

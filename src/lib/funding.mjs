@@ -253,7 +253,7 @@ export function isRetired(pot) {
 }
 
 /** What a giver is told about a retired pot: the office's own sentence, word for word (its src/funding.mjs § RETIRED_GIFT_SAYS). */
-export const RETIRED_GIFT_SAYS = "This pot has retired and its stakes have gone home, so a gift that reaches it now is still recorded, but it earns no holo.";
+export const RETIRED_GIFT_SAYS = "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.";
 
 /**
  * THE FUND PAGES, one per pot SLUG (town/pages/fund/[pot].astro's routes):
