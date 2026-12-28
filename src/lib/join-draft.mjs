@@ -233,11 +233,15 @@ export function countOf(piece, value) {
 
 const unitWord = (unit, n) => (unit === UNITS.bytes ? (n === 1 ? "byte" : "bytes") : n === 1 ? "character" : "characters");
 
-/** The words a count shows: "12 / 120" (with "— 3 too many" over it), "12 / 50,000 bytes", or "12 characters" where no limit is named. */
+/**
+ * The words a count shows: "12 / 120" (with "— 3 too long" over it), "12 / 50,000 bytes", or "12 characters" where no limit is named.
+ * Over a limit it says "too long", the word the step's own refusal says the same fact in (`problemWords`: "… is 3 too long: 123 of 120
+ * characters."), so the count under a box and the line that stops the step never name one excess two ways (POS-1514, POS-1375 item 13).
+ */
 export function countWords({ count, max, over, unit = UNITS.characters }) {
   if (max == null) return `${count.toLocaleString("en-US")} ${unitWord(unit, count)}`;
   const tail = unit === UNITS.bytes ? " bytes" : "";
-  return over ? `${count.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}${tail} — ${(count - max).toLocaleString("en-US")} too many`
+  return over ? `${count.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}${tail} — ${(count - max).toLocaleString("en-US")} too long`
     : `${count.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}${tail}`;
 }
 

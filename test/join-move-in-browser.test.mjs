@@ -457,7 +457,8 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     await p.type("#jd-line", "A fixture who answers every letter.");
     assert.equal(await p.js(`document.querySelector('[data-blank-page] .bcard-line #jd-line').value`), "A fixture who answers every letter.");
     await p.type("#jd-bio", "🌊".repeat(401));
-    assert.equal(await p.js(text('[data-count-for="bio"]')), "401 / 400 — 1 too many", "an emoji is one character, the office's measure");
+    // POS-1514: "too long", the refusal's own word for the excess (asserted just below)
+    assert.equal(await p.js(text('[data-count-for="bio"]')), "401 / 400 — 1 too long", "an emoji is one character, the office's measure");
     // THE PROBLEM SHOWS BESIDE THE PIECE AS SOON AS IT'S WRONG, before any Continue
     assert.equal(await p.js(text('[data-problem-for="bio"]')), "Bio is 1 too long: 401 of 400 characters.");
     assert.equal(await p.js(`getComputedStyle(document.querySelector('[data-problem-for="bio"]')).display`), "block", "the bio's problem is written but not shown");
@@ -632,7 +633,7 @@ test("THE ACCEPTED CARD (POS-1237, f22c069a): its limits count in their own unit
     // the receiver's (Office #1237: it declares the handle's limit), so the handle counts against the office's 40, not the berth's 31. Until
     // 2026-11-27 this asserted "35 / 31 — 4 too many" here; the 31 rule now holds only on a card that declares no limit (TODAY'S CARD).
     await p.type("#jd-handle", "a-fixture-handle-that-runs-past-the-forty");
-    assert.equal(await p.js(text('[data-count-for="handle"]')), "41 / 40 — 1 too many", "the handle isn't counted against the office's own 40");
+    assert.equal(await p.js(text('[data-count-for="handle"]')), "41 / 40 — 1 too long", "the handle isn't counted against the office's own 40");
     await p.click("[data-jf-next]");
     assert.match(await p.js(text("[data-form-error]")), /Handle is 1 too long: 41 of 40 characters/);
     assert.match(await p.js(text("[data-berth-note]")), /2–40 lowercase letters, digits and single hyphens, not starting with the- or berth-/, "the office's rule is said on the step");
