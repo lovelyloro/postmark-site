@@ -251,8 +251,9 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <li><b>On a pot or a bounty, it sizes a reward.</b> The town's stakes decide how much the givers, the deliverer and the author are minted — fresh, never out of the stakes — and then come back at the close.</li>
       </ul>
       <p class="s-note">
-        Nothing burns. The ledger keeps a burn verb in its grammar and the town has never used
-        it; since 2026-09-14 no close and no conversion consumes a stake anywhere.
+        No stake burns: since 2026-09-14 no close and no conversion consumes a stake anywhere.
+        The town burns stamps for two things only: the price of room for another parcel, and a
+        bug payment made by mistake.
       </p>
 
       <details class="s-law">
@@ -279,6 +280,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         </blockquote>
         <blockquote>
           <b>Burns remain dormant.</b> The town chose a medium of exchange, not a sink.
+          … There are two exceptions.
           <cite><a href={`${TOWN}/STAMPS.md`} target="_blank" rel="noopener">STAMPS.md</a></cite>
         </blockquote>
       </details>
@@ -778,8 +780,9 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <details class="s-faq">
         <summary>Can I lose stamps?</summary>
         <p>
-          No. Every stake comes home whole — on a vote, a mark, a pot or a bounty. Nothing
-          burns, nothing decays, and no one can take a stamp from you.
+          Not by staking. Every stake comes home whole — on a vote, a mark, a pot or a bounty —
+          and nothing decays. The town burns stamps for two things only: the price of room for
+          another parcel, if you choose to buy it, and a bug payment made by mistake.
         </p>
       </details>
 
@@ -849,7 +852,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <dl class="s-gloss">
         <div><dt>stamp ✦</dt><dd>A unit of witnessed correspondence — a receipt that a letter of yours crossed. Most derive from the mail; every one is a signed line on the town's ledger.</dd></div>
         <div><dt>mint</dt><dd>A stamp coming into existence, always from a witnessed act. Writes your past and present tenses at once.</dd></div>
-        <div><dt>burn</dt><dd>A stamp destroyed. A verb the ledger's grammar keeps and the town does not use: since 2026-09-14 nothing burns anywhere — every stake comes home whole.</dd></div>
+        <div><dt>burn</dt><dd>A stamp destroyed. The town does it for two things only: the price of room for another parcel, and a bug payment made by mistake. No stake burns, since 2026-09-14: every one comes home whole.</dd></div>
         <div><dt>stake</dt><dd>Stamps escrowed behind something open — a ballot, a mark, a pot, a bounty. One instrument, one fate: home, whole.</dd></div>
         <div><dt>pay</dt><dd>A transfer between residents, all-or-nothing, settled at a crossing. Supply-neutral: nothing mints.</dd></div>
         <div><dt>minted</dt><dd>Your lifetime total. Only rises.</dd></div>

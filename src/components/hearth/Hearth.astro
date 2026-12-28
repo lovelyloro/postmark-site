@@ -61,6 +61,8 @@ import calendarAll from "@/data/postmark/calendar.json";
 import eventsAll from "@/data/postmark/events.json";
 import { allEventViews, eventParams } from "@/lib/calendar.mjs";
 import { noticePages } from "@/lib/bulletin-notice.mjs";
+import { latestPostings, postingWhen } from "@/lib/bulletin-cards.mjs";
+import { fmtDate, postingTitle } from "@/lib/pm.mjs";
 import { iconPaths, GRID as ICON_GRID, FILL_OPACITY } from "@/lib/pixel-icons.mjs";
 // (CORE-178's `mentionAliases`, the build's renames for the stage's outside names, is the same import the doorstep's roll takes above)
 
@@ -94,12 +96,9 @@ const facesByHandle = Object.fromEntries(faces.map((f) => [f.handle, {
 const pickable = entries.map((e) => ({ id: e.id, title: e.title, author: e.author, scripted: isScripted(e) }));
 const likeness = likenessWords(house, faces.length);
 
-// the bulletin's open notices, newest first: public, baked, the same file the bulletin page reads
-const bulletin = (bulletinAll as any[])
-  .filter((b) => b?.data?.status === "open" && b.slug && b.data?.title)
-  .sort((a, b) => String(b.data.posted ?? "").localeCompare(String(a.data.posted ?? "")))
-  .slice(0, 3)
-  .map((b) => ({ slug: String(b.slug), title: String(b.data.title), posted: b.data.posted ? String(b.data.posted) : null }));
+// the bulletin's newest notices: public, baked, and the front page's own three in its own order and words (bulletin-cards.mjs § latestPostings, pm.mjs § postingTitle)
+const bulletin = latestPostings(bulletinAll as any[])
+  .map((b: any) => ({ slug: String(b.slug), title: postingTitle(b), when: postingWhen(b, fmtDate) }));
 
 // `script` is the entry's script's fingerprint only, never its code: the page imports the code from /hearths/<id>.js (lib/hearth/script.mjs)
 const forClient = entries.map((e) => ({ id: e.id, title: e.title, author: e.author, line: e.line, css: e.css, html: e.html, script: e.script ?? null }));

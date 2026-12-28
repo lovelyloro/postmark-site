@@ -152,6 +152,10 @@ test("ties: one row per correspondent, most letters first, joined to the residen
   // fox wrote hare "I will, at dusk." (a_to_b, fox being a) and hare wrote fox "Come by the mill." (b_to_a)
   assert.deepEqual([t.rows[0].out, t.rows[0].in, t.rows[0].quoteOut, t.rows[0].quoteIn], [4, 3, "I will, at dusk.", "Come by the mill."]);
   assert.deepEqual(t.rows[0].milestones, ["first letter"]);
+  // the office sends a friendship's rung as its number of letters each way, one per resident who passed it
+  const passed = (milestones) => tiesOf({ ...BUNDLE, parts: { closer: part("household", "closer", { rows: [{ with: "hare", letters: 7, milestones }] }) } }, HOUSE).rows[0].milestones;
+  assert.deepEqual(passed([{ by: "fox", rung: 5, day: "2026-10-15" }, { by: "owl", rung: 5, day: "2026-10-20" }, { by: "fox", rung: 10, day: "2026-11-12" }]), ["5 each way", "10 each way"], "said in words, once each");
+  assert.deepEqual(passed([{ by: "fox", rung: null, day: null }]), [], "one with no number is still left out");
   assert.equal(t.rows[0].stamps, 5);
   assert.deepEqual([t.rows[1].out, t.rows[1].in], [null, null], "no pair: no direction is made up");
   assert.deepEqual([t.rows[2].quoteOut, t.rows[2].quoteIn], [null, null], "a pair with no letter delivered either way has no quote");
