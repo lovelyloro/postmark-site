@@ -233,7 +233,7 @@ const stakersTotal = (stakers ?? []).reduce((n, s) => n + s.staked, 0);
 const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
 ---
 <PostmarkLayout
-  door={{ mcp: `household { read: "fund", args: { pot: "${pot.id}" } }` }}
+  door={{ mcp: `household { read: "fund", args: { pot: "${pot.pot}" } }` }}
   title={funded ? `${pot.title ?? pot.id}, funded — Postmark` : `Fund ${pot.title ?? pot.id} — Postmark`}
   description={funded
     ? `${pot.title ?? pot.id}: a named need in Postmark, funded in full. Every dollar is witnessed on the town's public ledger.`

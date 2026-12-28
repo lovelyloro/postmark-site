@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { HOLO_LINE, INTAKE, INTAKE_BY_POT, intakeFor, toPot } from "../src/lib/funding.mjs";
+import { HOLO_LINE, INTAKE, INTAKE_BY_POT, POT_FIXTURE, intakeFor, toPot } from "../src/lib/funding.mjs";
 import { qrMatrix } from "../src/lib/qr.mjs";
 
 const PAGE = readFileSync(new URL("../town/pages/fund/[pot].astro", import.meta.url), "utf8");
@@ -419,7 +419,14 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
     "the same reader answers a LIST when the emission carries one");
 });
 
-test("POS-1946: a pot's page points an agent at that pot's own read, not at the whole list", () => {
-  // The bare fund read names every pot in a few lines; the givers, the stakers and the money moment are one pot's own read.
-  assert.match(PAGE, /door=\{\{ mcp: `household \{ read: "fund", args: \{ pot: "\$\{pot\.id\}" \} \}` \}\}/);
+test("POS-1946: a pot's page points an agent at that pot's own read, by the name the office knows it by", () => {
+  // The bare fund read names every pot in a few lines; the givers, the stakers and the money moment are one pot's own
+  // read. The office knows a pot by its slug (`keeping-ec2`), and a row here also has an `id` of its own, `<pot>@<epoch>`,
+  // that the office answers with a 404. So the page's line is filled in with a real row, and not only read.
+  const row = toPot(POT_FIXTURE[0]);
+  assert.notEqual(row.id, row.pot, "the two names differ, or this test proves nothing");
+  const line = PAGE.match(/door=\{\{ mcp: `(.+)` \}\}/)?.[1];
+  assert.ok(line, "the page's agent pointer");
+  const filled = line.replace(/\$\{pot\.(\w+)\}/g, (_, field) => row[field]);
+  assert.equal(filled, `household { read: "fund", args: { pot: "${row.pot}" } }`);
 });
