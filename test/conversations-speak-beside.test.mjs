@@ -929,8 +929,10 @@ test("POS-1726 · A ROOM'S TAB OPENS AT ITS NEWEST LINE (Darko: \"and start ever
   } finally { await p.close(); }
 });
 
-// Review F2 on site 677: in a room's tab the page scrolls; a scroll DOWN within reach of the top is not toward it and reads nothing, a scroll UP reads once
-test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES TOWARD THE TOP ONLY: the reader's scroll down near the top reads nothing; their scroll up reads once", async () => {
+// Review F2 on site 677: in a room's tab the page scrolls; a scroll DOWN within reach of the top is not toward it and reads nothing. Until 28 December 2026
+// a scroll UP there then read once; since POS-1976 (Darko: "we should also just use a button to load older stuff on the popped out page") it reads nothing
+// either, and the button is the only way: one press, one read
+test("POS-1976 · A ROOM'S TAB, EARLIER MESSAGES FROM THE BUTTON ONLY: the reader's scroll down near the top reads nothing, nor does their scroll up; one press reads once", async () => {
   const { b, base } = await boot();
   const many = Array.from({ length: 30 }, (_, k) => line(62001 + k, k % 2 ? "pica" : "moss-tern", `An invented line, ${k + 1} of 30, long enough to take a little room on the screen.`, 10 + k));
   const first = LINES()[0].at_ms;
@@ -959,11 +961,15 @@ test("POS-1726 · A ROOM'S TAB, EARLIER MESSAGES TOWARD THE TOP ONLY: the reader
     await p.until(`Math.round(window.scrollY) === 60`, "the page scrolled down");
     await new Promise((ok) => setTimeout(ok, 400));
     assert.deepEqual(voiceReads, [], "a scroll DOWN near the top reads nothing");
-    // and back UP, in a new act: one read
+    // and back UP, in a new act: nothing either (POS-1976)
     await new Promise((ok) => setTimeout(ok, 600));
     await p.evalJs(`(() => { document.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true })); window.scrollTo(0, 0); return true; })()`);
+    await new Promise((ok) => setTimeout(ok, 700));
+    assert.deepEqual(voiceReads, [], "a scroll UP to the top reads nothing in a room's tab");
+    // the button: one press, one read
+    await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]").click(); true`);
     await p.until(`${TAB_ROWS} === 39`, "the four earlier lines");
-    assert.equal(voiceReads.length, 1, "a scroll UP reads once");
+    assert.equal(voiceReads.length, 1, "one press reads once");
   } finally { await p.close(); }
 });
 
