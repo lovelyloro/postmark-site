@@ -256,7 +256,7 @@ export function isRetired(pot) {
  *  the pot's FILE says. While it says open a late gift is still recorded; once the founder closes it, every money door refuses one. A
  *  row that doesn't say is told the second, so nobody is told a gift will be taken on a guess. */
 export const RETIRED_GIFT_SAYS = "This pot has retired and its stakes have gone home. A gift that reaches it now is still recorded, but it earns no thank-you stamps.";
-export const RETIRED_CLOSED_SAYS = "This pot has retired and its stakes have gone home. It takes no more dollars.";
+export const RETIRED_CLOSED_SAYS = "This pot has retired and its stakes have gone home. It takes no more dollars. If you've just sent some, write to the Postmaster.";
 export const retiredSays = (pot) => (pot?.fileStatus === "open" ? RETIRED_GIFT_SAYS : RETIRED_CLOSED_SAYS);
 
 /**
