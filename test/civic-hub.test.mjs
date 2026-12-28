@@ -1692,7 +1692,7 @@ test("CORE-310 · the teaching says a pot stake's choice, and keeps what is stil
     "At the close, every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home, and a once-only pot's one close brings every stake home). Every open stake, staying or not, sizes the reward",
     "it climbs back when the stake comes home.",
     "a pot stake its household chose, when it staked, to keep in the pot month to month comes back at a later close instead.",
-    "they come back when the stake comes home: when the thing closes, or, for a pot stake its household chose to keep in the pot month to month, at the next close after it is changed to come home.",
+    "they come back when the stake comes home: when the thing closes, or, for a pot stake its household chose to keep in the pot month to month, at the next close after it is changed to come home. When a pot is retired at a close, every stake in it comes home, a staying one included.",
     // the keeping pot's own sentence, as the office quotes it (EPOCH_CLOSE_SAYS)
     "At each month's close every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home), and every open stake, staying or not, sizes the reward",
   ]) assert.ok(teachBody.includes(said), `the teaching says: ${said}`);
