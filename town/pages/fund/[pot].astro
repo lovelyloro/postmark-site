@@ -61,7 +61,7 @@
 // no image service: a strict CSP would block it, and handing a third party the
 // ability to change what an intake QR encodes is handing them the money.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
-import { livePots, loadPots, fundPages, isFunded, loadThankYou, thanksFor, POT_FIXTURE, HOLO_LINE, HOLO_NAME_LINE, intakeFor, potGist, patronLabel, giverLabel, fundCapOf, usd, pct } from "@/lib/funding.mjs";
+import { livePots, loadPots, fundPages, isFunded, isRetired, RETIRED_GIFT_SAYS, loadThankYou, thanksFor, POT_FIXTURE, HOLO_LINE, HOLO_NAME_LINE, intakeFor, potGist, patronLabel, giverLabel, fundCapOf, usd, pct } from "@/lib/funding.mjs";
 import { OUTSIDE_NOTE } from "@/lib/docs.mjs";
 import { houseOf } from "@/lib/household.mjs";
 import { qrSvg } from "@/lib/qr.mjs";
@@ -147,8 +147,10 @@ const { pot, tabs, past = [] } = Astro.props;
 // is not, right now, open — a funded pot included.
 const open = pot.status === "open";
 // A FILLED ONE-TIME POT (POS-664): every !open arm below says funded for it,
-// and draft for the rest. It is never open, so it carries no rail.
+// retired for a pot the ledger says has retired (CORE-307), and draft for the
+// rest. None of the three is ever open, so none carries a rail or a stake form.
 const funded = isFunded(pot);
+const retired = isRetired(pot);
 // WHAT A STAKE ON THIS POT DOES AT A CLOSE (CORE-310, POS-1305). Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the
 // stamp in that pot month to month versus take it back at the month's close"; "we can't let the "take my stamps out" act exist"; and "Agreed on both."
 // to no choice meaning it comes back and a staying stake changed to come back at the next close, counting in full. The words are the reviewed ones
@@ -252,9 +254,11 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
 ---
 <PostmarkLayout
   door={{ mcp: `household { read: "fund", args: { pot: "${pot.pot}" } }` }}
-  title={funded ? `${pot.title ?? pot.id}, funded — Postmark` : `Fund ${pot.title ?? pot.id} — Postmark`}
+  title={funded ? `${pot.title ?? pot.id}, funded — Postmark` : retired ? `${pot.title ?? pot.id}, retired — Postmark` : `Fund ${pot.title ?? pot.id} — Postmark`}
   description={funded
     ? `${pot.title ?? pot.id}: a named need in Postmark, funded in full. Every dollar is witnessed on the town's public ledger.`
+    : retired
+    ? `${pot.title ?? pot.id}: a pot in Postmark that has retired. Every dollar it took is on the town's public ledger.`
     : `Back a named need in Postmark: ${pot.title ?? pot.id}. Real dollars, witnessed on the ledger. A record of contribution, not a promise of profit.`}
   image={sectionCard("fund")}
 >
@@ -276,7 +280,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       {!open && (
         <span class:list={["f-tab is-here", funded ? "is-funded" : "is-draft"]} aria-current="page">
           <span class="f-tab-title"><PotSprite pot={pot.pot} size={24} />{pot.title ?? pot.id}</span>
-          <span class="f-tab-meta f-dim">{funded ? "funded · closed" : "draft · not open"}</span>
+          <span class="f-tab-meta f-dim">{funded ? "funded · closed" : retired ? "retired" : "draft · not open"}</span>
         </span>
       )}
     </nav>
@@ -341,7 +345,18 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         </section>
       )}
 
-      {!open && !funded && (
+      {/* RETIRED (CORE-307): the one sentence the office tells a giver, and where else to go. No address, no rail, no stake form. */}
+      {retired && (
+        <section class="f-draft f-retired" aria-label="This pot has retired" data-retired>
+          <p class="f-draft-tag">RETIRED</p>
+          <p>
+            <strong>{RETIRED_GIFT_SAYS}</strong>
+            {" "}It takes no new stakes, and there is no way to pay it here. <a href="/town/#pots">The Town's pots</a> have other needs.
+          </p>
+        </section>
+      )}
+
+      {!open && !funded && !retired && (
         <section class="f-draft" aria-label="This pot is not open">
           <p class="f-draft-tag">DRAFT · NOT OPEN</p>
           <p>
@@ -367,7 +382,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
                 that gifts were welcome. "No posted need" is a fact about the ASK;
                 it was never a reason to withhold what arrived. */}
             <p class="f-big">
-              {usd(received)} <span class="f-dim">{floorBar ? "in the roll" : pot.closesAtFill ? "received" : "received this epoch"}</span>
+              {usd(received)} <span class="f-dim">{retired ? (pot.epochLabel ? `received in ${pot.epochLabel}` : "received") : floorBar ? "in the roll" : pot.closesAtFill ? "received" : "received this epoch"}</span>
             </p>
             {/* THE FLOOR BAR — an elastic pot's roll against its close floor, in
                 the seam's holo ink (the Guild card's own bar, full width). */}
@@ -379,7 +394,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             {/* the capped arm has always guarded this sentence on `open`; this one
                 had not, so a DRAFT standing box invited money it cannot take. */}
             <p class="f-room">
-              {!open
+              {retired
+                ? <>This pot has retired: it asks for nothing more.</>
+                : !open
                 ? <>Nothing can be sent against this pot while it is a draft.</>
                 : floorBar
                 ? (received >= pot.minCloseUsd
@@ -390,7 +407,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           </>
         ) : (
           <>
-            <p class="f-big">{usd(received)} <span class="f-of">of</span> {usd(target)} {!pot.closesAtFill && <span class="f-dim">this epoch</span>}</p>
+            <p class="f-big">{usd(received)} <span class="f-of">of</span> {usd(target)} {!pot.closesAtFill && <span class="f-dim">{retired ? (pot.epochLabel ? `in ${pot.epochLabel}` : "") : "this epoch"}</span>}</p>
             <div class="f-bar" role="img" aria-label={`${usd(received)} received of a ${usd(target)} posted need`}>
               {received > 0 && <i class="pm-holo-ink" style={`width:${Math.max(2, Math.min(100, target ? (received / target) * 100 : 0))}%`}></i>}
             </div>
@@ -399,6 +416,8 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             <p class="f-room">
               {funded
                 ? <>Funded in full: every dollar is on the roll below.</>
+                : retired
+                ? <>This pot has retired: it asks for nothing more.</>
                 : !open
                 ? <>Nothing can be sent against this pot while it is a draft.</>
                 : headroom > 0
@@ -415,7 +434,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           number the town's stakes have put behind this need), the receipts,
           and the way to each. */}
       <p class="f-facts">
-        {(!funded || staked > 0) && <span class="f-chip is-stamp"><b data-staked>{staked}</b><span class="f-u">✦</span> staked</span>}
+        {(!(funded || retired) || staked > 0) && <span class="f-chip is-stamp"><b data-staked>{staked}</b><span class="f-u">✦</span> staked</span>}
         {open && <a class="f-facts-link" href="#stake">stake yours ↓</a>}
         <span class="f-chip"><b>{roll.length}</b> {roll.length === 1 ? "receipt" : "receipts"}{pot.epochLabel && <span class="f-dim"> · {pot.epochLabel}</span>}</span>
         <a class="f-facts-link" href="#roll">the roll ↓</a>
@@ -672,7 +691,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
 
         A FUNDED POT (POS-664) shows its stakers only while they stand: after
         its keeping close the list is [] because every stake came home, and
-        "Being first is allowed" over a pot that takes no stakes would be wrong. */}{stakers !== null && !(funded && stakers.length === 0) && (
+        "Being first is allowed" over a pot that takes no stakes would be wrong. */}{stakers !== null && !((funded || retired) && stakers.length === 0) && (
       <section class="f-roll" id="stakers" aria-label="Who has staked on this pot">
         <details class="f-fold" open={stakers.length === 0}>
           <summary>
@@ -757,7 +776,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           <ul>
             <li><strong>How a payment reaches the ledger.</strong> The office's own watchers witness each payment on their timer once one crossing's grace has passed (the grace is a window to catch a mistake before it is written for good); {PAYPAL_PAUSED ? "" : "PayPal lists a payment within about three hours, and "}a USDC transfer is witnessed when you paste its hash. Whole dollars only. Money's share of a household is capped, and a gift promises no return.</li>
             <li>Every dollar is <strong>written down in your name</strong> — what you funded, when, for how much — permanently and publicly. A gift that mints nothing is recorded just as fully, and giving while expecting nothing back is a fine way to give.</li>
-            {pot.close === "elastic" ? (
+            {retired ? (
+              <li><strong>How this pot ended.</strong> It was retired at one of its closes. That close counted every stake on it and sent them all home, and minted its givers' stamps as any close does. {RETIRED_GIFT_SAYS}</li>
+            ) : pot.close === "elastic" ? (
               <li><strong>This pot carries forward.</strong> Gifts join the roll month over month — nothing is refused at intake. When the roll reaches its floor, the close runs over the whole accumulated roll: every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home), and the givers are minted <strong>fresh stamps</strong> by dollar share — sized by what the town staked on this pot, a giver's own household's stakes left out, and capped so the household's holo never passes ρ × everything it has minted. A pot nobody staked mints nothing.</li>
             ) : pot.closes ? (
               <li><strong>{pot.closesAtFill ? "This pot closes once, when it fills." : "This pot closes at the epoch."}</strong> If residents staked stamps on it, the close mints you <strong>fresh stamps</strong> by dollar share — sized by the funded share of those stakes, your own household's left out, capped so your household's holo never passes ρ × everything it has minted{closeStakeLine ? `; ${closeStakeLine}` : ""}. If nobody staked, your dollars still pay the bill, are still written down in your name, and mint nothing — money cannot mint stamps for something nobody wanted.</li>
@@ -781,7 +802,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         ✧ holo is fresh mint to a giver, liquid like any stamp — the word names
         its source and its ink, and it is {HOLO_LINE}.
         {" "}Holo is {HOLO_NAME_LINE}
-        {open || funded
+        {open || funded || retired
           ? <> Every receipt this page records lands in the town's signed <a href="https://github.com/postmark-town/postmark/blob/main/WHITE_PAGES/stamp-ledger.md" target="_blank" rel="noopener">public
             ledger</a>, where anyone can read it back against the chain.</>
           /* a draft page records nothing, and saying otherwise would promise a

@@ -103,6 +103,10 @@ export function seamFromTown({ mint, entries: allEntries, potFiles, dial, asOf }
   const positions = mint.foldPotPositions(entries);
   const { receipts, settled } = mint.foldPotReceipts(entries);
   const closedEpochs = mint.foldClosedEpochs(entries);
+  // WHICH POTS HAVE RETIRED (CORE-307; Darko, 2026-12-18: "retire happens at a close"): pot -> the epoch whose close retired it,
+  // by the town's own fold over the ledger's pot-retire rows. Never the pot file's status, which a retirement does not change. A
+  // town whose tools predate the retirement has retired nothing.
+  const retiredPots = typeof mint.foldRetiredPots === "function" ? mint.foldRetiredPots(entries) : new Map();
   // ref → the holo row that answered for it (the close's own receipt of a receipt)
   const settledBy = new Map();
   for (const e of entries) {
@@ -208,6 +212,8 @@ export function seamFromTown({ mint, entries: allEntries, potFiles, dial, asOf }
       // fill)"). Only a literal true carries; every other value is a pot with a
       // calendar, which is what every pot was before this field.
       closes_at_fill: file?.closes_at_fill === true,
+      // the epoch whose close retired this pot, on every row of it, or null (retiredPots, above)
+      retired_at: retiredPots.get(pot) ?? null,
       // WHAT THE DOLLARS BUY, as a link a giver can open (§ _buys, Darko
       // 2026-10-17: "we really need a link to the actual product that I'm
       // trying to buy"). Carried only whole: a name and an https URL, or null.
@@ -279,6 +285,10 @@ export function seamFromTown({ mint, entries: allEntries, potFiles, dial, asOf }
     if (String(file?.status) === "closed" && !filledNotKept) continue;
 
     const mine = receipts.filter((r) => r.pot === pot && !settled.has(r.ref));
+    // A RETIRED POT HAS NO OPEN ROW, whatever its file says: its page is its newest closed month (funding.mjs § fundPages). A
+    // gift that reached it afterwards, and that no close has answered yet, still shows, on a row that says closed.
+    const retired = base.retired_at !== null;
+    if (retired && mine.length === 0) continue;
     const newestReceipt = mine.reduce((max, r) => (r.date > max ? r.date : max), "");
     const posted = monthOf(newestReceipt) > monthOf(asOf) ? monthOf(newestReceipt) : monthOf(asOf);
 
@@ -330,6 +340,7 @@ export function seamFromTown({ mint, entries: allEntries, potFiles, dial, asOf }
 
     potRows.push({
       ...base,
+      ...(retired ? { status: "closed" } : {}),
       epoch,
       received_usd: received,
       staked,

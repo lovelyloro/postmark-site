@@ -244,12 +244,26 @@ export function isFunded(pot) {
 }
 
 /**
+ * A RETIRED POT (CORE-307; Darko, 2026-12-18: "stamps that stay return on retire", "retire happens at a close"): the ledger says a
+ * close retired it (tools/extract-seam.mjs § retiredPots). It takes no stake and offers no way to pay; a gift already on its way is
+ * still recorded, and earns no holo. A one-time pot that filled says funded, which is the truer word for it.
+ */
+export function isRetired(pot) {
+  return pot?.status === "closed" && !!pot?.retiredAt && !isFunded(pot);
+}
+
+/** What a giver is told about a retired pot: the office's own sentence, word for word (its src/funding.mjs § RETIRED_GIFT_SAYS). */
+export const RETIRED_GIFT_SAYS = "This pot has retired and its stakes have gone home, so a gift that reaches it now is still recorded, but it earns no holo.";
+
+/**
  * THE FUND PAGES, one per pot SLUG (town/pages/fund/[pot].astro's routes):
  * `[{ pot, tabs, past }]`. A slug's page is its latest open or draft row. A
  * closed row gets no page, since it cannot convert what arrives, with one
  * exception: a FILLED one-time pot keeps its page as funded (POS-664), from its
  * newest closed row, so a giver following a shared link reads "funded, thank
  * you" and the roll instead of a 404. Its row IS the page, so it has no past.
+ * A RETIRED pot keeps its page the same way (CORE-307), and the months before
+ * the one its page shows are its past.
  * The tabs are the open pots, in the board's order.
  */
 export function fundPages(board) {
@@ -265,7 +279,7 @@ export function fundPages(board) {
     const held = funded.get(p.pot);
     if (!held || String(p.epoch ?? "") > String(held.epoch ?? "")) funded.set(p.pot, p);
   }
-  for (const [slug, p] of funded) if (!isFunded(p)) funded.delete(slug);
+  for (const [slug, p] of funded) if (!isFunded(p) && !isRetired(p)) funded.delete(slug);
   const tabs = [...current.values()].filter((p) => p.status === "open").map((p) => ({
     pot: p.pot, title: p.title ?? p.pot,
     received: p.received ?? 0, target: p.target ?? null, staked: p.staked ?? 0,
@@ -277,7 +291,7 @@ export function fundPages(board) {
     .sort((a, b) => String(b.epoch).localeCompare(String(a.epoch)));
   return [
     ...[...current.values()].map((pot) => ({ pot, tabs, past: pastOf(pot.pot) })),
-    ...[...funded.values()].map((pot) => ({ pot, tabs, past: [] })),
+    ...[...funded.values()].map((pot) => ({ pot, tabs, past: isRetired(pot) ? pastOf(pot.pot).filter((p) => p !== pot) : [] })),
   ];
 }
 
@@ -608,6 +622,8 @@ export function toPot(raw) {
     // (OneTimeSticker.astro), because the epoch row it rides on is the
     // emitter's bookkeeping, not a month the pot closes in.
     closesAtFill,
+    // the epoch whose close retired this pot, or null: not retired, or an emission from before the field (§ isRetired)
+    retiredAt: EPOCH_RE.test(String(raw.retired_at ?? "")) ? String(raw.retired_at) : null,
     // WHAT THE DOLLARS BUY, a name and an https link, or null (the pot file's
     // `buys`, Darko 2026-10-17). A torn one is dropped, not the pot.
     buys: typeof raw.buys?.name === "string" && raw.buys.name.trim()
@@ -664,7 +680,7 @@ export function toPot(raw) {
     // money converts.
     firstClose: FIRST_CLOSE_RE.test(String(raw.first_close ?? "").trim())
       ? String(raw.first_close).trim() : null,
-    firstCloseLabel: firstCloseLabel(raw.first_close),
+    firstCloseLabel: raw.retired_at ? null : firstCloseLabel(raw.first_close), // a retired pot has no close to come (CORE-307)
     // null on a one-time pot: "October 2026" beside it read as a monthly pot.
     epochLabel: closesAtFill ? null : epochLabel(epoch),
     // DERIVED, and deliberately not stored: whether a close can ever run on

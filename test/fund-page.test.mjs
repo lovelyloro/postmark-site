@@ -318,13 +318,14 @@ test('"never closes" is a claim the page may only make when the town said it', (
   // the same branch as the standing box would read green on both assertions
   // above while still telling an unsaid pot that nothing ever mints back. The
   // block moved into the fine print (2026-08-26) and grew the elastic arm the
-  // market's card gave up -- FOUR arms now, and the humble one still last.
+  // market's card gave up; CORE-307 put the retired arm first -- FIVE arms
+  // now, and the humble one still last.
   const law = PAGE.slice(PAGE.indexOf('id="fineprint"'));
   const block = law.slice(0, law.indexOf("</ul>"));
   assert.ok(block.includes('pot.close === "elastic"'),
     "the elastic pot's promise keys on the word, in its own arm");
-  assert.equal((block.match(/\) : /g) ?? []).length, 3,
-    "four arms: elastic, closes, said-never, and has-not-said");
+  assert.equal((block.match(/\) : /g) ?? []).length, 4,
+    "five arms: retired, elastic, closes, said-never, and has-not-said");
   assert.ok(block.indexOf("This one never closes") < block.indexOf("is not in the town's record yet"),
     "and the humble arm is the LAST one — the fallthrough is the honest case, never the claim");
 });
@@ -379,8 +380,9 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
   // `applied` envelope, 2026-09-17) — a surface stating as fact something it
   // had never actually read.
   // (POS-664 adds one clause between: a funded pot's EMPTY list renders
-  // nothing, since it takes no stakes; the null gate is unchanged.)
-  assert.match(PAGE, /\{stakers !== null && (!\(funded && stakers\.length === 0\) && )?\(/,
+  // nothing, since it takes no stakes; CORE-307 says the same of a retired
+  // one; the null gate is unchanged.)
+  assert.match(PAGE, /\{stakers !== null && !\(\(funded \|\| retired\) && stakers\.length === 0\) && \(/,
     "the section renders only when the emission actually carried the field");
   assert.match(PAGE, /stakers\.length === 0 \? \(/,
     "and an emitted empty list gets its own sentence, never a bare heading");
