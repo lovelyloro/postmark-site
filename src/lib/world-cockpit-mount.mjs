@@ -30,6 +30,7 @@ import { orientingHandle } from "./world-cockpit-door.mjs";
 // WHOSE SHOULDER A HUMAN SPEAKS FROM (POS-1517): UI-9's one model, shared with the Conversations box — the World page's Act As choice as the
 // default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
 import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
+import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome, sayReply } from "./say-once.mjs";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -2420,7 +2421,7 @@ export function mountCockpit(o) {
     // sentence is not lost: the act's card still quotes it whole on hover.
     const prompt = String(f.description ?? f.name).split(/\s*[,—–]\s*/)[0];
     const said = state.said
-      ? `<p class="pmc-said${state.said.ok ? "" : " bad"}">${esc(state.said.text)}${(state.said.notes ?? []).map((n) => `<span class="hint" data-said-note>${esc(n)}</span>`).join("")}</p>`
+      ? `<p id="pmc-chat-said" role="status" class="pmc-said${state.said.ok ? "" : " bad"}">${esc(state.said.text)}${(state.said.notes ?? []).map((n) => `<span class="hint" data-said-note>${esc(n)}</span>`).join("")}</p>`
       : "";
     // THE REPLY TARGET (CORE-82): only on an act whose card declares a reply_to, shown in words with a Clear, never as a field to type into.
     const reply = state.replyTo && takesReply(slot?.card)
@@ -4019,6 +4020,8 @@ export function mountCockpit(o) {
     root.querySelector(".pmc-slot.open")?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
     markOverflow();
     if (focus) focusFirstOpen();
+    // a line that came back while the box held another has it the next time the box is opened
+    if (focus && state.open === "say") nextWaiting();
   }
 
   /**
@@ -4096,9 +4099,11 @@ export function mountCockpit(o) {
       const said = whole[form.getAttribute("data-chat")] ?? "";
       state.open = null; state.act = null; state.said = null; formValues = null;
       paint();
-      sendAct(action, whole).then(() => {
+      sendAct(action, whole).then((back) => {
+        if (!back) return;                // it landed, or it waits its turn: a reason standing now is another line's, and so is the line
         if (state.said && state.said.ok === false) reopenChat(action, said);
       });
+      nextWaiting();
       return;
     }
     const go = form.querySelector(".pmc-btn.go");
@@ -4119,6 +4124,8 @@ export function mountCockpit(o) {
     formValues = null;
     paint();
     const box = root.querySelector(".pmc-chat [data-field]");
+    // the reason is the line's own description, so a screen reader hears it as the caret comes back (a status drawn whole with its words may go unread)
+    if (box && root.querySelector("#pmc-chat-said")) box.setAttribute("aria-describedby", "pmc-chat-said");
     if (box) { box.value = text; box.focus(); box.setSelectionRange?.(text.length, text.length); }
   }
 
@@ -4147,12 +4154,71 @@ export function mountCockpit(o) {
     try { w.dispatchEvent(new w.CustomEvent("pm:stood-out", { detail: { left } })); } catch { /* the clock will */ }
   }
 
+  // A SPOKEN LINE'S RETRY KEY (say-once.mjs): the same line sent again after a lost answer carries the same key, so the room hears it once.
+  const sayKeys = sayKeeper();
+  // THE NEWEST SAY SENT. The line closes before its answer comes, so a second can be out while the first waits: a late answer is about its own say alone.
+  let sayTurn = 0;
+  // ONE LINE, AND WHOSE IT IS. A line that did not land (or may not have) brings its words and its reason back to the box, and holds it: `state.said.say`
+  // is that say. One that comes back while the box holds another's words, or words being typed, waits here with its reason, says so under the box, and
+  // has the box next, once the one before it is sent.
+  let waiting = [];   // [{ say, said, note }]
+  /** Nothing of this say waits any more, and its note under the box goes with it. */
+  function unwait(say) {
+    for (const w of waiting) {
+      if (w.say.nonce !== say.nonce) continue;
+      if (state.said?.notes) state.said = { ...state.said, notes: state.said.notes.filter((n) => n !== w.note) };
+      if (state.said?.text === w.note) state.said = null;
+    }
+    waiting = waiting.filter((w) => w.say.nonce !== say.nonce);
+  }
+  const standing = () => (state.said?.ok === false ? state.said.say ?? null : null);
+  const typed = () => (state.open === "say" ? String(root.querySelector(".pmc-chat [data-field]")?.value ?? "") : "");
+  /** A say's failure, put where it belongs. True when the box is its own: the chat line then brings its words back. */
+  function comeBack(say, said, sure, why) {
+    unwait(say);
+    const holds = standing();
+    if (holds ? holds.nonce === say.nonce : !typed().trim() || typed() === say.words) {
+      state.said = { ...said, say, notes: holds ? state.said.notes : undefined };
+      state.replyTo = say.reply;
+      return true;
+    }
+    const note = SAY_WORDS.other(sure, say.words, why);
+    waiting.push({ say, said, note });
+    state.said = holds ? { ...state.said, notes: [...(state.said.notes ?? []), note] } : { ok: false, text: note };
+    return false;
+  }
+  /** The box is free again: the next line that came back has it. */
+  function nextWaiting() {
+    const next = waiting.shift();
+    if (!next) return;
+    state.said = { ...next.said, say: next.say };
+    state.replyTo = next.say.reply;
+    reopenChat("say", next.say.words);
+  }
+  /** A say is known to have landed: nothing of it waits, and if the box still holds its words with "not sure", both go. True when the box was its own. */
+  function letGo(say) {
+    unwait(say);
+    if (standing()?.nonce !== say.nonce) return false;
+    const box = root.querySelector(".pmc-chat [data-field]");
+    if (box) box.value = "";
+    return true;
+  }
+
+  /** A spoken line whose answer was lost, or can't be read: it may have landed, so it is never said as a refusal. The words come back to the box. All of it
+   *  is `text`: the chat line draws a note's `text` alone, never its `hint`, and what to do next must be read. */
+  const unsureSaid = (words) => ({ ok: false, text: [SAY_WORDS.unsureVerdict, SAY_WORDS.unsure, SAY_WORDS.againByEnter, ...(words ? [`(The door's answer: ${words})`] : [])].join(" ") });
+
+  /** Sends the act and paints its answer. Answers true when a spoken line did not land, or may not have: the chat line brings its words back. */
   async function sendAct(action, args, form = null) {
     // READ BEFORE THE ACT, because after it the answer is the new standpoint and
     // the room we left is no longer in it. `leavingName` is the same reader the
     // panel printed — so the pane is told the room the reader was told, and the
     // two cannot name different places.
     const leftRoom = action === "exit" ? leavingName(state.answer)?.id ?? null : null;
+    const spoken = action === "say";
+    const turn = spoken ? ++sayTurn : 0, sentReply = state.replyTo;
+    const say = spoken ? { turn, nonce: null, words: String(args[chatField(slotFor(action)?.card)?.name] ?? ""), reply: sentReply } : null;
+    let back = false, landed = false, outcome = null;
     try {
       // The resident the door was READ as travels with every act, the human's
       // included: `as` says who acts, `handle` says whose standing the key is
@@ -4160,6 +4226,9 @@ export function mountCockpit(o) {
       // refused at orient before the human seam is reached.
       // POS-1517: and the human's spoken line carries the shoulder its box showed (`beside`), the one place a shoulder is shown
       const beside = state.acting === HUMAN_ACTOR && opensAsChat(action) ? besideNow() : null;
+      // the say's key among its fields, where the apex reads a say's `nonce` (postmark-office src/world-apex.mjs): one per line, voice and shoulder
+      if (spoken) args = { ...args, nonce: say.nonce = sayKeys.keyed({ args, acting: state.acting, handle: seat(), beside }).nonce };
+      if (spoken) unwait(say);       // sent again by hand: it waits no more
       const res = await o.dispatch(dispatchEnvelope({ action, args, acting: state.acting, handle: seat(), beside }));
       // THE THROW IS SHOWN WHETHER THE ACT LANDED OR NOT. A blow that misses still
       // threw the die, and a bounce can carry the roll that caused it — hiding the
@@ -4192,15 +4261,40 @@ export function mountCockpit(o) {
       // The refusal path below already knows how to render a defect; all that was
       // missing was arriving at it.
       const defect = typeof res.body?.defect === "string" && res.body.defect ? res.body.defect : null;
-      if (res.ok && !defect) {
+      // a say has landed only on the office's own receipt (say-once.mjs): `null`, `[]` or `{}` with a 200 is not one. And what is known of it can be more
+      // than this answer tells, when the same line was sent twice (sayKeeper)
+      const told = spoken ? sayOutcome(res) : null;
+      if (spoken) outcome = sayKeys.answered(say.nonce, told);
+      const own = outcome === "said" ? letGo(say) : false;
+      if (outcome === "unsure") back = comeBack(say, unsureSaid(defect), false, defect);
+      else if (outcome === "said" && told !== "said") {
+        // another try's receipt has come: the words are in the room, whatever happened to this answer
+        landed = true;
+        if (own || (turn === sayTurn && !standing())) state.said = { ok: true, text: SAY_WORDS.before };
+        if ((own || (turn === sayTurn && !standing())) && state.replyTo === sentReply) state.replyTo = null;
+        pullVoices();
+      } else if (outcome === "refused" && res.ok && !defect) {
+        // the say verb's own refusal inside the apex's wrapper
+        const b = readBounce(sayReply(res.body), res.status);
+        back = comeBack(say, { ok: false, text: b.defect, hint: b.hint, terms: b.terms }, true, b.defect);
+      } else if (res.ok && !defect) {
         // THE OFFICE'S OWN WORDS ABOUT THE REPLY LINK ("linked by name", or why there is no act number), exactly as served and never composed
         // here. They sit under the receipt line, and in the feed too, because a chat line closes its form the moment it is sent.
         const notes = saidNotes(res.body);
-        state.said = { ok: true, text: chat ? "sent." : "done — the door took it.", notes };
+        landed = true;
+        // a say answered after a newer one went out, or while another's words are back in the line with their reason: that line, its reply and its reason are
+        // the other say's, and stay
+        const mine = !spoken || own || (turn === sayTurn && !standing());
+        if (mine) {
+          state.said = { ok: true, text: chat ? "sent." : "done — the door took it.", notes };
+          if (spoken && saidBefore(sayReply(res.body))) state.said.text = SAY_WORDS.before;
+        }
         for (const n of notes) ingest([{ id: `n:${Date.now()}:${n}`, seq: null, at: Date.now(), kind: "note", tone: "plain", who: null, text: n }]);
         // a reply is answered once: the target goes with the say that carried it (a refused say keeps it, below)
-        if (REPLY_FIELD in args) state.replyTo = null;
-        formValues = null;
+        if (mine && state.replyTo === sentReply) {
+          if (REPLY_FIELD in args) state.replyTo = null;
+        }
+        if (mine) formValues = null;
         // AN AIMED ACT PUTS ITSELF DOWN once the door has taken it. A swing does
         // not stay armed: the reader chose an act, chose a target, and the act
         // happened, so the next click on the map is a fresh gesture rather than
@@ -4250,16 +4344,26 @@ export function mountCockpit(o) {
         if (leftRoom && !stillInside) announceStoodOut(leftRoom);
         pullVoices();
       } else {
+        const held = state.said;
         const b = readBounce(res.body, res.status);
         state.said = { ok: false, text: b.defect, hint: b.hint, terms: b.terms };
         // UI-9 point 8 (POS-1517): ONLY the office's own refusal of a reply aimed outside the room this resident's say would be heard in
         // (speak-beside.mjs § notInRoom, its words) is said as "<name> isn't in this room."; every other refusal keeps the office's words
         if (beside && notInRoom(res.body)) state.said = { ok: false, text: `${notHereWords(residentLabel(beside))} Nothing was said.`, hint: b.defect, terms: b.terms };
+        // a spoken line's refusal is that line's: the box takes it only when it is this line's to take
+        if (spoken) { const refusal = state.said; state.said = held; back = comeBack(say, refusal, true, refusal.text); }
       }
     } catch (err) {
-      state.said = { ok: false, text: "the door could not be reached", hint: String(err?.message ?? err).slice(0, 200) };
+      if (!spoken) state.said = { ok: false, text: "the door could not be reached", hint: String(err?.message ?? err).slice(0, 200) };
+      else if (outcome === null) {
+        // no answer came to this try; another try of the same line may have had the receipt
+        if (sayKeys.answered(say.nonce, "unsure") !== "said") back = comeBack(say, unsureSaid(null), false, null);
+        else if (letGo(say) || (turn === sayTurn && !standing())) state.said = { ok: true, text: SAY_WORDS.before };
+      }
+      // else a trip after the answer was read is the page's own, not the say's
     }
     paint();
+    return back;
   }
 
   /**
