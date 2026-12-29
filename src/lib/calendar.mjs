@@ -297,6 +297,8 @@ export const EVENT_WORDS = Object.freeze({
   announcements: {
     none: "No announcements yet. While the event is on, the host's announcements are also pinned at its place.",
     noneOver: "No announcements were made.",
+    // right after a host's act that put one on the event, while the page hasn't got it to draw
+    noneShown: "The newest announcement isn't showing here yet. Reload the page to see it.",
   },
   // the card's guest list: a cancelled event still to end keeps it (its RSVPs can still be taken back), but nobody is coming
   guests: {
@@ -529,8 +531,11 @@ export function pastEvents(calendar, events) {
   return allEventViews(calendar, events).filter((e) => isOver(e, ended)).sort((a, b) => String(b.ends).localeCompare(String(a.ends)));
 }
 
-/** A past event's row, in words before its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled event says so. */
-export const pastRowWords = (e) => `hosted by ${e?.host} · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
+/**
+ * A past event's row, in words between its host and its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled
+ * event says so. The host is left to the page, which draws them as the site's one resident mention (CORE-178), never as part of a string.
+ */
+export const pastRowWords = (e) => ` · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
 
 /** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
 export function calendarEvents(calendar, events) {

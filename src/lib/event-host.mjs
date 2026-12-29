@@ -11,6 +11,7 @@
 // second, deliberate press: a cancellation cannot be taken back. The office judges again (its host check, "already cancelled", "has
 // ended", a staked event's stake coming home), and its words are the receipt. The rules are here, pure; the page's island paints.
 
+import { newestFirst } from "./announcements.mjs";
 import { officeSays, sendAct } from "./office-write.mjs";
 import { OPEN_PHASES } from "./rsvp.mjs";
 
@@ -122,11 +123,21 @@ export function receiptOf(r, act = "cancel") {
   if (r?.ok && !j.error && a.recorded === false && (a.landed === true || a.unrecorded?.code === "landed-unrecorded"))
     return { kind: "landed-unrecorded", title: HOST_WORDS.landed.title, body: typeof a.note === "string" ? a.note : "", rebuild: HOST_WORDS.landed.again };
   const says = officeSays(r);
-  if (says.say === "yes") return { kind: "recorded", title: HOST_WORDS.done, body: says.result.receipt, rebuild: HOST_WORDS.rebuild };
+  if (says.say === "yes") return { kind: "recorded", title: HOST_WORDS.done, body: says.result.receipt, rebuild: HOST_WORDS.rebuild, ...announcedIn(says.result) };
   if (says.say === "no") return { kind: "bounce", title: says.defect, body: says.hint };
   if (says.why === "silent" || says.why === "slow") return { kind: "unreachable", title: says.why === "slow" ? HOST_WORDS.slow : HOST_WORDS.unreachable, body: unsure };
   if (says.why === "tripped") return { kind: "unsure", title: HOST_WORDS.tripped, body: HOST_WORDS.trippedSaid(says.defect) + unsure[0].toUpperCase() + unsure.slice(1) };
   return { kind: "unsure", title: r?.ok ? HOST_WORDS.unreadable : `${HOST_WORDS.unreadable} (${r?.status ?? "no status"})`, body: unsure };
+}
+
+/**
+ * The event's announcements as a recorded cancel or move answers them, newest first: `{ announcements }`, or nothing when the answer carries
+ * no list. The office writes its own notice in the same transaction and answers with the event as it now stands (events-store.mjs, POS-1656
+ * and POS-1393), so the page can draw the notice from the answer it already has. An announce answers its receipt only.
+ */
+export function announcedIn(a) {
+  const list = a?.event?.announcements;
+  return Array.isArray(list) ? { announcements: newestFirst(list) } : {};
 }
 
 /** The cancellation's reading of an answer (kept: the name the page and its tests know). */

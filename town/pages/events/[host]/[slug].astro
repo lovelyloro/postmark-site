@@ -486,10 +486,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // painted as text. No answer keeps what the build baked.
     const annBox = document.querySelector("[data-announcements]");
     if (annBox) {
-      fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
-        if (!list) return;
+      const none = annBox.querySelector("[data-ann-none]");
+      let turn = 0;   // the page's own read can land after a host's act: whatever was asked for last is what stays
+      const draw = (list) => {
         const ol = annBox.querySelector("[data-ann-list]");
-        const none = annBox.querySelector("[data-ann-none]");
         ol.replaceChildren(...list.map((a) => {
           const li = document.createElement("li");
           li.className = "cal-ann-item";
@@ -509,6 +509,22 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         }));
         ol.hidden = list.length === 0;
         none.hidden = list.length > 0;
+      };
+      const read = () => {
+        const mine = ++turn;
+        fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
+          if (!list) return;
+          if (mine === turn) draw(list);
+        });
+      };
+      read();
+      // A host's cancel or move puts the office's own notice on the event, and an announcement their own words. A cancel's and a move's answer
+      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came; an announce's doesn't, so the office is asked again. Until
+      // one is drawn, the box says to reload, never that there were none.
+      annBox.addEventListener("pm:announced", (ev) => {
+        none.textContent = EVENT_WORDS.announcements.noneShown; none.hidden = false;
+        const list = ev.detail?.announcements;
+        if (Array.isArray(list)) { turn++; draw(list); } else read();
       });
     }
 
@@ -803,7 +819,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       });
       const load = () => loader.load();
       const write = (send, after) => { const at = loader.ticket(); sending = true;
-        return settleHostWrite({ send, isCurrent: () => loader.holds(at), paint, after: (r) => { sending = false; after(r); } }); };
+        return settleHostWrite({ send, isCurrent: () => loader.holds(at), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } }); };
+      // every one of the host's acts, once recorded, puts an announcement on the event (the office's notice of a cancel or a move, or the host's
+      // own words): the announcements island draws it, from the act's own answer where that carries the list
+      const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements } }));
 
       // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
       const tell = hostBox.querySelector("[data-host-tell]");
@@ -861,11 +880,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
           }
-          // and the card's guest list and the empty announcements box say what the built cancelled page says: nobody is coming, and no more will be told
+          // and the card's guest list says what the built cancelled page says: nobody is coming
           const say = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
           say("[data-guests-title]", EVENT_WORDS.guests.cancelledTitle);
           say("[data-guests-none]", EVENT_WORDS.guests.cancelledNone);
-          say("[data-ann-none]", EVENT_WORDS.announcements.noneOver);
           say('[data-ev-circles] [data-ev-note="before"]', EVENT_WORDS.circles.cancelled);
           const badge = document.querySelector("[data-called-off]"), phaseLine = document.querySelector(".cal-card .cal-phase:not([data-called-off])");
           if (badge && phaseLine) { badge.hidden = false; phaseLine.hidden = true; badge.closest(".cal-card")?.classList.add("is-cancelled"); }
