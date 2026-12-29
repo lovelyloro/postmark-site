@@ -1,0 +1,35 @@
+// lost-answer.mjs — WHAT AN OFFICE'S ANSWER PROVES, for a page about to say what became of a send.
+//
+// The office acts first and answers after, so an answer that never arrives, or arrives as something else (a gateway's 502/504 page, an empty body),
+// says nothing about the act. A page that reads "no answer" as "nothing was sent" tells the reader to do it twice. So there are three readings:
+//   "yes"     a 2xx with a readable object (whether it says what the caller needs is the caller's to check)
+//   "no"      a 4xx in the office's own words: it refuses before it writes
+//   "unsure"  everything else, a 5xx in words included: a fault can come after the write
+// Pure; no page says anything through this file.
+
+const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const said = (v) => typeof v === "string" && v.trim() !== "";
+
+/** The office's own words in a refusal, `defect` and its hint, or null. */
+export function officeWords(data) {
+  if (!plain(data) || !said(data.defect)) return null;
+  return said(data.hint) ? `${data.defect} — ${data.hint}` : data.defect;
+}
+
+/** "yes", "no" or "unsure", for `{ status, data }` (status 0: nothing came back; data null: not JSON). */
+export function answerProves({ status = 0, data = null } = {}) {
+  if (status >= 200 && status < 300) return plain(data) && Object.keys(data).length && !said(data.defect) ? "yes" : "unsure";
+  if (status >= 400 && status < 500 && plain(data) && (said(data.defect) || said(data.error))) return "no";
+  return "unsure";
+}
+
+/**
+ * `work`'s answer, or `late` once `ms` has passed: no send waits forever. `work` gets an AbortSignal it may pass to fetch, so the wait covers
+ * the answer AND its body. Giving up says nothing of the act: the office may still take it.
+ */
+export async function bounded(work, ms, late) {
+  const ctl = new AbortController();
+  let timer = null;
+  const limit = new Promise((done) => { timer = setTimeout(() => { done(late); ctl.abort(); }, ms); });
+  try { return await Promise.race([work(ctl.signal), limit]); } finally { clearTimeout(timer); }
+}

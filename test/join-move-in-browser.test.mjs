@@ -153,6 +153,18 @@ function officeFor({ tier = "visitor", act = "declare", fields = TODAY, me = { h
     // the act's OWN card, by its name (office actSpecOf/actCard): { read, card: { act, blurb, teaches, fields, dispatches_to } }
     if (a.read === act) return text({ read: act, card: { act, blurb: "Move an agent in.", teaches: "Move an agent in.", fields, dispatches_to: `household_${act}` } });
     if (a.do === act) {
+      // `o.adds`: add-resident as the office answers it, wrapped, in its order: the retry key, then the handle, then the bind (join-add.mjs)
+      if (act === "add-resident" && o.adds) {
+        o.sent.push(a.args); o.events.push("send");
+        const add = o.adds, h = a.args.handle, done = (result) => text({ did: act, dispatched_to: "request_residency", card: { act }, result });
+        if (add.waits) return done({ requested: h, pr_url: "https://github.com/fixture/fixture/pull/1", note: "Fixture: a person decides this one." });
+        if (add.pending > 0) { add.pending -= 1; return done({ binding: "pending", handle: h, note: "Fixture: the binding is still running." }); }
+        if (add.keys[a.args.nonce] !== h) {
+          if (add.roll.includes(h)) return { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 409, defect: `the handle "${h}" is taken`, hint: "someone already lives there; pick a free handle" }) }] } };
+          add.roll.push(h); if (a.args.nonce) add.keys[a.args.nonce] = h; o.me = { ...o.me, handles: [...(o.me?.handles ?? []), h] };
+        }
+        return done({ admitted: h, note: "Fixture: admitted." });
+      }
       o.sent.push(a.args); o.events.push("send");
       if (act !== "begin" && a.args.handle) o.me = { ...o.me, handles: [...(o.me?.handles ?? []), a.args.handle] };
       return text(act === "begin" ? { parked: true, note: "Fixture: parked. Your human co-signs at the link." } : { admitted: true, note: "Fixture: admitted. Welcome to the fixture town.", handle: a.args.handle ?? null });
@@ -190,7 +202,17 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
     const u = new URL(request.url);
-    const reply = (status, json) => S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
+    // THE KEY-SWALLOWING SWALLOWTAIL: the office acts, then its answer is lost. `office.lose` maps "METHOD /api/path" to a list of endings, one per
+    // act: "cut" (nothing comes back), "504" (a gateway's page), "never" (no answer at all)
+    const reply = (status, json) => {
+      const act = u.pathname !== "/api/mcp" || Boolean(JSON.parse(request.postData || "{}").params?.arguments?.do);
+      const how = act ? office.lose?.[`${request.method} ${u.pathname}`]?.shift() : null;
+      if (how === "never") return null;
+      if (how === "cut") return S("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" }).catch(() => {});
+      if (how === "504") return S("Fetch.fulfillRequest", { requestId, responseCode: 504, responseHeaders: [{ name: "content-type", value: "text/html" }], body: Buffer.from("<html><h1>504 Gateway Time-out</h1></html>").toString("base64") }).catch(() => {});
+      return send(status, json);
+    };
+    const send = (status, json) => S("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: [{ name: "content-type", value: "application/json" }, { name: "cache-control", value: "no-store" }],
       body: Buffer.from(json == null ? "" : JSON.stringify(json)).toString("base64") }).catch(() => {});
     const local = u.origin === base;
     office.asked.push(`${request.method} ${local ? "" : u.origin}${u.pathname}`);
@@ -216,7 +238,8 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     if (local && request.method === "POST" && u.pathname === "/api/berth") {
       const slug = JSON.parse(request.postData || "{}").slug;
       office.boarded.push(slug); office.events.push("board");
-      if (office.held.includes(slug)) return reply(409, { defect: `"${slug}" is already held — it is a live berth`, hint: "names are single-occupancy across the whole town; pick another" });
+      // a live berth holds its name against another board (office src/server.mjs § POST /berth, berthTaken)
+      if (office.held.includes(slug) || office.berths[slug]) return reply(409, { defect: `"${slug}" is already held — it is a live berth`, hint: "names are single-occupancy across the whole town; pick another" });
       office.berths[slug] = `fixture-berth-key-${slug}`;
       return reply(201, { berth: slug, speaker: `berth-${slug}`, key: office.berths[slug], expires_at: new Date(Date.now() + 7 * 864e5).toISOString() });
     }
@@ -909,6 +932,128 @@ test("A HELD NAME: the board's refusal is said in the office's words, nothing is
     await p.click("[data-submit]");
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual(office.boarded, ["held-fixture", "held-fixture"], "a second Send asked again, and nothing else");
+  } finally { await p.close(); }
+});
+
+// ── THE KEY-SWALLOWING SWALLOWTAIL ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The office acts, then its answer is lost. Until this the page said "Nothing was sent; try again", and trying again met "already held … pick
+// another handle" for seven days (a berth), or "someone already lives there … pick a free handle" (a resident: a new handle made a second one).
+// SWIFT shortens the page's own long waits, so a lost answer's limit passes in a test's time; nothing else changes.
+const SWIFT = `{ const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms >= 10000 ? 500 : ms >= 1000 ? 40 : ms, ...a); }`;
+const errorSaid = `(() => { const e = document.querySelector("[data-form-error]"); return e.hidden ? "" : e.textContent.trim(); })()`;
+const keeper = (more = {}) => { const o = officeFor({ tier: "resident", act: "add-resident", fields: ADD, me: { handles: ["keeper-fixture"], households: { "keeper-fixture": { slug: "fixture-keep" } } } }); o.adds = { roll: [], keys: {}, pending: 0, ...more }; return o; };
+const nextStep = async (p, id) => { await p.click("[data-jf-next]"); await p.until(STEP(id), id); };
+async function toLookOver(p) { for (let i = 0; i < 6 && !(await p.js(STEP("review"))); i++) { await p.click("[data-jf-next]"); await new Promise((r) => setTimeout(r, 150)); } await p.until(STEP("review"), "the look-over"); }
+async function newHouse(p, handle) {
+  await p.until(STEP("household"), "step 1"); await p.type("#jd-household", "Fixture Hollow"); await nextStep(p, "who");
+  await p.type("#jd-handle", handle); await nextStep(p, "describe"); await p.type("#jd-full_address", "A fixture whose answer is lost."); await toLookOver(p);
+}
+async function addOne(p, handle) {
+  await p.until(STEP("who"), "who's moving in"); await p.type("#jd-handle", handle); await nextStep(p, "describe");
+  await p.type("#jd-full_address", "Added to a fixture house."); await toLookOver(p);
+}
+
+for (const how of ["cut", "504", "never"]) for (const width of [1440, 390]) test(`A BERTH WHOSE ANSWER IS LOST (${how}, ${width}): never "nothing was sent"; Send again takes a fresh berth and keeps the chosen handle`, { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT }); office.lose = { "POST /api/berth": [how] };
+  const p = await openPage(browser, base, "/join/move-in/", { width, office, signedIn: false, init: SWIFT });
+  try {
+    await newHouse(p, "quillon-fixture");
+    await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter");
+    await p.until(`!!${errorSaid}`, "the page's word");
+    const first = await p.js(errorSaid);
+    assert.match(first, /can't tell whether it took a berth\. Nobody has been let in.*keeps the handle you chose/); assert.doesNotMatch(first, /Nothing was sent/);
+    assert.equal(await p.js("document.activeElement?.matches('[data-submit]')"), true, "the keyboard fell off Send");
+    assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
+    await p.key("Enter");
+    await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign");
+    assert.equal(office.boarded.length, 2); assert.notEqual(office.boarded[0], office.boarded[1]); assert.match(office.boarded[1], /^quillon-fixture-[a-z0-9]{4}$/);
+    assert.equal(office.begun.length, 1); assert.equal(office.begun[0].handle, "quillon-fixture", "the handle changed");
+    assert.equal(await p.js(text("[data-cosign-handle]")), "quillon-fixture");
+  } finally { await p.close(); }
+});
+
+test("A NAME ALREADY HELD BY A LIVE BERTH (this page's lost one after a reload, or anybody's): the page boards round it in the same Send", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT, held: ["quillon-fixture"] });
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  try {
+    await newHouse(p, "quillon-fixture"); await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign");
+    assert.equal(office.begun[0].handle, "quillon-fixture"); assert.equal(office.boarded.length, 2);
+  } finally { await p.close(); }
+});
+
+for (const how of ["cut", "504"]) test(`BEGIN WHOSE ANSWER IS LOST (${how}): not sure, and the same berth again`, { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT }); office.lose = { "POST /api/household": [how] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  try {
+    await newHouse(p, "quillon-fixture"); await p.click("[data-submit]");
+    await p.until(`!!${errorSaid}`, "the page's word"); assert.match(await p.js(errorSaid), /may or may not have parked/);
+    await p.click("[data-submit]"); await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign");
+    assert.equal(office.boarded.length, 1, "a second berth was taken for nothing");
+  } finally { await p.close(); }
+});
+
+for (const how of ["cut", "504", "never"]) test(`AN ADDED RESIDENT WHOSE ANSWER IS LOST (${how}): one press, one resident, and the page says they're in once the office does`, { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper(); office.lose = { "POST /api/mcp": [how] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, init: SWIFT });
+  try {
+    await addOne(p, "added-fixture"); await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
+    assert.deepEqual(office.adds.roll, ["added-fixture"]); assert.equal(office.sent.length, 2);
+    assert.ok(office.sent[0].nonce && office.sent[0].nonce === office.sent[1].nonce, "the second ask wasn't the first one's");
+    await p.click("[data-show-in]"); assert.equal(await p.js(text("[data-in-who]")), "added-fixture is in: the office has admitted them.");
+  } finally { await p.close(); }
+});
+
+test("AN ADDED RESIDENT, EVERY ANSWER LOST: the page says it can't tell and to keep the handle; another handle is held once; the same one again settles it by /me", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper(); office.lose = { "POST /api/mcp": ["cut", "504", "cut"] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
+  try {
+    await addOne(p, "added-fixture"); await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter");
+    await p.until(`!!${errorSaid}`, "the page's word");
+    assert.match(await p.js(errorSaid), /can't tell whether added-fixture was let in.*Keep the same handle and send again.*Don't pick another handle/);
+    assert.equal(await p.js("document.activeElement?.matches('[data-submit]')"), true, "the keyboard fell off Send");
+    assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
+    office.adds.keys = {};   // the office restarted: it no longer knows the key, only the handle
+    await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in, by /me's word");
+    assert.equal(await p.js(text("[data-in-who]")), "added-fixture is in: the office has admitted them."); assert.deepEqual(office.adds.roll, ["added-fixture"]);
+  } finally { await p.close(); }
+});
+
+test("A SLOW ADD: \"pending\" is never \"in\"; the page waits for the office's word, and says so if it stops waiting", { skip: SKIP }, async () => {
+  await setup();
+  let office = keeper({ pending: 3 });
+  let p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, init: SWIFT });
+  try {
+    await addOne(p, "slow-fixture"); await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
+    assert.equal(office.sent.length, 4); assert.deepEqual(office.adds.roll, ["slow-fixture"]);
+  } finally { await p.close(); }
+  office = keeper({ pending: Infinity });
+  p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, init: `${SWIFT} { const t0 = Date.now(), real = Date.now; Date.now = () => t0 + (real() - t0) * 60; }` });
+  try {
+    await addOne(p, "slow-fixture"); await p.click("[data-submit]");
+    await p.until(`!!${errorSaid}`, "the page's word");
+    assert.match(await p.js(errorSaid), /still adding slow-fixture\. They aren't in yet/);
+    assert.equal(await p.js(`document.querySelector("[data-gate-in]").hidden && document.querySelector("[data-gate-reply]").hidden`), true, "called in while the office was still adding them");
+    assert.equal(office.writes.length, 0, "wrote to a resident who isn't in");
+  } finally { await p.close(); }
+});
+
+test("A JOIN A PERSON DECIDES: asked for, not let in; no \"You're in\", and nothing written to a resident who isn't", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper({ waits: true });
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office });
+  try {
+    await addOne(p, "asked-fixture"); await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
+    assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0);
   } finally { await p.close(); }
 });
 

@@ -397,7 +397,8 @@ function fakeOffice({ owns = true, refuse = {} } = {}) {
     if (path.startsWith("/media")) return { status: 200, data: { url: "https://media.postmark.town/media/quillon/m-1.webp" } };
     // the world door's describe (office src/entity-predicates.mjs § worldDescribe): it answers the node it described, wrapped as the door does
     if (path === "/world/apex") return { status: 200, data: describedAs(JSON.parse(req.init.body).args) };
-    return { status: 200, data: {} };
+    // the profile door's own answer (office src/edit.mjs § updateProfile): an empty body is no longer read as a save
+    return { status: 200, data: { updated: "quillon" } };
   };
   const fetchFn = async (url) => { calls.push({ method: "GET", path: url.replace("https://office.invalid", "") }); return { ok: true, json: async () => ({ handles: owns ? ["quillon"] : [] }) }; };
   return { calls, send, fetchFn };
@@ -610,8 +611,10 @@ test("(7) POS-1369: the describe's answer is read where the world door puts it, 
     ({ calls, out } = await run([ok(data), ok(DESCRIBE.detail)]));
     assert.equal(calls.length, 1, `${why}: a detail went out under a glance not shown landed`);
     assert.deepEqual(out.map((r) => [r.id, r.ok]), [["appearance", false], ["detail", false]], why);
-    assert.match(out[0].words, /^Not saved: the office answered without saying the glance was described\. You wrote “A heron in a coat\.”/, why);
-    assert.match(out[1].words, /^Not sent: a detail hangs under the glance, which didn't land\./, why);
+    // a body that isn't the office's kind of answer at all proves neither: the page says it can't tell
+    const unread = why === "not an object";
+    assert.match(out[0].words, unread ? /^This page can't tell whether it saved: .*You wrote “A heron in a coat\.”/ : /^Not saved: the office answered without saying the glance was described\. You wrote “A heron in a coat\.”/, why);
+    assert.match(out[1].words, unread ? /^Not sent: a detail hangs under the glance, and this page can't tell whether that landed\./ : /^Not sent: a detail hangs under the glance, which didn't land\./, why);
   }
   // refused at the door (its own HTTP status, { ...bounce, ...done }, no result): no detail, the office's words
   ({ calls, out } = await run([{ status: 403, data: { error: "bounce", code: 403, defect: "\"quillon\" is not one of your residents", did: "describe", dispatched_to: "world_describe" } }]));
@@ -640,7 +643,7 @@ test("(6) the page writes after admission only through join-after, and never to 
   const page = readFileSync(new URL("../town/pages/join/move-in.astro", import.meta.url), "utf8");
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
   // the two places a resident write may start: add-resident's answer, and the co-sign the berth key's /me confirms (join-berth.mjs § admittedBy)
-  assert.match(script, /if \(admitsNow\(act\)\) \{[\s\S]*?sentWrites = await finishAfter\(/, "add-resident's writes run outside its admission");
+  assert.match(script, /if \(out\.say === "in"\) \{[\s\S]*?sentWrites = await finishAfter\(/, "add-resident's writes run outside its admission");
   assert.match(script, /if \(!admittedBy\(me, cosign\.resident\)\) \{[\s\S]*?return watchCosign\(\);\s*\}\s*cosign\.finished = true;[\s\S]*?sentWrites = await finishAfter\(cosign\.resident, berthToken\(berth\), cosign\.writes\);/,
     "a new house's writes run before the office has admitted it");
   assert.equal((script.match(/afterAdmission\(\{/g) ?? []).length, 1, "a second way to write to the resident");
@@ -777,4 +780,14 @@ test("(6) \"You're in\": the office's own next lines when it sends them, else th
   const office = inLines({ next: { page: { text: "about 30 minutes" }, letters: "about 15 minutes" } }, "quillon");
   assert.equal(office.page, "about 30 minutes");
   assert.equal(office.fromOffice, true);
+});
+
+test("(6) no clear answer after a part was sent: the page says it can't tell, never \"Not saved\", and the others still go", async () => {
+  for (const [why, answer] of [["cut", { status: 0, data: null }], ["a gateway's page", { status: 504, data: null }], ["an empty 200", { status: 200, data: {} }], ["a page for an answer", { status: 200, data: null }], ["a fault in words", { status: 503, data: { defect: "the record tripped" } }]]) {
+    const o = fakeOffice();
+    const send = async (r) => (r.url.endsWith("/avatar") || r.url.endsWith("/profile/quillon") ? answer : o.send(r));
+    const out = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes: { profile: { bio: "b" }, picture: true, sheet: true }, picture: PICTURE, sheet: SHEET, send, fetchFn: o.fetchFn });
+    assert.deepEqual(plain(out.map((r) => [r.id, r.ok, r.unsure])), [["profile", false, true], ["picture", false, true], ["sheet", false, true]], why);
+    for (const r of out) { assert.match(r.words, /can't tell whether/, `${why}: ${r.words}`); assert.doesNotMatch(r.words, /Not saved|Nothing was/, why); }
+  }
 });

@@ -832,11 +832,11 @@ test("the page marks the door's required fields and shares ONE error slot", () =
   // the send refuses on the first problem across every step, and takes the reader to it, before anything is called
   assert.match(PAGE, /const probs = allProblems\(plan, judged\(v\)\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);[\s\S]*?submitAct\(/,
     "the send no longer checks the card's required pieces and limits before it calls");
-  assert.match(PAGE, /form: \{ read: \(\) => \(\{ args, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args");
+  assert.match(PAGE, /form: \{ read: \(\) => \(\{ args: \{ \.\.\.args, \.\.\.own \}, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args and its own retry key");
 
   // one slot, two speakers — the whole "one look for both": the page's own refusal and the office's both go through showError
   assert.match(PAGE, /function refuse\(p\) \{[\s\S]*?showError\(problemWords\(p\), null\);/, "the page's own refusal no longer uses the one slot");
-  assert.match(PAGE, /if \(!said\.ok\) \{[^\n]*showError\(said\.defect, said\.hint\); \}/, "the office's refusal no longer uses the one slot");
+  assert.match(PAGE, /if \(out\.say !== "in" && out\.say !== "waiting"\) \{[^\n]*showError\(\.\.\.addWords\(out, args\.handle\)\); \}/, "the office's refusal no longer uses the one slot");
   assert.match(PAGE, /data-form-error role="alert"/,
     "the shared error slot no longer announces itself, so a reader stopped on a press is not told");
 

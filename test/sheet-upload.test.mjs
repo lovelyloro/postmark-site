@@ -300,5 +300,18 @@ test("CORE-175: an expired sign-in names nothing and says sign in again", async 
   const sent = [];
   const out = await nameSheetFlow({ handle: "qa-many", base: BASE, tok: expired, now: LATER, url: SHEET_A, name: "Vex", send: async (r) => { sent.push(r); return keepAnswer(SHEET_A, "Vex"); } });
   assert.equal(out.ok, false); assert.match(out.words, /sign-in has expired/); assert.equal(sent.length, 0);
-  assert.match(refusalWords("name", 500, null), /naming the sheet \(500\)\. Nothing was changed\./);
+  assert.match(refusalWords("name", 500, null), /naming the sheet \(500\)\. This page can't tell whether the name went through\./);
+});
+
+test("a sheet with no clear answer: never \"Nothing was changed\"; an upload alone is known not to have set it, the later steps say they can't tell", async () => {
+  for (const step of ["upload", "set", "name"]) for (const st of [0, 500, 502, 503, 504]) {
+    const w = refusalWords(step, st, null);
+    assert.doesNotMatch(w, /Nothing was/, `${step} ${st}`);
+    assert.match(w, step === "upload" ? /The sheet hasn't been set\. Try again\./ : /This page can't tell whether/, `${step} ${st}`);
+  }
+  const up = { status: 200, data: { url: SHEET_A } };
+  for (const answer of [{ status: 0, data: null }, { status: 504, data: null }, { status: 200, data: null }, { status: 200, data: {} }]) {
+    const out = await setSheetFlow({ handle: "qa-many", base: BASE, tok: fresh, now: NOW, makeUpload: () => ({ url: "u", init: { method: "POST" } }), send: async (r) => (r.url === "u" ? up : answer) });
+    assert.equal(out.ok, false, JSON.stringify(answer)); assert.equal(out.unsure, true); assert.match(out.words, /can't tell whether the sheet was set/);
+  }
 });
