@@ -348,7 +348,7 @@ test("the stake island reads the act's answer inside the household door's envelo
   assert.deepEqual(stakeOf(answer({ did: "stake", result: said })), said, "the act's answer is read from result");
   assert.equal(stakeOf(answer(said)), null, "and never off the envelope: fields with no envelope are not the office's yes");
   // a bounce stays flat, and is read before any unwrap
-  assert.deepEqual(refusalOf(answer({ error: "bounce", defect: "no", hint: "h", did: "stake" }, 409)), { defect: "no", hint: "h" });
+  assert.deepEqual(refusalOf(answer({ error: "bounce", defect: "no", hint: "h", did: "stake" }, 409)), { defect: "no", hint: "h", town: true });
 });
 
 // ── POS-184 · who staked, beside who paid ───────────────────────────────────
