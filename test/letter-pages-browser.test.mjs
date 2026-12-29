@@ -130,6 +130,9 @@ test("the desk: a header is read into the boxes, the housemate it names is the s
   await p.enterOn("[data-lifted-back]");
   assert.deepEqual([await p.val("[data-from-select]"), await p.val("[data-to]"), await p.val("[data-title]"), await p.val("[data-body]")], [A, "", "", letter]);
   assert.equal(await p.focus(), "data-body", "the button goes, and the keyboard goes to the letter");
+  // the header is back at the top because they asked for it: a paste further down is only more letter, and doesn't take it away again
+  await p.run(`(() => { const b = document.querySelector("[data-body]"); b.setSelectionRange(b.value.length, b.value.length); })()`); await p.paste(" More.");
+  assert.equal(await p.val("[data-body]"), letter + " More.");
   await p.close();
   const q = await desk();
   await q.paste("---\nfrom: somebody-else\nto: finn\n---\n\nHello.");
