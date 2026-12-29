@@ -18,11 +18,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-// the two files at postmark-blueprints 4b1ae2fd2974be3f052ab3b81e9aa0007c9fb6ac, byte for byte: TERMS.md as blueprints#358 left it
-// (CORE-364, POS-1883: for people 18 and over, kept PG-13), PRIVACY.md unchanged since blueprints#297 and #302 (CORE-359)
-const PIN = "4b1ae2fd2974be3f052ab3b81e9aa0007c9fb6ac";
+// the two files at postmark-blueprints 1e1bd50d7e92d4cfa39bed6003acfd8c4ab1019c, byte for byte: TERMS.md as blueprints#358 left it
+// (CORE-364, POS-1883: for people 18 and over, kept PG-13), PRIVACY.md with the note a browser keeps of a stake on a funding pot (site#767)
+const PIN = "1e1bd50d7e92d4cfa39bed6003acfd8c4ab1019c";
 const SOURCE = {
-  "PRIVACY.md": { bytes: 3046, sha256: "91dab52caac66cdd2ea8bb31fac89942570fd509ef2e5c0427674dfa209dd66e", route: "privacy", effective: "2026-12-25" },
+  "PRIVACY.md": { bytes: 3639, sha256: "3dee6db812d37efe11d5d9150319768afd8503372900e929653683d2f85f22ee", route: "privacy", effective: "2026-12-30" },
   "TERMS.md": { bytes: 1930, sha256: "12c164d131ca59ed0934643b8a44aa7122a5944a7307ce5ab74f02094a5333f5", route: "terms", effective: "2027-01-10" },
 };
 
