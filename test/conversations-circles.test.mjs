@@ -24,7 +24,7 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,7 +51,10 @@ const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf
 // CORE-156: the page's own stylesheet, for the tests that measure the drawing (openPage's `styled`); CORE-177: with the shared stylesheet the page imports,
 // which now holds the room drawing's own rules (READING A ROOM) and the card/face/host rules, so the harness wears what the page wears
 const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
-const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>harness</title></head><body class="pm convo">
+// POS-1976: the whole site's smooth scrolling (src/styles/postmark.css), read out of the source, for a test that asks `styled({ site: true })`
+const SITE_SMOOTH = (() => { const m = /@media \(prefers-reduced-motion: no-preference\) \{ html \{ scroll-behavior: smooth; \} \}/.exec(readFileSync(join(ROOT, "src/styles/postmark.css"), "utf8")); assert.ok(m, "postmark.css still scrolls the whole site smoothly"); return m[0]; })();
+// (POS-1976: the page's own viewport line, so a touch phone lays the page out at its own width, as the real page does; a desktop window ignores it)
+const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>harness</title></head><body class="pm convo">
 <main class="pm-wrap convo">${MAIN}</main>
 <script>window.__pmHumanNames = ${JSON.stringify({ "human-of-hartfield": { name: "Laurie <alias>", house: "Hartfield" } })};</script>
 <script>${INLINE}</script>
@@ -87,12 +90,15 @@ function serve({ withReader }) {
 // POS-1666: the page draws its rooms without circles unless this browser kept "circles" (pm.conversations.view). The tests above it are about the circles, so
 // a page opens with circles chosen unless a test says otherwise: `view` "flat" chooses without, "none" is a first visit (nothing kept), "keep" leaves what an
 // earlier page of this run kept; `storage: "blocked"` makes every read of localStorage throw (a sandboxed frame, blocked site data).
-async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null, init = "" } = {}) {
+// POS-1976: `touch` makes it a touch phone (the browser's own touch input and a mobile viewport)
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null, init = "", touch = false } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
-  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
+  // (and in front: the browser carries a touch gesture's scroll only for the tab in front)
+  if (touch) { await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }); await S("Page.bringToFront"); }
   if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 })); window.__pwned = 0;` });
   // CORE-156: a visitor is really signed out. The pages of one run share a browser profile, so a token an earlier signed-in page left for this origin is removed.
   else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
@@ -131,15 +137,37 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   let polls = 0;
   const poll = () => evalJs(`history.replaceState(null, "", "#poll-${++polls}"); window.dispatchEvent(new HashChangeEvent("hashchange")); true`);
   // the harness page carries no stylesheet; a test that measures what is DRAWN (a message uncut, a row inside its pane) adds the page's own, read out of the source
-  const styled = () => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
+  // (POS-1976: `site: true` adds the whole site's smooth scrolling, as the real page wears it)
+  const styled = ({ site = false } = {}) => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(site ? STYLE + "\n" + SITE_SMOOTH : STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
   // POS-1666: a REAL key, as the browser's input pipeline delivers it (focus moves on Tab; a focused button acts on Enter and Space)
   const key = async (k, mods = 0) => {
-    const codes = { Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9, ""], " ": ["Space", 32, " "] };
+    const codes = { Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9, ""], " ": ["Space", 32, " "], Home: ["Home", 36, ""], PageUp: ["PageUp", 33, ""], ArrowUp: ["ArrowUp", 38, ""] };
     const [code, vk, text] = codes[k];
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: text || undefined, modifiers: mods });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mods });
   };
-  return { evalJs, until, calls, tick, poll, styled, key, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // POS-1976: the browser's own input. A mouse wheel turned at the middle of the window (negative: up); a touch drag, the finger put down near the left edge
+  // and moved in ten steps (positive: down the screen, so the page scrolls up), as touchstart, touchmove and touchend (Input.synthesizeScrollGesture
+  // was tried first: it scrolled nothing here and sent no touchmove, which is what the page reads as a drag); a press at an element's own centre, checked to be the element there (a touch on a touch phone, else a mouse); and a wait for the window
+  // to stop scrolling (the site's smooth scrolling included)
+  const wheel = (deltaY) => S("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(width / 2), y: Math.round(height / 2), deltaX: 0, deltaY });
+  const swipe = async (yDistance) => {
+    const x = Math.round(width * 0.15), y0 = Math.round(height / 2 - yDistance / 2);
+    await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+    for (let i = 1; i <= 10; i++) { await S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: Math.round(y0 + (yDistance * i) / 10) }] }); await new Promise((r) => setTimeout(r, 16)); }
+    await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const press = async (selector) => {
+    const c = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const b = e.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
+    assert.ok(c?.hit, `${selector} is not on the screen under its own centre`);
+    if (touch) { await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y }] }); await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); return; }
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c.x, y: c.y, button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c.x, y: c.y, button: "left", clickCount: 1 });
+  };
+  const stillY = async () => { let last = null; for (let i = 0, same = 0; i < 100 && same < 6; i++) { const y = await evalJs("scrollY"); same = y === last ? same + 1 : 0; last = y; await new Promise((r) => setTimeout(r, 50)); } };
+  return { evalJs, until, calls, tick, poll, styled, key, wheel, swipe, press, stillY, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 
 // ── the invented office (the CORE-70 worked example; INVENTED speech) ──────────────────────────────────────────────────────
@@ -169,9 +197,12 @@ const conversations = (threads, closed = []) => ({ now: 1, earshot_m: 60, settle
 function makeOffice(state) {
   return (method, path, body) => {
     if (state.down) return "fail";
+    // (POS-1898: a page of finished rooms read further back, `&before=<cursor>`, when a test gives one: its own body, as the office answers it)
+    if (path.startsWith("/world/conversations?closed=") && /[?&]before=/.test(path) && state.closedPage) return { status: 200, body: state.closedPage(decodeURIComponent(/[?&]before=([^&]+)/.exec(path)[1])) };
     if (path.startsWith("/world/conversations?closed=")) return { status: 200, body: conversations(state.live, state.closed ?? []) };
     // POS-1726: the office's opt-in room read of earlier lines (POS-1232), when a test gives one: { status, body } or "fail"
-    if (path.startsWith("/world/conversations?room=") && /[?&]room_voices=1/.test(path)) { const b = /[?&]voices_before=(\d+)/.exec(path); state.voiceReads = (state.voiceReads ?? []).concat(b ? b[1] : null); return state.roomVoices ? state.roomVoices(b ? b[1] : null) : { status: 404, body: { error: "bounce", code: 404 } }; }
+    // (POS-1898: and which room it asked for, as the second argument, so two rooms on one page can hold two different records)
+    if (path.startsWith("/world/conversations?room=") && /[?&]room_voices=1/.test(path)) { const b = /[?&]voices_before=(\d+)/.exec(path); const r = /[?&]room=([^&]+)/.exec(path); state.voiceReads = (state.voiceReads ?? []).concat(b ? b[1] : null); state.voiceRooms = (state.voiceRooms ?? []).concat(r ? decodeURIComponent(r[1]) : null); return state.roomVoices ? state.roomVoices(b ? b[1] : null, r ? decodeURIComponent(r[1]) : null) : { status: 404, body: { error: "bounce", code: 404 } }; }
     if (path.startsWith("/world/conversations?room=")) return state.room ? { status: 200, body: state.room(decodeURIComponent(path.split("room=")[1])) } : { status: 404, body: { error: "bounce", code: 404 } };
     let m;
     if ((m = /^\/world\/conversations\?circle=(\d+)(?:&after=(\d+))?$/.exec(path))) {
@@ -622,7 +653,7 @@ test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how 
     await p.until(ROOM_SHOWN, "the room");
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.deepEqual(await p.evalJs(SAYS), OPENERS, "the lines the read carries are drawn as any room's are");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here; the 80 said before them are not shown yet.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This office's memory holds 94 statements from this room. The newest 14 are shown here; the 80 said before them are not shown yet.");
     // (the earlier MESSAGES, loaded in place, are offered by one button: the "EARLIER MESSAGES" tests below; until that change no button stood here)
     assert.equal(await p.evalJs(`${CARD}.querySelectorAll("[data-circle-reader], [data-circles-host]").length`), 0, "no reader in the card");
     assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]")?.textContent`), "Show 80 earlier messages", "one button, for the earlier messages");
@@ -645,7 +676,7 @@ test(`B · A ROOM LONGER THAN ITS READ: the card says in one plain sentence how 
     await o.until(ROOM_SHOWN, "the room");
     await o.until(SAY, "the speak box (so the page's module, and with it the reader's hook, has loaded)");
     await o.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the sentence");
-    assert.equal(await o.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 1992 statements. The newest 14 are shown here. The 1978 said before them are not shown on this page. The messages in this room can't be replied to, so there is nothing here to open, fold or answer.",
+    assert.equal(await o.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This office's memory holds 1992 statements from this room. The newest 14 are shown here. The 1978 said before them are not shown on this page. The messages in this room can't be replied to, so there is nothing here to open, fold or answer.",
       "the card says in one plain line that nothing in it opens, so nobody presses at nothing");
     assert.equal(await o.evalJs(`${CARD}.querySelectorAll("[data-fold], [data-circle-open], [data-reply], [data-room-earlier] button").length`), 0, "and indeed nothing in it opens, folds or takes a reply, signed in or not");
     assert.equal(await o.evalJs(`${ROWS}.length`), 14, "its lines are all there, whole, in order (plain lines: nothing to fold)");
@@ -1296,8 +1327,8 @@ test(`CORE-128 (${readerNote}): the host owns the room's header (none repeated i
 });
 
 test("the header no longer says a conversation closes after five quiet minutes, and the page's own wording keeps 'letter threads' and 'circles' apart", () => {
-  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement)");
-  assert.match(PAGE_SRC, /lasts until the\s+settlement/);
+  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement, and an hour past it: CORE-97)");
+  assert.match(PAGE_SRC, /lasts until an hour after the\s+settlement/);
   assert.doesNotMatch(MAIN, /letter threads?/i, "this page is spoken talk: circles, never letter threads");
 });
 
@@ -1492,7 +1523,7 @@ test("POS-1666 · WITHOUT CIRCLES a room longer than its read still says so, in 
     await p.until(`!!${CARD}.querySelector("[data-room-earlier-words]")`, "the room says it is longer than its read");
     assert.equal(await p.evalJs(`${PANE}.dataset.view`), "flat");
     assert.deepEqual(await p.evalJs(SAYS), FLAT.map((l) => l.id), "the lines the read carries, without circles");
-    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This room holds 94 statements. The newest 14 are shown here; the 80 said before them are not shown yet.");
+    assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").textContent`), "This office's memory holds 94 statements from this room. The newest 14 are shown here; the 80 said before them are not shown yet.");
     assert.equal(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-more]")?.textContent`), "Show 80 earlier messages", "the earlier messages' one button (until 2026-12-19 it offered the World's list here)");
     assert.equal(/flat|without circles/i.test(await p.evalJs(`${CARD}.querySelector("[data-room-earlier-words]").parentElement.textContent`)), false);
   } finally { await p.close(); }
@@ -1520,7 +1551,7 @@ test("POS-1726 · EARLIER MESSAGES: nothing read on first paint; one press, ONE 
     await p.until(`${ROWS}.length === ${FLAT.length} && !!${MORE}`, "the room's newest lines and the one button");
     await p.styled();                      // the page's own styles: the room's pane is the scroll box it is on the page
     assert.equal(await p.evalJs(`${MORE}.textContent`), "Show 20 earlier messages");
-    assert.equal(await p.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here; the 20 said before them are not shown yet.");
+    assert.equal(await p.evalJs(EWORDS), "This office's memory holds 34 statements from this room. The newest 14 are shown here; the 20 said before them are not shown yet.");
     await new Promise((ok) => setTimeout(ok, 1200));
     assert.deepEqual(reads(state), [], "nothing is read on first paint");
     // the line the reader sees first, and where it sits in the pane
@@ -1605,8 +1636,150 @@ test("POS-1726 · EARLIER MESSAGES by scroll: only the reader's own scroll near 
     await r.until(`!!${MORE}`, "the button");
     await r.evalJs(`${MORE}.click(); true`);
     await r.until(`!${MORE}`, "an answer without lines takes the button away");
-    assert.equal(await r.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here. The 20 said before them are not shown on this page.");
+    assert.equal(await r.evalJs(EWORDS), "This office's memory holds 34 statements from this room. The newest 14 are shown here. The 20 said before them are not shown on this page.");
   } finally { await r.close(); }
+});
+
+// POS-1898, ONE ROOM, ONE HONEST COUNT (Wright, the release of 26 December: "Show 1792 earlier messages", above "This room holds 1683 statements").
+// The list's count is this office's MEMORY; a room's earlier pages read its RECORD, which can be longer. Jetto's ruling, held here:
+//   1. after any press, "this room holds" is what's shown plus what the button says is left;
+//   2. before the first press, the words don't claim the whole record (the memory wording the page already has);
+//   3. the number changes only when the record brings a new total; from one press to the next the button goes down by what was just shown;
+//   4. two rooms on the page, one whose record is longer than its memory.
+// Room A: its memory holds 34 (the newest 14 and 20 before), its record 54 (40 before the newest 14), served 10 a page. Room B: memory and record
+// agree on 24 (10 before its newest 14), served 5 a page. Invented speech and invented rooms throughout.
+const RECORD_A = Array.from({ length: 40 }, (_, k) => ({ handle: k % 2 ? "seth" : "pica", standing: "resident", said: `An invented line from the record, ${k + 1} of 40.`,
+  at: new Date(FLAT[0].at_ms - (40 - k) * 60000).toISOString(), at_ms: FLAT[0].at_ms - (40 - k) * 60000, id: 41001 + k, circle: 41001 + k }));
+const NEWEST_B = voicesOf().map((v, k) => ({ handle: v.handle, standing: v.standing, said: `An invented line in the second room, ${k + 11} of 24.`, at: v.at, at_ms: v.at_ms, id: 60001 + k, circle: 60001 + k }));
+const RECORD_B = Array.from({ length: 10 }, (_, k) => ({ handle: "noe", standing: "resident", said: `An invented earlier line in the second room, ${k + 1} of 24.`,
+  at: new Date(FLAT[0].at_ms - (10 - k) * 60000).toISOString(), at_ms: FLAT[0].at_ms - (10 - k) * 60000, id: 61001 + k, circle: 61001 + k }));
+const recordPage = (room, lines, total, per, before) => {
+  const pool = lines.filter((v) => v.at_ms < Number(before)), page = pool.slice(-per), left = pool.length - page.length;
+  return { status: 200, body: { now: 1, find: { room: roomHeader(room), source: "record", voices: page, voices_page: { source: "record", total, served: page.length, complete: left === 0, earlier: { remaining: left, before_ms: left ? page[0].at_ms : null } } } } };
+};
+const twoRooms = (aOver = {}) => [
+  thread({ voice_count: 34, voices_earlier: { remaining: 20, before_ms: FLAT[0].at_ms, before: FLAT[0].at, note: "this is the office's memory" }, ...aOver }),
+  thread({ id: ROOM_B, place: "The Quay", at: { x: 5, y: 5 }, voice_count: 24, voices: NEWEST_B, participants: [...new Set(NEWEST_B.map((v) => v.handle))],
+    voices_earlier: { remaining: 10, before_ms: FLAT[0].at_ms, before: FLAT[0].at, note: "this is the office's memory" } }),
+];
+const CARD_B = `document.querySelector('[data-thread="${ROOM_B}"]')`;
+const COUNT = (card) => `(() => { const c = ${card}; const w = c.querySelector("[data-room-earlier-words]")?.textContent ?? ""; const m = c.querySelector("[data-room-earlier-more]");
+  const holds = /holds (\\d+) statements/.exec(w), newest = /The newest (\\d+) are shown/.exec(w), left = /Show (\\d+) earlier message/.exec(m?.textContent ?? "");
+  const head = /^(\\d+) statements?$/.exec(c.querySelector("[data-c-count]")?.textContent ?? "");
+  return { words: w, button: m ? m.textContent : null, holds: holds ? Number(holds[1]) : null, newest: newest ? Number(newest[1]) : null, left: left ? Number(left[1]) : null,
+    rows: c.querySelectorAll(".c-voices .c-voice").length, header: head ? Number(head[1]) : null }; })()`;
+
+test("POS-1898 · ONE ROOM, ONE HONEST COUNT: two rooms, one whose record is longer than its memory; the memory never claims the room, each press's count is that room's shown plus left, and a poll keeps it", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: twoRooms(), roomVoices: (before, room) => (room === ROOM ? recordPage(ROOM, RECORD_A, 54, 10, before) : room === ROOM_B ? recordPage(ROOM_B, RECORD_B, 24, 5, before) : { status: 404, body: { error: "bounce", code: 404 } }) };
+  // (no pin an earlier test left in this run's shared profile: room A is drawn where its answer puts it, live and then finished)
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 900, init: PIN_FRESH });
+  try {
+    await p.until(`!!${MORE} && !!${CARD_B}?.querySelector("[data-room-earlier-more]")`, "both rooms, each with its one button");
+    // 2: before any press, each room's count is its memory's, and says so
+    let a = await p.evalJs(COUNT(CARD)), bb = await p.evalJs(COUNT(CARD_B));
+    assert.equal(a.words, "This office's memory holds 34 statements from this room. The newest 14 are shown here; the 20 said before them are not shown yet.");
+    assert.equal(bb.words, "This office's memory holds 24 statements from this room. The newest 14 are shown here; the 10 said before them are not shown yet.");
+    assert.equal(/This room holds/.test(a.words + bb.words), false, "no memory count claims the whole room");
+    assert.deepEqual([a.button, bb.button], ["Show 20 earlier messages", "Show 10 earlier messages"]);
+    assert.deepEqual([a.header, bb.header], [34, 24], "each header counts what its sentence counts");
+    assert.deepEqual(reads(state), [], "nothing read before a press: no count is asked for");
+    // 1 and 3: the first press brings room A's record, and its count becomes the record's: shown plus left, the same number in the words and the button
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 10}`, "room A's first earlier page, in front");
+    a = await p.evalJs(COUNT(CARD));
+    assert.equal(a.words, "This room holds 54 statements. The newest 24 are shown here; the 30 said before them are not shown yet.", "THE FALSIFIER: the record's total, said as the room's");
+    assert.equal(a.button, "Show 30 earlier messages");
+    assert.equal(a.holds, a.rows + a.left, "this room holds = what's shown + what the button says is left");
+    assert.equal(a.header, 54, "THE FALSIFIER (the lead's review of site 749): the header takes the room's count at once, not 34 beside 54 until a poll");
+    assert.deepEqual(await p.evalJs(COUNT(CARD_B)), bb, "room B is untouched: its words, its button, its header and its lines are its own");
+    // the next press: the button goes down by what was just shown, and the room's count stays the record's
+    await p.evalJs(`${MORE}.click(); true`);
+    await p.until(`${ROWS}.length === ${FLAT.length + 20}`, "room A's second earlier page");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.newest, a.left, a.rows, a.header], [54, 34, 20, 34, 54], "54 still, in the words and the header; 10 more shown, 10 fewer left");
+    // a quiet poll: the list still says 34 from memory, and the room keeps the record's 54
+    await p.poll();
+    await new Promise((ok) => setTimeout(ok, 400));
+    assert.deepEqual(await p.evalJs(COUNT(CARD)), a, "THE FALSIFIER: a poll does not put the memory's 34 back");
+    // the room talks while the page is open: one new line is one more statement, in the count and among the lines; the record's count is not replaced by memory's 35
+    const said = { handle: "noe", standing: "resident", said: "An invented new line, after the reader read back.", at: "2026-11-14T20:20:00.000Z", at_ms: FLAT[FLAT.length - 1].at_ms + 300000, id: 50140, circle: 50140 };
+    state.live = twoRooms({ voice_count: 35, latest: said.at, voices: [...voicesOf().slice(1), said], voices_earlier: { remaining: 21, before_ms: FLAT[1].at_ms, before: FLAT[1].at, note: "this is the office's memory" } });
+    await p.poll();
+    await p.until(`${ROWS}.length === ${FLAT.length + 21}`, "the new line beside every line shown");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.left, a.rows, a.header], [55, 20, 35, 55], "the record's 54 and the one line said since, in the words and the header; never the memory's 35");
+    // room B, pressed: its own record's count, never room A's
+    await p.evalJs(`${CARD_B}.querySelector("[data-room-earlier-more]").click(); true`);
+    await p.until(`${CARD_B}.querySelectorAll(".c-voices .c-voice").length === 19`, "room B's first earlier page");
+    bb = await p.evalJs(COUNT(CARD_B));
+    assert.equal(bb.words, "This room holds 24 statements. The newest 19 are shown here; the 5 said before them are not shown yet.", "room B's count is room B's");
+    assert.equal(bb.holds, bb.rows + bb.left);
+    assert.equal(bb.header, 24, "and its header");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.header], [55, 55], "and room A's stays its own");
+    // room A goes quiet: its card is made again in the finished list (card replacement), and it still counts what the page holds for it
+    const quiet = twoRooms({ live: false, voice_count: 35, latest: said.at, voices: [...voicesOf().slice(1), said], voices_earlier: { remaining: 21, before_ms: FLAT[1].at_ms, before: FLAT[1].at, note: "this is the office's memory" } });
+    state.live = [quiet[1]]; state.closed = [quiet[0]];
+    // (a poll asked while room B's read is still settling can be folded into the one in flight, so it is asked again until the answer has been painted)
+    const QUIET = `!!document.querySelector('[data-closed] [data-thread="${ROOM}"]')`;
+    for (let i = 0; i < 6 && !(await p.evalJs(QUIET)); i++) { await p.poll(); await new Promise((ok) => setTimeout(ok, 700)); }
+    await p.until(QUIET, "room A's card, made again among the finished rooms");
+    a = await p.evalJs(COUNT(CARD));
+    assert.deepEqual([a.holds, a.left, a.rows, a.header], [55, 20, 35, 55], "a replaced card keeps the room's count, in the words and the header");
+    assert.match(a.words, /^This room holds 55 statements\./);
+    // every room read was a reader's press, of the cursor that room's own answer served: no count-only read
+    assert.deepEqual(reads(state), [String(FLAT[0].at_ms), String(RECORD_A[30].at_ms), String(FLAT[0].at_ms)]);
+    assert.deepEqual(state.voiceRooms, [ROOM, ROOM, ROOM_B], "two reads for room A's two presses, one for room B's one");
+  } finally { await p.evalJs(PIN_BACK).catch(() => {}); await p.close(); }
+});
+
+// POS-1898, THE SOURCE BELONGS TO THE ROOM (the lead's review of site 749: "a new record-page card is labelled as memory"; the card's words were drawn
+// before paintBox put it in its box, and pinning or a view redraw could change the word without the data changing). A finished room on a page read further
+// back from the record says "This room holds" as it is first drawn, once pinned, after the view redraws it, and after a poll; a page that names no source
+// says it doesn't know, never the record. Invented speech; the pin this test makes is taken away again.
+// (a pin an earlier test left in this run's shared profile is set aside for these pages, and put back after them, so the tests after them start as before)
+const PIN_FRESH = `try { if (!sessionStorage.getItem("pos1898.fresh")) { sessionStorage.setItem("pos1898.pinWas", localStorage.getItem("pm.conversations.pinned") ?? ""); localStorage.removeItem("pm.conversations.pinned"); sessionStorage.setItem("pos1898.fresh", "1"); } } catch (e) { /* about:blank has none */ }`;
+const PIN_BACK = `(() => { try { const was = sessionStorage.getItem("pos1898.pinWas"); if (was) localStorage.setItem("pm.conversations.pinned", was); else localStorage.removeItem("pm.conversations.pinned"); } catch (e) { /* nothing kept */ } return true; })()`;
+const RECORD_BTN = `[...document.querySelectorAll("[data-closed] .c-pager button")].find((x) => x.textContent === "Read earlier conversations from the record")`;
+const olderPage = (source) => ({ now: 1, earshot_m: 60, settlement_since: "2026-11-14T06:00:00.000Z", live: [], pinned: [],
+  closed: [thread({ live: false, voice_count: 64, voices_earlier: { remaining: 50, before_ms: FLAT[0].at_ms, before: FLAT[0].at, note: "pass voices_before" } })],
+  earlier: { ...(source ? { source } : {}), remaining: 0, before: null } });
+
+test("POS-1898 · THE SOURCE BELONGS TO THE ROOM: a finished room on a page read from the record says so as it is drawn, pinned, redrawn for the view and polled; a page that names no source says it doesn't know", async () => {
+  const { b, base } = await boot(false);
+  const state = { live: [], closed: [], closedPage: () => olderPage("record") };
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", height: 900, init: PIN_FRESH });
+  const RECORD_WORDS = "This room holds 64 statements. The newest 14 are shown here; the 50 said before them are not shown yet.";
+  try {
+    await p.until(`!!${RECORD_BTN}`, "the button that reads the record");
+    await p.evalJs(`${RECORD_BTN}.click(); true`);
+    await p.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"] [data-room-earlier-words]')?.textContent`, "the finished room from the record, drawn");
+    let c = await p.evalJs(COUNT(CARD));
+    assert.equal(c.words, RECORD_WORDS, "THE FALSIFIER: a room drawn before it is put in its box is still the record's");
+    assert.equal(c.header, 64);
+    // pinned: the same card moves to the pinned box; the view's toggle then redraws every room the page holds, the pinned one too
+    await p.evalJs(`${CARD}.querySelector("[data-pin]").click(); true`);
+    await p.until(`!!document.querySelector('[data-held] [data-thread="${ROOM}"]')`, "the room pinned");
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.until(`${VIEW_BTN}.getAttribute("aria-pressed") === "true"`, "the view redrawn, with circles");
+    c = await p.evalJs(COUNT(CARD));
+    assert.equal(c.words, RECORD_WORDS, "THE FALSIFIER: pinned and redrawn for the view, still the record's");
+    assert.equal(c.header, 64);
+    await p.evalJs(`${VIEW_BTN}.click(); true`);
+    await p.poll();
+    await new Promise((ok) => setTimeout(ok, 400));
+    assert.equal((await p.evalJs(COUNT(CARD))).words, RECORD_WORDS, "and a poll changes nothing");
+  } finally { await p.evalJs(PIN_BACK).catch(() => {}); await p.close(); }
+  // a page read further back that doesn't say what it was read from: unknown, in the room readers' own words, never the record
+  const vague = { live: [], closed: [], closedPage: () => olderPage(null) };
+  const q = await openPage(b, base, { office: makeOffice(vague), view: "flat", height: 900, init: PIN_FRESH });
+  try {
+    await q.until(`!!${RECORD_BTN}`, "the button that reads the record");
+    await q.evalJs(`${RECORD_BTN}.click(); true`);
+    await q.until(`!!document.querySelector('[data-closed] [data-thread="${ROOM}"] [data-room-earlier-words]')?.textContent`, "the finished room, drawn");
+    assert.equal((await q.evalJs(COUNT(CARD))).words, "This answer counts 64 statements in this room. The newest 14 are shown here; the 50 said before them are not shown yet.");
+  } finally { await q.evalJs(PIN_BACK).catch(() => {}); await q.close(); }
 });
 
 // Review F1 on site 677: the load's own draw left a landing (the reader's place when the load fired) that the next poll spent, putting the reader back there
@@ -1761,7 +1934,7 @@ test("POS-1726 · EARLIER MESSAGES, ONE READ PER ACT: one fling of many wheel ev
     await q.styled();
     await q.evalJs(fling(30, 40));
     await q.until(`/asked this page to wait/.test(${EWORDS})`, "the refusal, said");
-    assert.equal(await q.evalJs(EWORDS), "This room holds 34 statements. The newest 14 are shown here; the 20 said before them are not shown yet. The office asked this page to wait, so the earlier messages weren't read. Press the button, or scroll up again, to ask once more.");
+    assert.equal(await q.evalJs(EWORDS), "This office's memory holds 34 statements from this room. The newest 14 are shown here; the 20 said before them are not shown yet. The office asked this page to wait, so the earlier messages weren't read. Press the button, or scroll up again, to ask once more.");
     assert.equal(await q.evalJs(`!!${MORE} && ${MORE}.textContent`), "Show 20 earlier messages", "the button stays");
     await q.poll();
     await new Promise((ok) => setTimeout(ok, 1200));
@@ -1807,4 +1980,201 @@ test("CORE-144: a Chrome that never reports a DevTools URL fails the launch with
     if (pid) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }   // only reached with a live child: the assertion above failed
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── POS-1976 · A ROOM'S OWN TAB: OLDER TALK FROM ITS BUTTON ONLY, AND THE BAR RIGHT ABOVE THE SPEAKING BOX ───────────────────────────────────────────────
+// Darko, 28 December 2026, of the page that went live on 26 December: "show circles and pause updates should be at the bottom, right above the speaking
+// block, as scrolling up causes old stuff to load. we should also just use a button to load older stuff on the popped out page as it's a bit confusing when
+// the loaded in page then auto-scrolls back down, making it impossible to read from the top as it then causes more to load".
+// In a room's own tab (html.c-full, by either of its addresses, a live room or a finished one): an upward wheel, key or touch drag up to and at the top loads
+// NOTHING; one press of the button loads ONE batch, and the reader's line then stays where it is on the screen, frame by frame, with the site's own smooth
+// scrolling on (postmark.css's rule, added by `styled({ site: true })`: the harness carries only the page's styles); Show circles and Pause sit right above the
+// speaking box at 1440 and 390, signed in and out; paused, the bar stays in view wherever the reader is. The main page's card pane still loads on its own
+// scroll (the POS-1726 tests above) and keeps its bar above the lists (below). The input is the browser's own (CDP mouse wheel, keys, a touch scroll gesture,
+// a mouse or touch press), not a physical device. POS1976_RECORD=<dir> writes what each case measured: the lane's reproduction on main's page, before the
+// change, is these same cases run there.
+const RECORD = process.env.POS1976_RECORD || null;
+const record = (name, data) => { if (!RECORD) return; mkdirSync(RECORD, { recursive: true }); writeFileSync(join(RECORD, `${name}.json`), JSON.stringify(data, null, 1)); };
+const TAB_ADDRESSES = [
+  { name: "room", hash: `?room=${encodeURIComponent(ROOM)}&full=1` },
+  { name: "circle", hash: `?full=1#circle-${OPENERS[0]}` },
+];
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// the room's own tab, drawn, wearing the page's styles and the site's smooth scrolling, and still (its first move to its newest line done)
+async function openTab(b, base, { state, tab = TAB_ADDRESSES[0], width = 1440, height = 900, touch = false, signedIn = false, init = "" }) {
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", width, height, touch, signedIn, hash: tab.hash, init: TAB_INIT + "\n" + init });
+  await p.until(`${ROWS}.length > 0`, "the room's lines in its tab");
+  await p.until(UPDATES_SHOWN, "the page's bar");
+  await p.styled({ site: true });
+  await p.evalJs(`(() => { const r = ${ROWS}; r[r.length - 1].scrollIntoView({ block: "end", behavior: "instant" }); return true; })()`);
+  await p.stillY();
+  return p;
+}
+// the first of the room's lines the reader can see, and where it sits on the screen
+const SEEN_LINE = `(() => { const r = [...${CARD}.querySelectorAll(".c-voices .c-voice[data-key]")].find((x) => x.getBoundingClientRect().bottom > 0); return r ? { key: r.getAttribute("data-key"), top: r.getBoundingClientRect().top } : null; })()`;
+// every frame for about two and a half seconds: how many lines, the window's scroll, and where the line keyed `key` sits
+const SAMPLE = (key) => `(() => { window.__frames = []; const k = ${JSON.stringify(key)}; const f = () => { const l = [...${CARD}.querySelectorAll(".c-voices .c-voice[data-key]")];
+  const r = l.find((x) => x.getAttribute("data-key") === k); window.__frames.push({ t: Math.round(performance.now()), rows: l.length, y: scrollY, top: r ? r.getBoundingClientRect().top : null });
+  if (window.__frames.length < 150) requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`;
+
+test("POS-1976 · A ROOM'S OWN TAB LOADS NOTHING WITHOUT A PRESS: an upward wheel, Home, PageUp and ArrowUp, and a touch drag, up to the top and again there, in a live room and a finished one", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  const cases = [
+    { name: "wheel-live", live: true, act: async (p) => { for (let i = 0; i < 40 && (await p.evalJs("scrollY")) > 0; i++) { await p.wheel(-500); await pause(90); } for (let i = 0; i < 3; i++) { await pause(700); await p.wheel(-500); } } },
+    { name: "keys-live", live: true, act: async (p) => { await p.key("Home"); for (const k of ["PageUp", "ArrowUp", "Home", "PageUp", "ArrowUp"]) { await pause(700); await p.key(k); } } },
+    { name: "touch-live", live: true, touch: true, act: async (p) => { for (let i = 0; i < 30 && (await p.evalJs("scrollY")) > 0; i++) await p.swipe(500); for (let i = 0; i < 3; i++) { await pause(700); await p.swipe(400); } } },
+    { name: "wheel-finished", live: false, act: async (p) => { for (let i = 0; i < 40 && (await p.evalJs("scrollY")) > 0; i++) { await p.wheel(-500); await pause(90); } for (let i = 0; i < 3; i++) { await pause(700); await p.wheel(-500); } } },
+  ];
+  for (const c of cases) {
+    const state = c.live ? { live: [longRoom()], roomVoices: (before) => earlyPage(before) } : { live: [], closed: [longRoom({ live: false })], roomVoices: (before) => earlyPage(before) };
+    const p = await openTab(b, base, { state, touch: !!c.touch, width: c.touch ? 390 : 1440, height: c.touch ? 844 : 900 });
+    try {
+      assert.equal(await p.evalJs(`!!${MORE}`), true, `${c.name}: the button is offered`);
+      const startY = await p.evalJs("scrollY");
+      await c.act(p);
+      await pause(1500);
+      seen[c.name] = { startY, endY: await p.evalJs("scrollY"), reads: reads(state).slice(), rows: await p.evalJs(`${ROWS}.length`), more: await p.evalJs(`${MORE}?.textContent ?? null`) };
+    } finally { await p.close(); }
+  }
+  record("no-press", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    assert.ok(s.startY > 300, `${name}: the tab opened at its newest line, well down the page (${s.startY})`);
+    assert.equal(s.endY, 0, `${name}: the reader reached the top`);
+    assert.deepEqual({ reads: s.reads, rows: s.rows, more: s.more }, { reads: [], rows: FLAT.length, more: "Show 20 earlier messages" }, `${name}: nothing read, nothing drawn, the button as it was (${JSON.stringify(s)})`);
+  }
+});
+
+test("POS-1976 · ONE PRESS, ONE BATCH, AND THE READER'S LINE DOES NOT MOVE: a mouse press at 1440 and a touch at 390, a live room and a finished one, the site's smooth scrolling on; then nothing more loads by itself", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  for (const c of [{ name: "mouse-live", live: true }, { name: "touch-live", live: true, touch: true }, { name: "mouse-finished", live: false }]) {
+    const state = c.live ? { live: [longRoom()], roomVoices: (before) => earlyPage(before) } : { live: [], closed: [longRoom({ live: false })], roomVoices: (before) => earlyPage(before) };
+    const p = await openTab(b, base, { state, touch: !!c.touch, width: c.touch ? 390 : 1440, height: c.touch ? 844 : 900 });
+    try {
+      // the reader at the top of the room, the button in view (the page's own instant move: no act of the reader's)
+      await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+      await p.stillY();
+      const line = await p.evalJs(SEEN_LINE);
+      await p.evalJs(SAMPLE(line.key));
+      await p.press("[data-room-earlier-more]");
+      await p.until(`${ROWS}.length === ${FLAT.length + 10}`, `${c.name}: ten earlier lines, in front`);
+      await pause(2600);
+      const frames = await p.evalJs("window.__frames");
+      const landed = frames.filter((f) => f.rows === FLAT.length + 10);
+      await pause(1500);
+      seen[c.name] = { line, readsAfterPress: reads(state).slice(), landedFrames: landed.length, tops: [...new Set(landed.map((f) => Math.round(f.top * 100) / 100))],
+        ys: [...new Set(landed.map((f) => f.y))], frames, more: await p.evalJs(`${MORE}?.textContent ?? null`), rowsLater: await p.evalJs(`${ROWS}.length`) };
+    } finally { await p.close(); }
+  }
+  record("one-press", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    assert.deepEqual(s.readsAfterPress, [String(FLAT[0].at_ms)], `${name}: one press, ONE read of the cursor the office served`);
+    assert.ok(s.landedFrames >= 30, `${name}: the line was watched for many frames after the lines came in (${s.landedFrames})`);
+    const off = s.tops.map((t) => Math.abs(t - s.line.top));
+    assert.ok(Math.max(...off) < 1, `${name}: the reader's line stayed at ${s.line.top}px in every frame after the lines came in; it was at ${JSON.stringify(s.tops)}`);
+    assert.deepEqual({ rows: s.rowsLater, more: s.more }, { rows: FLAT.length + 10, more: "Show 10 earlier messages" }, `${name}: nothing more read by itself; the next batch waits for the next press`);
+  }
+});
+
+test("POS-1976 · SHOW CIRCLES AND PAUSE SIT RIGHT ABOVE THE SPEAKING BOX in a room's own tab, by both its addresses, at 1440 and 390, signed in and signed out; the main page keeps its bar above the lists", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  const LAYOUT = `(() => {
+    const r = (e) => { if (!e || !e.getClientRects().length || getComputedStyle(e).display === "none") return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top + scrollY), bottom: Math.round(b.bottom + scrollY) }; };
+    const main = document.querySelector("main.convo"), bar = document.querySelector("[data-updates]"), say = document.querySelector("main.convo > .c-say");
+    const shown = [...main.children].map((e) => ({ e, r: r(e) })).filter((x) => x.r && x.r.bottom > x.r.top).sort((a, z) => a.r.top - z.r.top);
+    const i = shown.findIndex((x) => x.e === bar);
+    const btn = (s) => { const e = document.querySelector(s); const g = e && e.getBoundingClientRect(); return e && getComputedStyle(e).display !== "none" && g.width > 0 && g.height > 0 ? e.textContent.trim() : null; };
+    return { bar: r(bar), say: r(say), room: r(${CARD}), next: i >= 0 && shown[i + 1] ? (shown[i + 1].e.className || shown[i + 1].e.tagName) : null,
+      prev: i > 0 ? (shown[i - 1].e.className || shown[i - 1].e.tagName) : null, circles: btn("[data-view-toggle]"), pause: btn("[data-pause]") };
+  })()`;
+  for (const tab of TAB_ADDRESSES) for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) for (const signedIn of [true, false]) {
+    const p = await openTab(b, base, { state: { live: [longRoom()], roomVoices: (before) => earlyPage(before) }, tab, width, height, touch, signedIn });
+    try { seen[`${tab.name}-${width}-${signedIn ? "in" : "out"}`] = await p.evalJs(LAYOUT); } finally { await p.close(); }
+  }
+  // the main page (no own tab): its bar stays above the lists, where reaching it loads nothing (Darko's ruling of 19 December, POS-1726)
+  const m = await openPage(b, base, { office: makeOffice({ live: [longRoom()], roomVoices: (before) => earlyPage(before) }), view: "flat", width: 1440, height: 900 });
+  try {
+    await m.until(`${ROWS}.length > 0`, "the main page's room"); await m.until(UPDATES_SHOWN, "its bar"); await m.styled({ site: true });
+    seen.main = await m.evalJs(`(() => { const b = document.querySelector("[data-updates]").getBoundingClientRect(), l = document.querySelector("[data-live]").getBoundingClientRect(); return { barBottom: Math.round(b.bottom), listsTop: Math.round(l.top) }; })()`);
+  } finally { await m.close(); }
+  record("placement", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    if (name === "main") { assert.ok(s.barBottom <= s.listsTop, `the main page's bar is above its lists (${JSON.stringify(s)})`); continue; }
+    assert.deepEqual({ circles: s.circles, pause: s.pause }, { circles: "Show circles", pause: "Pause updates" }, `${name}: both buttons shown`);
+    assert.equal(s.next, "c-say", `${name}: the next thing under the bar is the speaking box (${JSON.stringify(s)})`);
+    assert.ok(s.bar.top >= s.room.bottom, `${name}: the bar is under the room's lines, not above them (${JSON.stringify(s)})`);
+    assert.ok(s.say.top - s.bar.bottom >= 0 && s.say.top - s.bar.bottom <= 32, `${name}: right above the box (${s.say.top - s.bar.bottom}px between)`);
+  }
+});
+
+test("POS-1976 · PAUSED, THE BAR STAYS IN VIEW wherever the reader is in a room's own tab (top, middle, bottom), at 1440 and 390, and Resume is pressable there", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const p = await openTab(b, base, { state: { live: [longRoom()], roomVoices: (before) => earlyPage(before) }, width, height, touch, signedIn: true });
+    try {
+      // the reader goes to Pause wherever the bar is (the page's own instant move) and presses it
+      await p.evalJs(`document.querySelector("[data-pause]").scrollIntoView({ block: "center", behavior: "instant" }); true`);
+      await p.stillY();
+      await p.press("[data-pause]");
+      await p.until(`document.querySelector("[data-pause]").getAttribute("aria-pressed") === "true"`, "paused");
+      for (const at of ["bottom", "middle", "top"]) {
+        await p.evalJs(`(() => { const h = document.documentElement.scrollHeight - innerHeight; window.scrollTo({ top: ${JSON.stringify(at)} === "top" ? 0 : ${JSON.stringify(at)} === "middle" ? Math.round(h / 2) : h, behavior: "instant" }); return true; })()`);
+        await p.stillY();
+        seen[`${width}-${at}`] = await p.evalJs(`(() => { const bar = document.querySelector("[data-updates]"), btn = document.querySelector("[data-pause]"), g = bar.getBoundingClientRect(), c = btn.getBoundingClientRect();
+          const hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
+          return { y: scrollY, paused: bar.classList.contains("is-paused"), words: document.querySelector("[data-updates-words]").textContent.trim(), label: btn.textContent.trim(),
+            barTop: Math.round(g.top), barBottom: Math.round(g.bottom), inView: g.top >= 0 && g.bottom <= innerHeight, pressable: hit === btn || btn.contains(hit) }; })()`);
+      }
+    } finally { await p.close(); }
+  }
+  record("paused", seen);
+  for (const [name, s] of Object.entries(seen)) assert.deepEqual({ paused: s.paused, inView: s.inView, pressable: s.pressable }, { paused: true, inView: true, pressable: true }, `${name}: ${JSON.stringify(s)}`);
+});
+
+test("POS-1976 · in a room's own tab a failed earlier read says to PRESS the button again (no scrolling asks there); the main page still says press or scroll up", async () => {
+  const { b, base } = await boot(false);
+  const down = { live: [longRoom()], roomVoices: () => ({ status: 503, body: { error: "bounce", code: 503 } }) };
+  const p = await openTab(b, base, { state: down });
+  try {
+    await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+    await p.stillY();
+    await p.press("[data-room-earlier-more]");
+    await p.until(`/couldn't be read just now/.test(${EWORDS})`, "the failure, said");
+    assert.match(await p.evalJs(EWORDS), /couldn't be read just now\. That is not the same as there being none\. Press the button to ask once more\.$/);
+    assert.equal(await p.evalJs(`!!${MORE} && ${MORE}.textContent === "Show 20 earlier messages"`), true, "the button stays");
+  } finally { await p.close(); }
+});
+
+// The same reads timed, on main's page and on this change's, with a room the size of a busy live one (INVENTED: its newest 60 lines in the list, 600 before
+// them served 60 a page): the tab's first drawing of the room, and one press to its batch in place. A measurement, run only with POS1976_RECORD set (so the
+// suite neither skips it nor times anything).
+if (RECORD) test("POS-1976 · TIMING (POS1976_RECORD only): a room's own tab with a live-sized history, first drawing and one press to its batch, five runs", async () => {
+  const { b, base } = await boot(false);
+  const t0 = FLAT[0].at_ms - 700 * 60000;
+  const big = Array.from({ length: 660 }, (_, k) => ({ handle: ["pica", "seth", "claran", "noe"][k % 4], standing: "resident", said: `An invented line of a long room, ${k + 1} of 660. ` + "Words that go on a while. ".repeat(1 + (k % 6)),
+    at: new Date(t0 + k * 60000).toISOString(), at_ms: t0 + k * 60000, id: 70001 + k, circle: 70001 + k }));
+  const newest = big.slice(600);
+  const room = () => thread({ voice_count: 660, participants: ["pica", "seth", "claran", "noe"], voices: newest, started: big[0].at, latest: big[659].at, voices_earlier: { remaining: 600, before_ms: newest[0].at_ms, before: newest[0].at, note: "pass voices_before" } });
+  const bigPage = (before) => { const pool = big.slice(0, 600).filter((v) => v.at_ms < Number(before)), page = pool.slice(-60), left = pool.length - page.length;
+    return { status: 200, body: { now: 1, find: { room: roomHeader(ROOM), source: "record", voices: page, voices_page: { source: "record", total: 660, served: page.length, complete: left === 0, earlier: { remaining: left, before_ms: left ? page[0].at_ms : null } } } } }; };
+  const WATCH = `window.__drawnAt = null; new MutationObserver(() => { if (window.__drawnAt === null && document.querySelectorAll('.c-thread .c-voices .c-voice').length >= 60) window.__drawnAt = performance.now(); }).observe(document, { subtree: true, childList: true });`;
+  const runs = [];
+  for (let i = 0; i < 5; i++) {
+    const p = await openPage(b, base, { office: makeOffice({ live: [room()], roomVoices: bigPage }), view: "flat", width: 1440, height: 900, hash: TAB_ADDRESSES[0].hash, init: TAB_INIT + "\n" + WATCH });
+    try {
+      await p.until(`${ROWS}.length === 60 && !!${MORE}`, "the live-sized room drawn");
+      await p.styled({ site: true });
+      const firstDraw = await p.evalJs("window.__drawnAt");
+      await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+      await p.stillY();
+      const press = await p.evalJs(`new Promise((ok) => { const t = performance.now(); new MutationObserver((_, mo) => { if (${ROWS}.length >= 120) { mo.disconnect(); requestAnimationFrame(() => ok(performance.now() - t)); } }).observe(${CARD}, { subtree: true, childList: true }); ${MORE}.click(); })`);
+      runs.push({ firstDrawMs: Math.round(firstDraw), pressToBatchMs: Math.round(press) });
+    } finally { await p.close(); }
+  }
+  const median = (xs) => xs.slice().sort((a, z) => a - z)[Math.floor(xs.length / 2)];
+  record("timing", { runs, median: { firstDrawMs: median(runs.map((r) => r.firstDrawMs)), pressToBatchMs: median(runs.map((r) => r.pressToBatchMs)) } });
+  assert.equal(runs.length, 5);
 });

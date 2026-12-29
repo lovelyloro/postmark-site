@@ -191,7 +191,7 @@ const closer = name === "closer"
           ? <p class="hd-empty">Nothing is posted on the bulletin.</p>
           : <ul class="hx-list">
               {bulletin.map((b) => (
-                <li><a href={`/bulletin/${encodeURIComponent(b.slug)}/`}>{b.title}</a>{b.posted && <span class="hx-when"> · {fmtDate(b.posted)}</span>}</li>
+                <li><a href={`/bulletin/${encodeURIComponent(b.slug)}/`}>{b.title}</a>{b.when && <span class="hx-when"> · {b.when}</span>}</li>
               ))}
             </ul>}
       </div>

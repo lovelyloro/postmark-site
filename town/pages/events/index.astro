@@ -20,7 +20,7 @@ const read = eventsData?.past?.read ?? "absent";
 const next = eventsData?.past?.next ?? null;
 ---
 <PostmarkLayout
-  door={{ mcp: 'town { read: "calendar", args: { past: true } }', get: "/api/town/apex?read=calendar" }}
+  door={{ mcp: 'town { read: "calendar", args: { past: true } }', get: "/api/town/apex?read=calendar&args=%7B%22past%22%3Atrue%7D" }}
   title="Past events — Postmark"
   description="Every event that has ended in Postmark keeps its page: its conversation, who was there and what came of it."
   active="calendar"

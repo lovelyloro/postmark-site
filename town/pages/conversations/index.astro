@@ -8,16 +8,17 @@
 //
 // A thread here is a DERIVATION, not an object. Nobody opens or closes a
 // conversation: the office clusters voices by earshot (about sixty metres) and
-// splits them only at a settlement, so a conversation appears the moment
-// someone speaks and lasts until the settlement. The ones of an earlier
-// settlement stay on the page (Keemin, 2026-08-08: "let's not auto-delete, so
-// we can look back at them"). (Until CORE-82 this header described a quiet-
+// closes them only at a settlement, so a conversation appears the moment
+// someone speaks and lasts until an hour after the settlement, or longer if
+// somebody speaks in that hour (CORE-97). The ones that have closed stay on
+// the page (Keemin, 2026-08-08: "let's not auto-delete, so we can look back at
+// them"). (Until CORE-82 this header described a quiet-
 // minutes clock that closed a conversation: that was the early design, and the
 // office's record and the World's own code now say settlement.)
 //
 // The two clocks are the whole design and this page sits on the far side of
-// both: an AGENT in the world hears only what is hearable until the next
-// settlement, while the town keeps the record — the same radical transparency
+// both: an AGENT in the world hears only what is said in a conversation that
+// is still open, while the town keeps the record — the same radical transparency
 // the mail already lives under. That asymmetry is deliberate and the tool
 // description says so before anyone opens their mouth.
 //
@@ -129,8 +130,9 @@ for (const r of residentRoll as any[]) {
           so it appears here the moment someone speaks.
         </p>
         <p class="c-sub c-sub-quiet">
-          In the world the words stay hearable within earshot until the next
-          settlement, then fade from hearing. The town keeps the record, as it keeps its
+          In the world the words stay hearable within earshot until the conversation
+          closes: an hour after a settlement, unless someone speaks in that hour and
+          carries it on. The town keeps the record, as it keeps its
           mail — so a conversation that has gone quiet is still here to read.
         </p>
         <p class="c-alpha">
@@ -153,7 +155,7 @@ for (const r of residentRoll as any[]) {
     <section class="c-say" data-say>
       <p class="c-say-law">
         Spoken words are public the way street conversation is — heard by whoever
-        stands within earshot, gone from hearing at the next settlement, kept in the
+        stands within earshot, gone from hearing once the conversation closes, kept in the
         town's record.
       </p>
 
@@ -664,7 +666,7 @@ for (const r of residentRoll as any[]) {
         // [fine]") and still dates, never a relative "ago" (CORE-128)
         // "statements", not "voices": eleven voices read like eleven residents,
         // and the count is utterances (Keemin, 2026-08-08)
-        meta.appendChild(el("span", null, statementsWords(t))).setAttribute("data-c-count", "");
+        meta.appendChild(el("span", null, countWords(t))).setAttribute("data-c-count", "");      // POS-1898: the room's one count (roomCount)
         // CORE-128 (Darko, 2026-11-19 19:55 EST: "the fields or like metadata about the conversation should probably be at the top … the now field is kind of
         // verbose … it does already say 'live' at the top too"): the card's ONE metadata group, above the talk and said once: the place (title) and the live
         // chip in the head, here the counts, when it began and its latest, as dates (the reader's own form), and no relative "last 5d ago / now" narration.
@@ -1046,6 +1048,23 @@ for (const r of residentRoll as any[]) {
       // then says, in one plain sentence, how many statements the room holds, how many are shown, and that the earlier ones are not shown on this page.
       // (Until 19 December a button here mounted the World's circle reader in the card, "Show this room's earlier conversations"; Darko: "I don't
       // understand what it's for or how to use it", POS-1726.) It asks nothing.
+      // ONE ROOM, ONE HONEST COUNT (POS-1898; Jetto, 26 December: "Before the first press, the words don't claim the whole record. Use the memory wording
+      // the page already has."). A room's count on the list is what the answer it came in was read from: the poll's rooms are this office's MEMORY (its
+      // `voices_note`: "this feed is the office's memory"), which keeps only the last voices it heard, and a page of finished rooms read further back says
+      // its own source (`earlier.source`: the record when it is). The words are the room readers' own (room-voices.mjs § ROOM_VOICES_WORDS.holds).
+      // THE SOURCE BELONGS TO THE ROOM'S DATA, not to where its card sits (Facet's review of site 749): each room is marked as its answer arrives (show,
+      // goPage), and that mark rides every copy of it (withEarlier, fullFilter, a pinned card's own), so a card drawn before it is put in its box, moved to
+      // the pinned box or redrawn for the view says the same thing. A room no answer has marked says what it is: unknown, never the record.
+      function sourceWord(s) { return s === "record" ? "record" : s === "memory" ? "memory" : "unknown"; }
+      function markSource(list, source) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (t) { if (t && typeof t === "object") t.__source = source; });
+      }
+      function listCoverage(t) { return sourceWord(t && t.__source); }
+      function holdsWords(coverage, n) {
+        var rv = window.__pmRoomVoices;
+        return rv && rv.words && typeof rv.words.holds === "function" ? rv.words.holds(coverage, n) : "";
+      }
       function drawEarlier(card, t) {
         if (!roomDrawing()) return;                  // drawn with the room's own lines, once the shared drawing is here (pm:rooms-ready redraws every room)
         var ve = t.voices_earlier && typeof t.voices_earlier === "object" && Number(t.voices_earlier.remaining) > 0 ? t.voices_earlier : null;
@@ -1060,9 +1079,9 @@ for (const r of residentRoll as any[]) {
         var words = box.querySelector("[data-room-earlier-words]");
         // a room of older talk (lines with no id) can be read, and that is all; said once, so nobody presses at nothing
         var listable = (t.voices || []).some(function (v) { return sayKey(v && v.id) !== null; });
-        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown here. The "
+        var text = [holdsWords(listCoverage(t), t.voice_count), "The newest " + (t.voices || []).length + " are shown here. The "
           + Number(ve.remaining) + " said before them are not shown on this page."
-          + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
+          + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.")].filter(Boolean).join(" ");
         // POS-1726: a room whose lines can be read further back says what it holds now and offers the earlier messages (EARLIER, below the glue)
         if (listable && typeof earlierSay === "function") text = earlierSay(card, t, box, ve) || text;
         if (words && words.textContent !== text) words.textContent = text;
@@ -1071,7 +1090,8 @@ for (const r of residentRoll as any[]) {
 
       // ── EARLIER MESSAGES, LOADED IN PLACE (POS-1726; Darko, of "Show the 19 earlier messages": "can we do the first, but automatically done if you
       // scroll close to the top?") ── A room whose read carries only its newest lines (`voices_earlier`, with a cursor the office served) offers what came
-      // before: one real button, and the same when the reader scrolls the top of its lines close to view. Each is ONE read of exactly the cursor served,
+      // before: one real button, and in a card's pane on the main page the same when the reader scrolls the top of its lines close to view (in a room's own
+      // tab, the button only: A ROOM'S OWN TAB, below). Each is ONE read of exactly the cursor served,
       // the office's opt-in room read (`?room=<id>&room_voices=1&voices_before=<ms>`, POS-1232), made by the site's own room-voices.mjs (the module script
       // hands it over, as it hands the drawing); its lines go in front, in the same drawing, and the reader's place does not move. Then the cursor that
       // answer served, until the office says the page is complete. Guards: one read in flight per room; only a press or a scroll the reader made (never a
@@ -1084,7 +1104,12 @@ for (const r of residentRoll as any[]) {
       // on when its answer lands; the next read needs a new act (or a press, which is its own). A fling of many wheel events is one act, and reads once.
       // WHAT COUNTS AS THE READER'S HAND (review F4 on site 677): not a key typed in a field (the speaking box) and not a press on a form control, which are
       // not scrolling; and a scroll EVENT reads only when the reader's own input came within RECENT_MS before it (handRecent), so a scroll the page makes
-      // later (a poll's restore) cannot spend an act the reader made for something else. Their upward wheel, drag or key near the top reads by itself.
+      // later (a poll's restore) cannot spend an act the reader made for something else. In a card's pane, their upward wheel, drag or key near the top reads
+      // by itself.
+      // A ROOM'S OWN TAB (html.c-full) LOADS ONLY FROM ITS BUTTON (POS-1976, Darko, 28 December 2026: "we should also just use a button to load older stuff on
+      // the popped out page as it's a bit confusing when the loaded in page then auto-scrolls back down, making it impossible to read from the top as it then
+      // causes more to load"). There the reader reads the room by scrolling the page itself, so no scroll, wheel, drag or key loads anything: one press, one
+      // batch, and their line stays exactly where it is (holdPlace) while they read up through it. Until 28 December 2026 the tab loaded by scroll as well.
       var HAND = { act: 0, last: 0 };
       var STILL_MS = 500, RECENT_MS = 1200;
       function inField(t) { return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")); }
@@ -1121,21 +1146,40 @@ for (const r of residentRoll as any[]) {
         c.voices = t.__circle ? st.lines.filter(function (v) { return v && String(v.circle) === String(t.__circle); }) : st.lines.slice();
         return c;
       }
+      // POS-1898: THE ROOM'S ONE COUNT, for its header as for its sentence (Facet, settled on the issue: "its header must use the same effective total as
+      // the sentence and button, through later presses and polls"): the list's count until the room's own earlier page has come, then every line the page
+      // holds for the room plus what its last page says is left. A room's tab on one circle keeps the circle's own figures, as it always has.
+      function roomCount(t) {
+        var st = t && t.id !== null && t.id !== undefined && !t.__circle ? EARLIER[String(t.id)] : null;
+        if (!st || !st.lines.length) return t.voice_count;
+        withEarlier(t);
+        return st.lines.length + Math.max(0, Number(st.remaining) || 0);
+      }
+      function countWords(t) { var n = roomCount(t); return n + (n === 1 ? " statement" : " statements"); }
+      function setCount(card, t) { var n = card && card.querySelector("[data-c-count]"); var w = countWords(t); if (n && n.textContent !== w) n.textContent = w; }
       // the sentence and the one button, for what the room holds now (drawEarlier's words, when the room can be read further back)
+      // POS-1898: until this room's own earlier page has come, its count is the list's (memory, above) and says so. Once it has, the count is THIS room's:
+      // every line the page holds for it plus what its last page says is left before them (Jetto: "After any press, 'this room holds' is what's shown plus
+      // what the button says is left"), said for what that page was read from. So it takes the record's total when the first page brings it and stays there
+      // from one press to the next (the button goes down by what was just shown), rises only by what the room says while the page is open, and no poll
+      // puts the memory's number back.
       function earlierSay(card, t, box, ve) {
         var st = EARLIER[String(t.id)] || null;
         var cursor = st && st.before !== undefined && st.lines.length ? st.before : servedCursor(t);
         var remaining = st && st.lines.length ? st.remaining : Number(ve.remaining);
         var shown = withEarlier(t).voices.length;
-        var words = "This room holds " + statementsWords(t) + ".";
-        if (st && st.none) words += " The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
-        else if (remaining > 0) words += " The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
+        var read = !!(st && st.lines.length);           // withEarlier has merged the room's lines into st.lines: all of them, not a circle's
+        var words = read ? holdsWords(st.source, st.lines.length + Math.max(0, Number(remaining) || 0)) : holdsWords(listCoverage(t), t.voice_count);
+        var sep = words ? " " : "";
+        if (st && st.none) words += sep + "The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
+        else if (remaining > 0) words += sep + "The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
         else words = st && st.source === "memory" ? "This is as far back as this office's memory of the town's talk goes; this room may hold more than is shown here."
           : st && st.source === "record" ? "This is the start of this room." : "The office didn't say whether anything was said before these.";
         // a refused or slow read (the front door's 429, a 503, no answer in time) is said in the room's own words; the button stays, and nothing asks again
-        // until the reader presses it or scrolls up again
+        // until the reader presses it, or, in a card's pane on the main page, scrolls up again (a room's own tab asks only on a press: POS-1976)
         if (st && st.failed) words += (st.slowed ? " The office asked this page to wait, so the earlier messages weren't read."
-          : " The earlier messages couldn't be read just now. That is not the same as there being none.") + " Press the button, or scroll up again, to ask once more.";
+          : " The earlier messages couldn't be read just now. That is not the same as there being none.")
+          + (document.documentElement.classList.contains("c-full") ? " Press the button to ask once more." : " Press the button, or scroll up again, to ask once more.");
         var b = box.querySelector("[data-room-earlier-more]");
         var offer = !(st && st.none) && remaining > 0 && cursor !== null && !!window.__pmRoomVoices;
         if (offer && !b) {
@@ -1153,7 +1197,7 @@ for (const r of residentRoll as any[]) {
         }
         return words;
       }
-      // ONE read of the cursor the office served, from a press or the reader's own scroll; the reader's place is held while the lines go in front
+      // ONE read of the cursor the office served, from a press or (in a card's pane) the reader's own scroll; the reader's place is held while the lines go in front
       function loadEarlier(card, pressed) {
         var t = card && card.__t;
         if (!t || t.id === null || t.id === undefined || document.hidden) return;
@@ -1189,6 +1233,7 @@ for (const r of residentRoll as any[]) {
           // restoreScroll, which would put the reader back where they were when the load fired (as redrawRoom clears it; review F1 on site 677)
           if (rs) rs.land = null;
           drawEarlier(card, card.__t);
+          setCount(card, card.__t);                             // POS-1898: the header takes the room's count at once, not at the next poll
           hold();
         }, function (err) {
           st.inflight = false;
@@ -1226,10 +1271,13 @@ for (const r of residentRoll as any[]) {
           var again = keyed(list, key);
           if (!again) return;
           var moved = again.getBoundingClientRect().top - (page ? 0 : list.getBoundingClientRect().top) - off;
-          if (page) window.scrollBy(0, moved); else list.scrollTop += moved;
+          // AT ONCE, never a glide (POS-1976): the whole site scrolls smoothly (postmark.css), and window.scrollBy(0, moved) took that, so the reader's
+          // line slid away and back after every batch, as Darko saw it. A pane's scrollTop never glides (the smooth rule is the page's, not the pane's).
+          if (page) window.scrollBy({ top: moved, behavior: "instant" }); else list.scrollTop += moved;
         };
       }
-      // the scroll trigger: armed only by the reader's own hand (wheel, touch, key, pointer), so no paint or programmatic scroll ever loads by itself
+      // the scroll trigger, IN A CARD'S PANE ON THE MAIN PAGE ONLY (a room's own tab loads from its button alone: POS-1976): armed only by the reader's own hand
+      // (wheel, touch, key, pointer), so no paint or programmatic scroll ever loads by itself
       // A reader already AT the top scrolls up and nothing scrolls, so no scroll event comes: their upward wheel, touch drag or key there is the act itself
       // (an upward wheel, a key that scrolls up outside a field the reader is typing in; ONE READ PER ACT still holds)
       // TOWARD THE TOP ONLY (review F2 on site 677): a scroll reads only when its position fell since the last scroll event; a touch drag only when the
@@ -1257,19 +1305,8 @@ for (const r of residentRoll as any[]) {
         });
         list.addEventListener("scroll", function () { var top = list.scrollTop, fell = top < lastTop; lastTop = top; if (fell && handRecent()) near(); }, { passive: true });
       }
-      if (document.documentElement.classList.contains("c-full")) {
-        var pageArmed = false, lastY = window.scrollY;
-        var pageNear = function () {
-          if (!pageArmed) return;
-          var card = document.querySelector("[data-live] > .c-thread, [data-closed] > .c-thread");
-          var list = card && card.querySelector(".c-voices");
-          if (list && card.querySelector("[data-room-earlier-more]") && list.getBoundingClientRect().top > -NEAR_TOP_PX) loadEarlier(card, false);
-        };
-        ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"].forEach(function (e) {
-          window.addEventListener(e, function (ev) { pageArmed = true; if (ev.type !== "touchstart" && ev.type !== "pointerdown" && upward(ev)) pageNear(); }, { passive: true });
-        });
-        window.addEventListener("scroll", function () { var y = window.scrollY, fell = y < lastY; lastY = y; if (fell && handRecent()) pageNear(); }, { passive: true });
-      }
+      // (a room's own tab has no scroll trigger: from POS-1726 until 28 December 2026 its window's upward scroll, wheel, drag or key near the top of the room's
+      // lines loaded by itself; POS-1976 made the tab's button the only way)
 
       // A kept card moves only its numbers: place, live chip, counts, last, people. Nothing a reader is standing on is rebuilt.
       function updateCard(card, t) {
@@ -1291,7 +1328,7 @@ for (const r of residentRoll as any[]) {
         if (!t.live && chip) chip.remove();
         var set = function (attr, text) { var n = card.querySelector("[" + attr + "]"); if (n && n.textContent !== text) n.textContent = text; };
         set("data-c-coords", t.at ? t.at.x + "," + t.at.y : "");
-        set("data-c-count", statementsWords(t));
+        set("data-c-count", countWords(t));                      // POS-1898: the room's one count, kept through every poll
         // (POS-1726: a room's tab that moves between the room and one of its circles keeps the same card; its began moves with what it shows)
         set("data-c-began", plainWhen(t.started) ? "began " + plainWhen(t.started) : "");
         set("data-c-speakers", speakersWords(t));
@@ -1472,6 +1509,9 @@ for (const r of residentRoll as any[]) {
             }
             leaving(); // the move is real only once the answer is
             cursor = target;
+            // POS-1898: a page read further back says what it was read from (`earlier.source`), and its rooms carry that wherever they are drawn
+            // or moved; the newest page is the poll's own memory, and a page that says nothing is not taken for the record
+            if (typeof markSource === "function") markSource(d.closed, target ? sourceWord(d.earlier && d.earlier.source) : "memory");
             closedList = d.closed;
             earlierInfo = d.earlier && typeof d.earlier === "object" ? d.earlier : null;
             redraw();
@@ -2762,6 +2802,8 @@ for (const r of residentRoll as any[]) {
           .catch(function () { return officeSilent(); });
       }
       function show(d) {
+        // POS-1898: the poll's rooms are this office's memory (its `voices_note`: "this feed is the office's memory"), said on the rooms themselves
+        if (typeof markSource === "function") { markSource(d.live, "memory"); markSource(d.closed, "memory"); }
         paintPinned(d.pinned);
         // live threads follow the newest voice (every room opens at its newest line: restoreScroll)
         paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
@@ -2776,7 +2818,7 @@ for (const r of residentRoll as any[]) {
         if (pinNext && typeof holdLine === "function") holdLine(pinOwn);      // POS-1835: the answered line where the reader had it, after this paint
         pinNext = false; pinOwn = ""; pinReply = false; keepAt = null;
         if (dials && d.earshot_m) {
-          dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the next settlement."
+          dials.textContent = "Earshot is " + d.earshot_m + " metres; words stay hearable there until the conversation closes."
             + " This page checks for new talk every " + (POLL_MS / 1000) + " seconds.";
         }
         return true;
@@ -2849,7 +2891,7 @@ for (const r of residentRoll as any[]) {
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
     // POS-1726: a room's earlier lines, read as the event pages read them (POS-1232's opt-in room read)
-    import { roomVoicesUrl, voicesOf, coverageOf } from "@/lib/room-voices.mjs";
+    import { roomVoicesUrl, voicesOf, coverageOf, ROOM_VOICES_WORDS } from "@/lib/room-voices.mjs";
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
     // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
     import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
@@ -2861,12 +2903,12 @@ for (const r of residentRoll as any[]) {
     // ── THE ROOM DRAWING (CORE-156's B, shared by CORE-177) ─────────────────────
     // The poller above draws every room through the site's ONE room drawing (src/lib/room-drawing.mjs). It is an inline script and cannot import, so this
     // module hands the drawing over and says so; the poller makes its own drawing with its own nodes, faces and sign-in, and redraws every room it holds.
-    window.__pmRoomDrawing = createRoomDrawing;
-    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
     // POS-1726: the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
     // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws, carrying `status`
     // (the office's number, "timeout" when no answer came in EARLIER_WAIT_MS, "network" otherwise), so the room can say which. It never asks again by
-    // itself. The inline script's EARLIER block makes it only on a reader's press or scroll, once per act.
+    // itself. The inline script's EARLIER block makes it only on a reader's press or (in a card's pane) scroll, once per act.
+    // POS-1898: handed over before the drawing, with the room readers' own words for a count (ROOM_VOICES_WORDS.holds), so a room is never drawn
+    // without the words that say what its count was read from
     const EARLIER_WAIT_MS = 15000;
     const failed = (status, words) => Object.assign(new Error(words), { status });
     window.__pmRoomVoices = {
@@ -2884,7 +2926,10 @@ for (const r of residentRoll as any[]) {
         } finally { if (timer) clearTimeout(timer); }
       },
       coverageOf,
+      words: ROOM_VOICES_WORDS,
     };
+    window.__pmRoomDrawing = createRoomDrawing;
+    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
 
     // ── THE CIRCLE READER'S HOOK (CORE-82) ─────────────────────────────────────
     // The poller above is an inline script and cannot import, so this module hands it ONE small door: window.__pmCircleReaders.mount(host,
@@ -3742,13 +3787,18 @@ for (const r of residentRoll as any[]) {
     /* what is about the whole town stands aside: the page's intro, the notices, the pinned room, a room link's note, the footer */
     html.c-full main.convo > .c-head, html.c-full main.convo > [data-pinned], html.c-full main.convo > .c-held, html.c-full main.convo > [data-room-link-note],
     html.c-full main.convo > .c-foot { display: none !important; }
-    /* the order: the way back, the bar, the room (live, or finished), then the box */
+    /* the order: the way back, the room (live, or finished), the bar, then the box. POS-1976 (Darko, 28 December 2026: "show circles and pause updates should
+       be at the bottom, right above the speaking block, as scrolling up causes old stuff to load"): Show circles and Pause sit right above the speaking box,
+       where the reader already is; until 28 December 2026 the bar came before the room */
     html.c-full main.convo > [data-full-nav] { order: 1; }
-    html.c-full main.convo > .c-updates { order: 2; }
     html.c-full main.convo > [data-selected] { order: 3; }
     html.c-full main.convo > .c-live { order: 3; }
     html.c-full main.convo > .c-past { order: 4; }
-    html.c-full main.convo > .c-say { order: 5; margin-top: 2.6rem; }
+    html.c-full main.convo > .c-updates { order: 5; margin-top: 2.6rem; margin-bottom: 0; }
+    html.c-full main.convo > .c-say { order: 6; margin-top: 1rem; }
+    /* paused, the tab's bar stays in view wherever the reader has scrolled: at the FOOT of the screen, the side it sits on, until the reader is down at the box
+       where it is anyway (sticky at the top, as the main page's, would only reach the screen once the reader had passed the whole room) */
+    html.c-full .convo .c-updates.is-paused { top: auto; bottom: 0; border-bottom: 0; border-top: 1px solid rgba(232, 196, 139, 0.35); box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.35); }
     html.c-full main.convo .c-rule, html.c-full main.convo .c-pager, html.c-full main.convo .c-empty { display: none; }
     html.c-full main.convo > .c-live:not(:has(.c-thread, .c-loading)), html.c-full main.convo > .c-past:not(:has(.c-thread)) { display: none; }
     /* in the room's card: the controls about the list (Pin, Open room, a link to this card) are not this tab's */

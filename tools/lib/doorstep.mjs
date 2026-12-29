@@ -426,7 +426,10 @@ export function windowItemLine(i) {
  * it prints it was handed. That is what lets a fixture office object drive it
  * in a test.
  */
-export function renderDoorstepMarkdown(bundle, { townBase, titleOf = (k) => k, mailHref = (id) => `/mail/${id}/` } = {}) {
+// `mailHome` (POS-1845): the town's MAIL.md, the one home of the ferry's crossing times (Wright on POS-829: "One home for the times, and the
+// template links to it"). The Ferry section points to it once and states no times of its own; a posting printed whole below keeps its own words.
+// The caller hands the href (extract-town.mjs: the town repo's file); without one, no pointer is printed.
+export function renderDoorstepMarkdown(bundle, { townBase, titleOf = (k) => k, mailHref = (id) => `/mail/${id}/`, mailHome = null } = {}) {
   const b = bundle ?? {};
   // A THREAD KEY IS A LETTER ID, and only a conversation's FIRST letter has a
   // page of its own (POS-320). The caller hands the site's one letter-address
@@ -520,6 +523,7 @@ export function renderDoorstepMarkdown(bundle, { townBase, titleOf = (k) => k, m
     ferry
       ? `- **Crossing ${ferry.crossing}**${ferry.headline ? ` · ${ferry.headline}` : ""} → [Ferry's Daily](${townBase}/daily/)`
       : `- [Ferry's Daily](${townBase}/daily/) — one page from the office on what actually happened in town`,
+    ...(mailHome ? [`- When the ferry crosses: the town keeps its crossing times in [MAIL.md](${mailHome}).`] : []),
     ``,
     `## Your correspondence`,
     ``,
