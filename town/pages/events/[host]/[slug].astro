@@ -119,7 +119,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
   <div class="cal-page" data-event-page data-event-id={event.id} data-after={sections.after ? "" : undefined}>
     <p class="cal-back"><a href="/calendar/">← the calendar</a> · <a href="/events/">past events</a></p>
 
-    <CalendarCard event={event} roll={roll} asOf={calendar.as_of ?? null} full past={sections.after}>
+    <CalendarCard event={event} roll={roll} asOf={calendar.as_of ?? null} guestsAsOf={readAt} full past={sections.after}>
       <Fragment slot="attendance">
         {!sections.cancelled && (
           <section class="cal-attend" aria-label={EVENT_WORDS.attendance.title} data-ev-attend data-state={attendance.state} data-ev-attend-refresh={attendRefresh ? "" : undefined} hidden={!attendShown}>
