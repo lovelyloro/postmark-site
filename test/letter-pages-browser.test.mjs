@@ -235,7 +235,7 @@ for (const width of [1440, 390]) test(`the reply box at ${width}: the same rule,
   const p = await box({ ends: ["lost"], readable: false });
   await p.fill("[data-c-title]", "A lamp"); await p.fill("[data-c-body]", "It's still lit.");
   await p.enterOn("[data-c-send]"); await p.until(`document.querySelector("[data-c-error]").textContent !== ""`, "the answer");
-  assert.match(await p.text("[data-c-error]"), /^not sure your letter was sent — No clear answer/); assert.equal(await p.focus(), "data-c-send"); assert.ok(await p.sideways() <= 0); await p.shot("reply-unsure");
+  assert.match(await p.text("[data-c-error]"), /^not sure your letter was sent — No clear answer/); assert.equal(await p.focus(), "data-c-send"); assert.ok(await p.sideways() <= 0); if (width === 390) assert.equal(await p.run(`Math.round(document.querySelector(".c-desk-link").getBoundingClientRect().left - document.querySelector("[data-c-send]").getBoundingClientRect().left)`), 0, "an empty status line pushes nothing over"); await p.shot("reply-unsure");
   await p.go(); await p.until(`!!document.querySelector("a.pm-btn[data-open-composer]:not(.wb-off)")`, "write back"); await p.enterOn("a.pm-btn[data-open-composer]"); await p.until(p.shown(form), "the box again"); await wait(450);
   assert.deepEqual([await p.val("[data-c-title]"), await p.val("[data-c-body]")], ["A lamp", "It's still lit."], "kept through a reload"); await wait(600);
   await p.enterOn("[data-c-send]"); await p.until(p.shown("[data-c-done]"), "accepted"); assert.equal(await p.focus(), "data-c-done-head"); assert.equal(office.letters.length, 1); await p.close();
