@@ -11,6 +11,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { askOffice } from "../src/lib/letter-send.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,7 +68,13 @@ test("the four writes the proposal named now send the header: the RSVP, the pot 
   // the three inline or page-script writes are read from their source (text pins, below the census too)
   const pot = fs.readFileSync(path.join(ROOT, "town/pages/fund/[pot].astro"), "utf8");
   assert.match(pot, /var headers = function \(t\) \{ return \{[^}]*"x-postmark-channel": "web"/, "the pot stake (an is:inline script, so it names the header): " + LAW);
-  assert.match(fs.readFileSync(path.join(ROOT, "town/pages/mail/compose.astro"), "utf8"), /OFFICE_BASE \+ "\/letters", \{\s*method: "POST",\s*\/\/[^\n]*\n\s*headers: siteWriteHeaders\(tok\.access_token\)/, "the compose page's letter");
+  // both letter pages post through one file now (letter-send.mjs), so the letter's header is read off the real call
+  const letter = fakeFetch({ ok: true, status: 202, body: { letter_id: "x" } });
+  await askOffice({ base: "https://o.test", token: "tok", fetchImpl: letter.f })({ from: "a", to: "b", title: "t", body: "b" });
+  assert.equal(letter.seen[0].url, "https://o.test/letters");
+  assert.equal(letter.seen[0].init.headers[CHANNEL_HEADER], "web", "the letter: " + LAW);
+  for (const p of ["town/pages/mail/compose.astro", "town/pages/mail/with/[pair].astro"])
+    assert.match(fs.readFileSync(path.join(ROOT, p), "utf8"), /ask: askOffice\(wire\)/, p);
   assert.match(fs.readFileSync(path.join(ROOT, "src/components/WorldCockpit.astro"), "utf8"), /body: JSON\.stringify\(envelope\)/);
   assert.match(fs.readFileSync(path.join(ROOT, "src/components/WorldCockpit.astro"), "utf8"), /authed\(\{ "content-type": "application\/json", \[CHANNEL_HEADER\]: CHANNEL_WEB \}\),\s*body: JSON\.stringify\(envelope\)/, "the World page's act");
 });
