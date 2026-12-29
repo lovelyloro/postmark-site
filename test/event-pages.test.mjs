@@ -1574,10 +1574,10 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         const base0 = officeFor(C_OPEN, handles, [], () => ({}));
         const p = await visit({ token: C_TOKEN, office: (path, q) => (status && path === `/api/calendar/${C_OPEN}` ? [status, {}] : base0(path, q)) });
         try {
-          await p.until(words ? `${note} === ${JSON.stringify(words)}` : `!!document.querySelector("[data-rsvp-leave-btns] button")`, `${name}: settled`);
-          assert.equal(await p.evalJs(note), words, name);
-          assert.equal(await p.evalJs(`document.querySelectorAll("[data-rsvp-leave-btns] button").length`), buttons, name);
-          assert.equal(await p.evalJs(vis("[data-rsvp-leave-signin]")), false, `${name}: signed in, so no sign-in is offered`);
+          // the page reads the sign-in twice as it loads (its own, then the header's pm:lens), and the second read draws again: wait for the three
+          // things that are true together once it has settled, never read them one by one across a redraw
+          const now = `JSON.stringify([${note}, document.querySelectorAll("[data-rsvp-leave-btns] button").length, ${vis("[data-rsvp-leave-signin]")}])`;
+          await p.until(`${now} === ${JSON.stringify(JSON.stringify([words, buttons, false]))}`, `${name}: its words, its buttons, and no sign-in offered to someone signed in`);
         } finally { await p.close(); }
       }
 
