@@ -165,6 +165,8 @@ test("a \"taken\" handle is read by whose it is: the one this page just sent is 
 test("a save on the resident page: the office's no in its own words; no clear answer is neither saved nor refused, and says the same save again is safe", async () => {
   assert.equal(saveWords({ status: 403, data: { defect: "not yours" } }), "not yours");
   assert.equal(saveWords({ status: 400, data: { error: "bad" } }), "the office said no (400)");
+  // the edge's own 413 is a page, not the office's words, and still a no: "save again" would never work
+  assert.equal(answerProves({ status: 413, data: null }), "no"); assert.match(saveWords({ status: 413, data: null }), /^that was too big to send/);
   for (const r of [{ status: 0, data: null }, { status: 200, data: null }, { status: 200, data: {} }, { status: 504, data: null }, { status: 503, data: { defect: "the record tripped" } }]) {
     const w = saveWords(r); assert.match(w, /can't tell whether that saved\. Save again/); assert.doesNotMatch(w, /Nothing was|said no/);
   }

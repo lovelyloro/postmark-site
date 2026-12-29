@@ -3,7 +3,8 @@
 // The office acts first and answers after, so an answer that never arrives, or arrives as something else (a gateway's 502/504 page, an empty body),
 // says nothing about the act. A page that reads "no answer" as "nothing was sent" tells the reader to do it twice. So there are three readings:
 //   "yes"     a 2xx with a readable object (whether it says what the caller needs is the caller's to check)
-//   "no"      a 4xx in the office's own words: it refuses before it writes
+//   "no"      a 4xx in the office's own words: it refuses before it writes. And any 413: the town's edge turns a body away for its size, in a
+//             page of its own, before the office sees it, so sending the same again can't help
 //   "unsure"  everything else, a 5xx in words included: a fault can come after the write
 // Pure, apart from the fetch `askOffice` is handed and the focus `keepPlace` gives back.
 
@@ -19,6 +20,7 @@ export function officeWords(data) {
 /** "yes", "no" or "unsure", for `{ status, data }` (status 0: nothing came back; data null: not JSON). */
 export function answerProves({ status = 0, data = null } = {}) {
   if (status >= 200 && status < 300) return plain(data) && Object.keys(data).length && !said(data.defect) ? "yes" : "unsure";
+  if (status === 413) return "no";
   if (status >= 400 && status < 500 && plain(data) && (said(data.defect) || said(data.error))) return "no";
   return "unsure";
 }
@@ -48,7 +50,7 @@ export function askOffice({ url, init = {} }, { ms = SEND_LIMIT_MS, fetchFn = gl
 
 /** What a resident page's save says when it isn't a plain yes: the office's no in its words, or that the page can't tell. */
 export function saveWords({ status, data }) {
-  if (answerProves({ status, data }) === "no") return officeWords(data) ?? `the office said no (${status})`;
+  if (answerProves({ status, data }) === "no") return officeWords(data) ?? (status === 413 ? "that was too big to send (413), so it wasn't saved" : `the office said no (${status})`);
   const last = officeWords(data);
   return `${last ? `the office tripped: ${last}. This` : "no clear answer came back, so this"} page can't tell whether that saved. Save again: the same thing twice changes nothing.`;
 }
