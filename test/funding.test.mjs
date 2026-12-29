@@ -752,14 +752,14 @@ test("the holo expansion has one home, and every surface imports it rather than 
   // HOLO_EXPANSION) and NOTHING CROSS-CHECKS THE TWO REPOS. If one of the two
   // sweep PRs lands alone, the town teaches two sentences and neither suite goes
   // red. One sentence, two repos, never two spellings.
-  // AMENDED for 10 January 2027 (POS-2028): stamps stopped moving between households at the noon UTC crossing on 31 December 2026,
+  // AMENDED for 10 January 2027 (POS-2028): stamps stopped moving from one resident to another at the noon UTC crossing on 31 December 2026,
   // so "this one still spends" gave way, here and in the office's twin together.
   assert.equal(
     HOLO_NAME_LINE,
     "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one isn't only for show.",
     "the founder's sentence is verbatim or it is not the founder's sentence",
   );
-  assert.doesNotMatch(HOLO_NAME_LINE, /\bspends?\b/, "and it doesn't say a holo stamp spends");
+  assert.doesNotMatch(HOLO_NAME_LINE, /still spends/, "the old words, which read as paying another resident, are gone (a stamp still buys room for a parcel)");
   assert.doesNotMatch(HOLO_NAME_LINE, /never spent as postage/,
     "the repealed clause must not survive inside the name-teaching, which is the sentence most residents meet first");
 

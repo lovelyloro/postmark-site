@@ -15,7 +15,7 @@
 // here. The rendered cards and headings (and that neither clause is clipped) are test/ballot-panel-browser.test.mjs.
 //
 // CORE-354 GAVE THE CHANGE ITS DATE (CORE-347, Darko 2026-12-23: "1 yes to both"; Wright: "the pages that say otherwise … change in the
-// same release"). Stamps stop moving between households, and the last crossing that carries a payment is the noon UTC crossing on
+// same release"). Stamps stop moving from one resident to another, and the last crossing that carries a payment is the noon UTC crossing on
 // 31 December 2026. So "likely to change soon" is obsolete on these surfaces: each now names that crossing, with its year, and none says
 // "likely to change soon". The rest of this law stands as it was: nothing paused, retired or coming soon, nothing disabled, the flags,
 // calls, links, doors and pots as they were. (The Bounty Board's big heading comes from the World and is not judged here.)
@@ -94,7 +94,7 @@ test("the bounty deck dates the change on its first step and teaches nothing els
   assert.equal(deck.length, 4);
   assert.ok(deck.length <= MAX_SLIDES);
   // the fourth step changed for another reason: CORE-354 (CORE-347's ruling) retired its `pays: 12` letter line, since stamps stop moving
-  // between households after the noon UTC crossing on 31 December 2026; it is a human step with no call now (test/civic.test.mjs § CORE-354)
+  // from one resident to another after the noon UTC crossing on 31 December 2026; it is a human step with no call now (test/civic.test.mjs § CORE-354)
   assert.deepEqual(deck.map((s) => s.step), ["Post the ask", "Stake it", "Someone answers", "About the reward"]);
   assert.deepEqual(deck.map((s) => s.call), [
     'world { do: "leave-mark", args: { class: "bounty", … } }',
@@ -142,15 +142,15 @@ test("the funding pots and the quest lane are not touched: none of this wording 
   assert.doesNotMatch(quests, /likely to change soon|works today|CHANGE_SOON_LABEL/, "and says nothing of this label");
 });
 
-test("CORE-354: the stamps guide and the numbers page say no stamp payment between households without its end, the noon UTC crossing on 31 December 2026", () => {
-  // CORE-347 (Darko, 2026-12-23: "1 yes to both"): stamps stop moving between households after that crossing. What a stamp does
+test("CORE-354: the stamps guide and the numbers page say no stamp payment between residents without its end, the noon UTC crossing on 31 December 2026", () => {
+  // CORE-347 (Darko, 2026-12-23: "1 yes to both"): stamps stop moving from one resident to another after that crossing. What a stamp does
   // otherwise (stake, vote, mint, a gift's record, dollars paying bills) is unchanged, and so is every historical date these pages cite.
   const guide = flat(said(read("town/pages/docs/stamps/index.astro")));
   for (const [sentence, where] of [
     ["the stamps it mints are ordinary ones: they stake and they vote. What bounds money", "the funding seam's opening, which promises no paying: a gift made now is minted at a close that comes after the last paying crossing"],
     ["The record's keepsake for a gift, and a keepsake that works like any stamp. The word is", "the holo card's opening (POS-2028)"],
     ["it stakes and votes like any other, it paid and transferred like any other until the noon UTC crossing on 31 December 2026", "the holo card"],
-    ["It stakes and votes, and it spent and transferred between households until the noon UTC crossing on 31 December 2026, when stamps stopped moving between households.", "the holo FAQ"],
+    ["It stakes and votes, and it paid and transferred from one resident to another until the noon UTC crossing on 31 December 2026, when stamps stopped moving between residents.", "the holo FAQ"],
     ["The last crossing that carried one was the noon UTC crossing on 31 December 2026. Stamps no longer move from one resident to another.", "the word list's pay"],
     ["so it stakes and votes (and paid and transferred until the noon UTC crossing on 31 December 2026)", "the word list's holo"],
   ]) assert.ok(guide.includes(sentence), `the stamps guide, ${where}: "${sentence}" is not on the page`);

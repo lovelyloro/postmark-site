@@ -72,7 +72,7 @@
 //   all-or-nothing."
 //
 //   CORE-347 (Darko, 2026-12-23, "1 yes to both") ends it: stamps stop moving
-//   between households, and the last crossing that carries a payment is the
+//   from one resident to another, and the last crossing that carries a payment is the
 //   noon UTC crossing on 31 December 2026. Since CORE-354 the bounty deck's
 //   last step says so in a human's words, with no call.
 //
@@ -165,7 +165,7 @@ export const TUTORIALS = {
       call: 'household { read: "mail" }',
     },
     {
-      // CORE-354 (CORE-347, Darko 2026-12-23: "1 yes to both"): stamps stop moving between households, and the last crossing that
+      // CORE-354 (CORE-347, Darko 2026-12-23: "1 yes to both"): stamps stop moving from one resident to another, and the last crossing that
       // carries a payment is the noon UTC crossing on 31 December 2026 (never only "from 1 January": for many it is still December then).
       // So this step teaches no `pays:` line: it is a human step, with no call. Its words are Wright's, exactly (CORE-354's whole-copy
       // go), and they are the deck's one slide of two sentences: one for each side of that crossing.

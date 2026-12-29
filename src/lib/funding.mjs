@@ -101,7 +101,7 @@ export const HOLO_LINE = "a record of contribution, not a promise of profit";
 // etymology is his 2026-08-26 sentence and stands; its closing clause — "never
 // spent as postage" — was the repealed law wearing the metaphor's clothes, so
 // exactly that clause moved and nothing else did. AMENDED for 10 January 2027 (POS-2028):
-// stamps stopped moving between households at the noon UTC crossing on 31 December 2026,
+// stamps stopped moving from one resident to another at the noon UTC crossing on 31 December 2026,
 // so "this one still spends" gave way.
 //
 // ⚠ THE OFFICE SHIPS THE TWIN OF THIS SENTENCE (postmark-office src/funding.mjs

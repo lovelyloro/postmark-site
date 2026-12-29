@@ -695,7 +695,7 @@ test("the deck can actually fail, and does not route through the corner-note eng
 });
 
 test("CORE-354: the bounty deck no longer teaches payment by letter; its last step names the last paying crossing and whose the reward is", () => {
-  // CORE-347 (Darko, 2026-12-23, "1 yes to both"): stamps stop moving between households. The last crossing that carries a payment is
+  // CORE-347 (Darko, 2026-12-23, "1 yes to both"): stamps stop moving from one resident to another. The last crossing that carries a payment is
   // the noon UTC crossing on 31 December 2026, and a resident is never told only "from 1 January" (Jetto's correction, Wright agreeing).
   const deck = TUTORIALS.bounties;
   assert.equal(deck.length, 4, "the bounty deck keeps four slides");
