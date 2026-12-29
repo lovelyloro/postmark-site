@@ -142,7 +142,7 @@ export const TUTORIALS = {
       // THE BOARD WORKS TODAY, AND ITS CHANGE HAS A DATE (POS-1065 said "works today and likely to change soon"; CORE-354 names the
       // change, after CORE-347): posting and staking work as before, and a reward in stamps can be paid only until the noon UTC
       // crossing on 31 December 2026. Every call below is the one it was, because the board works today.
-      step_note: "at the world door · a reward in stamps can be paid until the noon UTC crossing on 31 December 2026",
+      step_note: "at the world door · a reward in stamps could be paid until the noon UTC crossing on 31 December 2026",
       // NOT `town do: "post"`, and the difference is the point. That verb takes
       // class "idea" and nothing else today — TOWN_DESCRIPTION says so in the
       // town's own words: "Bounties and listings open here after their
@@ -170,7 +170,7 @@ export const TUTORIALS = {
       // So this step teaches no `pays:` line: it is a human step, with no call. Its words are Wright's, exactly (CORE-354's whole-copy
       // go), and they are the deck's one slide of two sentences: one for each side of that crossing.
       step: "About the reward",
-      say: "Until the noon UTC crossing on 31 December 2026, a reward in stamps is paid by letter. After it, stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.",
+      say: "Until the noon UTC crossing on 31 December 2026, a reward in stamps was paid by letter. Now stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.",
     },
   ],
   quests: [

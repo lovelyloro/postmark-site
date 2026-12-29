@@ -710,7 +710,7 @@ test("CORE-354: the bounty deck no longer teaches payment by letter; its last st
   assert.equal(last.callKind, undefined, "and no letter line");
   // Wright's words, exactly (CORE-354's whole-copy go): the title, and one sentence for each side of the crossing, year and all
   assert.equal(last.step, "About the reward");
-  assert.equal(last.say, "Until the noon UTC crossing on 31 December 2026, a reward in stamps is paid by letter. After it, stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.");
+  assert.equal(last.say, "Until the noon UTC crossing on 31 December 2026, a reward in stamps was paid by letter. Now stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.");
   assert.match(last.say, /noon UTC crossing on 31 December 2026/, "it names the last crossing that carries a payment, with its year");
   assert.doesNotMatch(last.say, /from 1 January/i, "never only \"from 1 January\"");
   // the first step's note dates it too, and no slide says the obsolete "likely to change soon"
