@@ -892,7 +892,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
   // textContent throughout, never innerHTML.
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { siteWriteHeaders } from "@/lib/office-write.mjs";
-  import { askOffice, stakeOnce } from "@/lib/pot-stake.mjs";
+  import { askBooks, askOffice, onPotOf, stakeOnce, triedKeeper } from "@/lib/pot-stake.mjs";
 
   const box = document.querySelector("[data-stake]");
   if (box) {
@@ -906,7 +906,8 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       receipt.className = "f-out " + kind;
       receipt.replaceChildren(para("f-out-title", head), para("f-out-body", body), ...(coda ? [para("f-out-coda", coda)] : []));
     }
-    let estate = null, loading = false, sending = false, tried = null;
+    let estate = null, loading = false, sending = false;
+    const kept = triedKeeper({ pot, store: () => localStorage });   // presses nobody could settle, by resident
 
     box.querySelector("[data-stake-signin]").addEventListener("click", () => {
       const b = document.querySelector("[data-auth-signin]");
@@ -915,12 +916,12 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     });
 
     const rowOf = (handle) => (estate?.residents || []).find((r) => r.handle === handle);
-    const lineOf = (r) => ({ liquid: r.tenses?.liquid ?? null, onPot: (r.escrow?.by_pot || []).filter((x) => x?.pot === pot).reduce((n, x) => n + Number(x.staked || 0), 0) });
+    const lineOf = (r) => ({ liquid: r.tenses?.liquid ?? null, doubt: r.doubt, onPot: (r.escrow?.by_pot || []).filter((x) => x?.pot === pot).reduce((n, x) => n + Number(x.staked || 0), 0) });
     function paintHave() {
       const r = rowOf(sel.value);
       if (!r) { have.textContent = ""; return; }
       const l = lineOf(r);
-      have.textContent = (l.liquid == null ? "liquid not read" : l.liquid + "✦ liquid") + (l.onPot ? " · " + l.onPot + "✦ already on this pot" : " · nothing on this pot yet");
+      have.textContent = (l.liquid == null ? "liquid not read" : l.liquid + "✦ liquid") + (l.doubt ? " · this pot's part isn't clear yet" : l.onPot ? " · " + l.onPot + "✦ already on this pot" : " · nothing on this pot yet");
       if (l.liquid != null) sform.querySelector("[name=stamps]").max = String(l.liquid);
     }
     function paintEstate(e) {
@@ -942,6 +943,14 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       if (!r) return;
       if (r.tenses?.liquid != null) r.tenses.liquid -= n;
       r.escrow = { ...(r.escrow || {}), by_pot: [...(r.escrow?.by_pot || []), { pot, staked: n }] };
+      paintEstate(estate);
+    }
+    // Stamps that moved, nobody here can say onto which pot: the books show what's left, and say this pot's part isn't clear.
+    function doubtInBooks(handle, held) {
+      const r = rowOf(handle);
+      if (!r) return;
+      r.tenses = { ...(r.tenses || {}), liquid: held.liquid };
+      r.doubt = true;
       paintEstate(estate);
     }
     sel.addEventListener("change", paintHave);
@@ -979,12 +988,16 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       if (!from || !(n > 0)) { tell("refused", "name a resident and a whole number of stamps", "one or more ✦, from a resident on your key."); return; }
       sending = true;
       tell("pending", "staking…", "asking the office to escrow " + n + "✦ from " + from + " on " + title + ".");
-      const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, tried });
+      let fresh = null;   // the books, when the press had to read them again
+      const books = async (h) => { fresh = await askBooks({ base: officeBase(), token: t.access_token }); return onPotOf(fresh, h, pot); };
+      const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, tried: kept.get(from), onPot: onPotOf(estate, from, pot), books, onSend: (x) => kept.set(from, x) });
       sending = false;
-      tried = r.tried;
+      kept.set(from, r.tried);
       if (r.applied > 0 && chip) chip.textContent = String(Number(chip.textContent || "0") + r.applied);
-      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; receipt.replaceChildren(); tried = null; return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
+      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
+      if (fresh) paintEstate(fresh);
       if (r.applied > 0) moveInBooks(from, r.applied);
+      if (r.doubt) doubtInBooks(from, r.doubt);
       tell(r.kind, r.title, r.body, r.coda);
     });
 

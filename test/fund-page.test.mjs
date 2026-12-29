@@ -339,7 +339,7 @@ test("the stake island reads the act's answer inside the household door's envelo
   // had landed (wright → stake:pot/darko-fund · 200, twice, 2026-09-17 07:45Z),
   // and the founder staked twice. This pins the unwrap and the two reads.
 // (The read moved out of the page into src/lib/pot-stake.mjs, so it is run here, not pinned as text.)
-  assert.match(PAGE, /import \{ askOffice, stakeOnce \} from "@\/lib\/pot-stake\.mjs";/, "the stake island reads through it");
+  assert.match(PAGE, /import \{ askBooks, askOffice, onPotOf, stakeOnce, triedKeeper \} from "@\/lib\/pot-stake\.mjs";/, "the stake island reads through it");
   const answer = (body, status = 200) => ({ ok: status < 300, status, body });
   const said = { applied: 3, balance_after: 7, reason: null, mode: { says: "comes home whole" } };
   assert.deepEqual(stakeOf(answer({ did: "stake", result: said })), said, "the act's answer is read from result");
