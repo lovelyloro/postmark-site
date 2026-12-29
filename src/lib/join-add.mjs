@@ -13,10 +13,10 @@
 
 import { actAnswer } from "./join-berth.mjs";
 import { doorPayload } from "./join-move-in.mjs";
-import { bounded } from "./lost-answer.mjs";
+import { SEND_LIMIT_MS, bounded } from "./lost-answer.mjs";
 
 /** Past the office's own 20 seconds, with room for the road. */
-export const ASK_LIMIT_MS = 45_000;
+export const ASK_LIMIT_MS = SEND_LIMIT_MS;
 /** How long one press keeps asking after an add the office says is still running. */
 export const PENDING_FOR_MS = 90_000;
 const PENDING_EVERY_MS = 4_000;

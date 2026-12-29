@@ -440,7 +440,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
     import { addResident, addWords, openAdds } from "@/lib/join-add.mjs";
-    import { answerProves, bounded } from "@/lib/lost-answer.mjs";
+    import { PICTURE_LIMIT_MS, SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
     import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
     import { mentionNode, inkOn } from "@/lib/resident-mention.mjs";
@@ -1159,7 +1159,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const { args, kept } = argsFrom(plan, sendValues(v), media());
       // on the co-sign road begin carries the handle too; the berth boards under the handle, or under a shorter name of its own (berthNameFor)
       const road = cosignRoad(act);
-      const berthName = road ? berthNameFor(v.handle) : "";
+      const berthName = !road ? "" : berth && plan.pieces.handle?.chosenApart ? berth.slug : berthNameFor(v.handle);
       const sameName = berthName === (v.handle || "").trim();
       put("[data-review-sends-words]", road ? sendsWords(beginBody(args).args) + (sameName ? " The handle also names your agent's berth." : ` Your agent's berth takes a shorter name, ${berthName}, only for the way in; their handle stays ${(v.handle || "").trim()}.`) : sendsWords(args));
       $("[data-review-road]").hidden = !road;
@@ -1217,13 +1217,11 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     // what this tab has sent and can't yet call in or out (join-add.mjs)
     const adds = openAdds();
-    // no send waits forever: past this the answer is as good as lost
-    const SEND_LIMIT_MS = 45_000;
     const PARK_UNSURE = "the page may or may not have parked; sending again under the same berth replaces it, so it's safe to try again.";
     /** The handles this sign-in acts for, or null when /me gave no readable answer. */
     async function myHandles(tok) {
-      const me = await bounded(async (signal) => { try { const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token }, signal }); return r.ok ? await r.json() : null; } catch { return null; } }, 10_000, null);
-      return Array.isArray(me?.handles) ? me.handles : null;
+      const me = await askOffice({ url: officeBase() + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } } }, { ms: 10_000 });
+      return answerProves(me) === "yes" && Array.isArray(me.data.handles) ? me.data.handles : null;
     }
     // a button that goes dead drops the keyboard to the top of the page: whoever pressed Send by keyboard gets it back
     let sendHadFocus = false;
@@ -1233,7 +1231,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (sendHadFocus && (!document.activeElement || document.activeElement === document.body)) submitBtn.focus({ preventScroll: true });
     }
 
-    const sendJSON = (req) => bounded(async (signal) => { try { const r = await fetch(req.url, { ...req.init, signal }); return { status: r.status, data: await r.json().catch(() => null) }; } catch { return { status: 0, data: null }; } }, /\/media(\?|$)/.test(req.url) ? 90_000 : SEND_LIMIT_MS, { status: 0, data: null });
+    const sendJSON = (req) => askOffice(req, { ms: /\/media(\?|$)/.test(req.url) ? PICTURE_LIMIT_MS : SEND_LIMIT_MS });
     /** The pieces the card did not carry, through the resident's own doors (join-after.mjs), each answering for itself; never undoes an admission. */
     async function finishAfter(handle, tok, writes) {
       try {
@@ -1255,7 +1253,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const apart = Boolean(plan?.pieces.handle?.chosenApart);
       hold("taking a berth for your agent…");
       const done = (words, hint) => { release(); if (words) showError(words, hint ?? null); };
-      if (!berth || berth.for !== chosen) {
+      // where the handle is kept apart, one berth serves whichever handle is chosen: begin replaces what is parked under it
+      if (!berth || (!apart && berth.for !== chosen)) {
         const named = berthNameFor(v.handle);
         let name = apart && lostBerths.has(named) ? spareBerthSlug(chosen) : named;
         let got = null;
@@ -1275,6 +1274,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       setStatus("parking your agent's page with the office…");
       const r = await bounded(() => sendAct({ base: officeBase(), door: "household", body: beginBody(args), token: berth.key }), SEND_LIMIT_MS, { ok: false, status: 0, body: null, unreachable: true });
       if (r.unreachable || answerProves({ status: r.status, data: r.body }) === "unsure") return done("the office didn't answer", PARK_UNSURE);
+      // a key the office no longer takes is no way in: the next Send boards afresh
+      if (r.status === 401) berth = null;
       if (!r.ok) {
         const b = r.body || {};
         return done(typeof b.defect === "string" ? b.defect : `the office said no (${r.status})`, typeof b.hint === "string" ? b.hint : null);
@@ -1320,7 +1321,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       cosign.checking = true;
       let me = null;
       // bounded: one check that never answered would stop every check after it, the button's included
-      me = await bounded(async (signal) => { try { const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + berth.key }, signal }); return r.ok ? await r.json() : null; } catch { return null; } }, 15_000, null);
+      const said = await askOffice({ url: officeBase() + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + berth.key } } }, { ms: 15_000 });
+      me = answerProves(said) === "yes" ? said.data : null;
       cosign.checking = false;
       if (!admittedBy(me, cosign.resident)) {
         if (asked) put("[data-cosign-status]", "Not yet: the office hasn't admitted your agent. If you've just confirmed, give it a moment; this page keeps asking.");

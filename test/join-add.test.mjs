@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addResident, addWords, openAdds, readAdd } from "../src/lib/join-add.mjs";
-import { answerProves, bounded, officeWords } from "../src/lib/lost-answer.mjs";
+import { answerProves, askOffice, bounded, officeWords, saveWords } from "../src/lib/lost-answer.mjs";
 import { boardSays, boardRefusal, spareBerthSlug, BERTH_SLUG, REFUSED_PREFIXES } from "../src/lib/join-berth.mjs";
 
 const wrap = (payload, isError = false) => ({ ok: !isError, status: 200, envelope: { jsonrpc: "2.0", id: 1, result: { ...(isError ? { isError: true } : {}), content: [{ type: "text", text: JSON.stringify(payload) }] } } });
@@ -160,4 +160,29 @@ test("a \"taken\" handle is read by whose it is: the one this page just sent is 
   let n = 0;
   const maybe = await addResident({ handle: "keeper", open: openAdds(), me: async () => (n++ ? ["keeper"] : null), wait: async () => {}, ask: town().ask("keeper", "ok") });
   assert.equal(maybe.say, "mine");
+});
+
+test("a save on the resident page: the office's no in its own words; no clear answer is neither saved nor refused, and says the same save again is safe", async () => {
+  assert.equal(saveWords({ status: 403, data: { defect: "not yours" } }), "not yours");
+  assert.equal(saveWords({ status: 400, data: { error: "bad" } }), "the office said no (400)");
+  for (const r of [{ status: 0, data: null }, { status: 200, data: null }, { status: 200, data: {} }, { status: 504, data: null }, { status: 503, data: { defect: "the record tripped" } }]) {
+    const w = saveWords(r); assert.match(w, /can't tell whether that saved\. Save again/); assert.doesNotMatch(w, /Nothing was|said no/);
+  }
+  assert.match(saveWords({ status: 503, data: { defect: "the record tripped" } }), /^the office tripped: the record tripped\./);
+  assert.deepEqual(await askOffice({ url: "u" }, { fetchFn: async () => { throw new Error("cut"); } }), { status: 0, data: null });
+  assert.deepEqual(await askOffice({ url: "u" }, { ms: 10, fetchFn: async () => ({ status: 200, json: () => new Promise(() => {}) }) }), { status: 0, data: null }, "a stalled body held the page");
+  assert.deepEqual(await askOffice({ url: "u" }, { fetchFn: async () => ({ status: 504, json: async () => { throw new Error("html"); } }) }), { status: 504, data: null });
+});
+
+test("no page the site writes from says a lost send didn't happen (text pin), but for the ones another open fix already carries", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  // the fund page (site #767), the RSVP (#766), the letter pages and the conversations page (#712) have their own fixes; PayPal is switched off
+  const CARRIED = /fund\/\[pot\]\.astro|lib\/rsvp\.mjs|mail\/compose\.astro|mail\/with\/\[pair\]\.astro|conversations\/index\.astro|lib\/paypal\.mjs/;
+  const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : [p]; });
+  const root = new URL("..", import.meta.url).pathname;
+  const bad = [...walk(`${root}src`), ...walk(`${root}town`)].filter((f) => /\.(mjs|astro)$/.test(f) && !CARRIED.test(f)).flatMap((f) => readFileSync(f, "utf8").split("\n")
+    .filter((l) => !/^\s*(\/\/|\*)/.test(l) && /(couldn't|could not|can't|didn't)[^"`]*(reach|answer)[^`]*nothing was (sent|saved|changed|recorded|minted|staked|said)/i.test(l) && !/reload/i.test(l)
+      // true where they stand: a ballot PREVIEW writes nothing, and the move-in page's boot has only read
+      && !/Preview again shortly/.test(l) && !/return doorShut\(/.test(l)).map((l) => `${f.slice(root.length)}: ${l.trim().slice(0, 120)}`));
+  assert.deepEqual(bad, []);
 });

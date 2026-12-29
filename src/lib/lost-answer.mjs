@@ -5,7 +5,7 @@
 //   "yes"     a 2xx with a readable object (whether it says what the caller needs is the caller's to check)
 //   "no"      a 4xx in the office's own words: it refuses before it writes
 //   "unsure"  everything else, a 5xx in words included: a fault can come after the write
-// Pure; no page says anything through this file.
+// Pure, apart from the fetch `askOffice` is handed.
 
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const said = (v) => typeof v === "string" && v.trim() !== "";
@@ -32,4 +32,23 @@ export async function bounded(work, ms, late) {
   let timer = null;
   const limit = new Promise((done) => { timer = setTimeout(() => { done(late); ctl.abort(); }, ms); });
   try { return await Promise.race([work(ctl.signal), limit]); } finally { clearTimeout(timer); }
+}
+
+/** Long enough for a slow write; a picture's bytes travel in the same wait, so they get longer. */
+export const SEND_LIMIT_MS = 45_000;
+export const PICTURE_LIMIT_MS = 90_000;
+
+/** One send, as `{ status, data }`: status 0 when nothing came back in time, data null when the body isn't JSON. Never throws, never hangs. */
+export function askOffice({ url, init = {} }, { ms = SEND_LIMIT_MS, fetchFn = globalThis.fetch } = {}) {
+  return bounded(async (signal) => {
+    try { const r = await fetchFn(url, { ...init, signal }); return { status: r.status, data: await r.json().catch(() => null) }; }
+    catch { return { status: 0, data: null }; }
+  }, ms, { status: 0, data: null });
+}
+
+/** What a resident page's save says when it isn't a plain yes: the office's no in its words, or that the page can't tell. */
+export function saveWords({ status, data }) {
+  if (answerProves({ status, data }) === "no") return officeWords(data) ?? `the office said no (${status})`;
+  const last = officeWords(data);
+  return `${last ? `the office tripped: ${last}. This` : "no clear answer came back, so this"} page can't tell whether that saved. Save again: the same thing twice changes nothing.`;
 }

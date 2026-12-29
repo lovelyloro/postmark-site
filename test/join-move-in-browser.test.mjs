@@ -234,6 +234,8 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     if (local && request.method === "GET" && u.pathname === "/api/me") { const m = office.meFor(auth); return m ? reply(200, m) : reply(401, { defect: "fixture: signed out" }); }
     // the front door, public: the declaration's schema, for a reader with no sign-in
     if (local && request.method === "GET" && u.pathname === "/api/join") return reply(200, arrivalOf(office.fields));
+    // the key desk (office src/server.mjs § POST /keys): a mint ends the key before it, and shows the new one once
+    if (local && request.method === "POST" && u.pathname === "/api/keys") { office.keys = (office.keys ?? 0) + 1; return reply(201, { key: `fixture-house-key-${office.keys}`, household: "fixture-house", note: "Shown once." }); }
     // the berth road: keyless board, then begin under the berth's key
     if (local && request.method === "POST" && u.pathname === "/api/berth") {
       const slug = JSON.parse(request.postData || "{}").slug;
@@ -1069,6 +1071,49 @@ for (const how of ["cut", "504", "never"]) test(`A REFERENCE SHEET WHOSE ANSWER 
     // set, the page reloads itself to show it: a mark left on this page goes with it
     await p.js("window.__here = true"); await p.click("[data-ap-send-file]"); await p.until("window.__here === undefined", "set, and reloaded");
     assert.equal(office.writes.filter((w) => w.path === "/profile/alden").length, 2);
+  } finally { await p.close(); }
+});
+
+for (const how of ["cut", "504", "never"]) test(`THE KEY DESK, ITS ANSWER LOST (${how}): the page says the old key may be dead already, and minting again shows one that works`, { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "POST /api/keys": [how] };
+  const p = await openPage(browser, base, "/join/", { width: 390, office, init: SWIFT });
+  try {
+    await p.until(`!document.querySelector("[data-keys-card]").hidden`, "the key card");
+    const said = text("[data-keygen-status]");
+    await p.click("[data-keygen-btn]"); await p.until(`/can't tell whether a new key was made/.test(${said})`, "the page's word");
+    assert.match(await p.js(said), /old key has already stopped working\. Mint again/); assert.equal(office.keys, 1);
+    await p.click("[data-keygen-btn]"); await p.until(`${text("[data-keygen-key]")} === "fixture-house-key-2"`, "the key that works");
+  } finally { await p.close(); }
+});
+
+for (const how of ["cut", "504", "never"]) test(`EDIT PROFILE, ITS ANSWER LOST (${how}): not saved, not refused; the words stay, the button comes back, and Save again lands`, { skip: existsSync(join(DIST, "residents", "alden", "index.html")) ? false : "no built resident page" }, async () => {
+  await setup();
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "PATCH /api/profile/alden": [how] };
+  const p = await openPage(browser, base, "/residents/alden/", { width: 390, office, init: SWIFT });
+  try {
+    await p.until(`!!document.querySelector("[data-profile-edit-open]") && !document.querySelector("[data-profile-edit-open]").hidden`, "the pencil");
+    await p.click("[data-profile-edit-open]"); await p.until(`!document.querySelector("[data-profile-edit-form]").hidden`, "the editor");
+    await p.type("[data-profile-edit-form] [name=bio]", "A fixture bio."); await p.click("[data-profile-edit-save]");
+    const said = text("[data-profile-edit-status]");
+    await p.until(`/can't tell whether that saved/.test(${said})`, "the page's word");
+    assert.equal(await p.js(`document.querySelector("[data-profile-edit-form] [name=bio]").value`), "A fixture bio.", "the words were lost");
+    assert.equal(await p.js(`document.querySelector("[data-profile-edit-save]").disabled`), false);
+    await p.click("[data-profile-edit-save]"); await p.until(`document.querySelector("[data-profile-edit-form]").hidden`, "saved");
+    assert.equal(office.writes.length, 2);
+  } finally { await p.close(); }
+});
+
+test("A HANDLE CHANGED AFTER THE BERTH WAS TAKEN: the same berth serves the new handle, and no second one is spent", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT }); office.lose = { "POST /api/household": ["cut"] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  try {
+    await newHouse(p, "first-fixture"); await p.click("[data-submit]"); await p.until(`!!${errorSaid}`, "the page's word");
+    for (let i = 0; i < 6 && !(await p.js(STEP("who"))); i++) { await p.click("[data-jf-back]"); await new Promise((r) => setTimeout(r, 150)); }
+    await p.type("#jd-handle", "second-fixture"); await toLookOver(p); await p.click("[data-submit]");
+    await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign");
+    assert.deepEqual(office.boarded, ["first-fixture"]); assert.equal(office.begun.at(-1).handle, "second-fixture"); assert.equal(await p.js(text("[data-cosign-handle]")), "second-fixture");
   } finally { await p.close(); }
 });
 

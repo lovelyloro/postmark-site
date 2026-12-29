@@ -222,7 +222,7 @@ test("the page holds the berth key in memory only, mints it on Send, and never p
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
   assert.match(script, /let berth = null;/);
   const send = script.slice(script.indexOf("async function sendCosign("), script.indexOf("function showCosign("));
-  assert.match(send, /if \(!berth \|\| berth\.for !== chosen\) \{[\s\S]*?boardRequest\(officeBase\(\), name\)/, "a berth minted again for the same handle in this tab");
+  assert.match(send, /if \(!berth \|\| \(!apart && berth\.for !== chosen\)\) \{[\s\S]*?boardRequest\(officeBase\(\), name\)/, "a berth minted again for the same handle in this tab");
   assert.match(send, /sendAct\(\{ base: officeBase\(\), door: "household", body: beginBody\(args\), token: berth\.key \}\)/, "begin went with something other than the berth key");
   for (const leak of [/localStorage[^;\n]*berth/, /sessionStorage/, /ui\.key\.value = berth/, /textContent = berth\.key/, /console\.\w+\([^)]*berth/])
     assert.doesNotMatch(script, leak, `the berth key could leak: ${leak}`);
