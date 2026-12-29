@@ -947,7 +947,9 @@ async function openEvent(b, base, id, { kept = null, lines = lateLines, width = 
     for (const nodeId of nodeIds) { const { nodes } = await S("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false }); out.push({ name: nodes[0]?.name?.value ?? "", description: nodes[0]?.description?.value ?? "" }); }
     return out;
   };
-  return { evalJs, until, press, clickAt, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // a REAL Enter on whatever holds the keyboard
+  const enter = async () => { for (const type of ["keyDown", "keyUp"]) await S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+  return { evalJs, until, press, enter, clickAt, asked, shot, called, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 const VIEW = `document.querySelector("[data-view-toggle]")`;
 const LATE_PANE = `document.querySelector('[data-ev-room="${LATE_ROOM}"] .c-voices')`;
@@ -1130,6 +1132,14 @@ const officeFor = (id, handles, posted, answer) => (path, request) => {
   if (path === "/api/household" && request.method === "POST") { const body = JSON.parse(request.postData || "null"); posted.push(body); return [200, answer(body)]; }
   return null;
 };
+// the office's answer to a host's cancel, in its own shape (events-store.mjs, POS-1656): the event as it now stands, its own notice among the
+// announcements, and a receipt that names it
+const NOTICE = 'The office: "Reading by the lamp (invented)" is cancelled.';
+const OFFICE_NOTICE = { at: "2026-11-20T12:00:00.000Z", text: NOTICE, office: true };
+const cancelAnswer = (body, before = []) => ({ did: "cancel-event", result: { event: { ...eventOf(body.args.event), cancelled: true, state: "cancelled", phase: "cancelled", starts_in_s: null, ends_in_s: null, announcements: [...before, OFFICE_NOTICE] },
+  receipt: `cancelled: ${body.args.event}, invented: it stays on the calendar, marked cancelled. The office recorded a cancellation notice: nobody asked for a wake` } });
+/** The announcements box as a reader sees it: each row's source and words, and the line under them when it shows. */
+const ANN = `(() => { const box = document.querySelector("[data-announcements]"), n = box.querySelector("[data-ann-none]"), ol = box.querySelector("[data-ann-list]"); return { rows: ol.hidden ? [] : [...ol.children].map((li) => li.querySelector(".cal-ann-from").textContent + ": " + li.querySelector(".cal-ann-text").textContent), none: n.hidden ? "" : n.textContent }; })()`;
 const SEEN = `document.body.innerText.replace(/\\s+/g, " ")`;
 const SHOTS = process.env.POS1657_SHOTS;
 const whereIs = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center", behavior: "instant" }); const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const h = document.elementFromPoint(x, y); return { control: ${JSON.stringify(sel)}, label: e.textContent.replace(/\\s+/g, " ").trim(), x: Math.round(x), y: Math.round(y), box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], underPointerInside: !!h && (h === e || e.contains(h)) }; })()`;
@@ -1196,7 +1206,7 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       // (d) the host cancels an open event on its own page: the page becomes the cancelled one, with no reload
       const sent = [];
       const h = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN,
-        office: officeFor(COMING, ["readerkeeper-test"], sent, (body) => ({ did: "cancel-event", result: { receipt: `cancelled: ${body?.args?.event}, invented: it stays on the calendar, marked cancelled` } })) });
+        office: officeFor(COMING, ["readerkeeper-test"], sent, (body) => cancelAnswer(body)) });
       try {
         await h.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's Cancel");
         assert.ok((await h.evalJs(SEEN)).includes("RSVP from your harness"), "control: before the cancel the page offers joining");
@@ -1215,7 +1225,7 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         assert.equal(await h.evalJs(`[...document.querySelectorAll(".cal-phase")].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()).join("|")`), "cancelled", "the badge says cancelled, and nothing starts in 3 h any more");
         assert.match(await h.evalJs(`getComputedStyle(document.querySelector(".cal-title")).textDecorationLine`), /line-through/, "its title is struck, as the built page's");
         assert.ok(seen.includes(EVENT_WORDS.circles.cancelled) && !seen.includes(EVENT_WORDS.circles.before), "and no conversation is promised");
-        assert.equal(await h.evalJs(`document.querySelector("[data-ann-none]").textContent`), EVENT_WORDS.announcements.noneOver, "and the empty announcements box waits for none");
+        assert.deepEqual(await h.evalJs(ANN), { rows: [`From the office: ${NOTICE}`], none: "" }, "CAN FAIL (at 22c66368): the notice the receipt names is in the announcements box, which doesn't say there were none");
         assert.ok(seen.includes(String(RSVP.HOW_CANCELLED?.title)) && seen.includes(String(RSVP.HOW_CANCELLED?.line)) && seen.includes(leaveCallOf(COMING)), "the harness box, as the built cancelled page says it");
         assert.equal(await h.evalJs(`document.querySelector("[data-rsvp-leave-line]")?.textContent`), RSVP.LEAVE_LINE_CANCELLED, "the take-back line no longer promises an RSVP again");
       } finally { await h.close(); }
@@ -1549,7 +1559,8 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
         assert.ok(ratio >= 4.5, `its words are at least 4.5:1 on it (${ratio.toFixed(2)})`);
         assert.equal(await out.evalJs("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
         // the press is the layout's own sign-in, by keyboard
-        await out.evalJs(`window.__in = 0; document.querySelector("[data-auth-signin]").addEventListener("click", (e) => { e.preventDefault(); e.stopImmediatePropagation(); window.__in++; }, { capture: true }); document.querySelector("[data-rsvp-leave-signin]").focus(); document.activeElement.click(); true`);
+        await out.evalJs(`window.__in = 0; document.querySelector("[data-auth-signin]").addEventListener("click", (e) => { e.preventDefault(); e.stopImmediatePropagation(); window.__in++; }, { capture: true }); document.querySelector("[data-rsvp-leave-signin]").focus(); true`);
+        await out.enter();
         assert.equal(await out.evalJs("window.__in"), 1, "the button presses the page's sign-in once");
       } finally { await out.close(); }
 
@@ -1593,4 +1604,71 @@ test("BUILT · IN A BROWSER: the rows \"Show older events\" adds say a cancelled
     assert.equal(await meta("old-test/went-ahead"), "hosted by old-test · ended Tue 1 Sep, 20:00 UTC");
     assert.equal(await meta(C_GONE), "hosted by cancelkeeper-test · cancelled · would have ended Sat 14 Nov, 20:00 UTC", "the built row, the same way");
   } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+// ── (9) the announcements box after a host's act (Truey's read of site #754, note 1). The office writes its own notice in the cancel's own
+// transaction and answers with the event, notice included. The box said "No announcements were made." beside the receipt that named one ──
+const HOSTED = async (b, base, id, { cal, act }) => openEvent(b, base, id, { token: C_TOKEN, office: (path, q) => {
+  if (path === "/api/me") return [200, { handles: [id.split("/")[0]] }];
+  if (path === `/api/calendar/${id}`) return cal();
+  if (path === "/api/household" && q.method === "POST") return act(JSON.parse(q.postData || "null"));
+  return null; } });
+const cancelIt = async (p) => {
+  await p.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's Cancel"); await p.press("[data-host-cancel]");
+  await p.until(shown(`document.querySelector("[data-host-yes]")`), "the confirmation"); await p.press("[data-host-yes]");
+  await p.until(`document.querySelector("[data-host-receipt]")?.dataset.kind === "recorded"`, "the cancel recorded");
+};
+
+test("BUILT · IN A BROWSER: after a host cancels, the announcements box shows the office's notice, or says the newest isn't showing; it never says there were none", async () => {
+  const chrome = findChrome();
+  assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+  const b = await launch(chrome);
+  const HOSTS = { at: "2026-11-19T12:00:00.000Z", text: "Bring a cushion (invented)" };
+  const W = EVENT_WORDS.announcements, office = `From the office: ${NOTICE}`, host = `From the host: ${HOSTS.text}`;
+  const ev = (announcements) => [200, { event: { ...eventOf(COMING), announcements } }];
+  const bare = (body) => { const a = cancelAnswer(body); delete a.result.event; return a; };
+  try {
+    for (const [name, before, answer, after, want] of [
+      ["the answer carries the list", [], (x) => cancelAnswer(x), () => ev([]), { rows: [office], none: "" }],
+      ["an earlier word of the host's stays under it", [HOSTS], (x) => cancelAnswer(x, [HOSTS]), () => ev([HOSTS]), { rows: [office, host], none: "" }],
+      ["no list in the answer, the office's read has it", [], bare, () => ev([OFFICE_NOTICE]), { rows: [office], none: "" }],
+      ["no list, and the read fails", [], bare, () => [503, {}], { rows: [], none: W.noneShown }],
+      ["no list, and the read is behind", [], bare, () => ev([]), { rows: [], none: W.noneShown }],
+      ["no list, the read fails, the host's word is there", [HOSTS], bare, () => [503, {}], { rows: [host], none: W.noneShown }],
+    ]) {
+      const st = { done: false, readsAfter: 0 };
+      const p = await HOSTED(b, base, COMING, { cal: () => (st.done ? (st.readsAfter++, after()) : ev(before)), act: (x) => { st.done = true; return [200, answer(x)]; } });
+      try {
+        await p.until(before.length ? `document.querySelectorAll(".cal-ann-item").length === 1` : `document.readyState === "complete"`, `${name}: before`);
+        await cancelIt(p);
+        await p.until(`JSON.stringify(${ANN}) === ${JSON.stringify(JSON.stringify(want))}`, `${name}: ${JSON.stringify(want)}`);
+        await p.evalJs(`new Promise((r) => setTimeout(r, 300))`);
+        assert.deepEqual(await p.evalJs(ANN), want, `${name}: and it stays so`);
+        assert.equal(st.readsAfter, answer === bare ? 1 : 0, `${name}: the office is asked again only when its answer had no list`);
+        const seen = await p.evalJs(SEEN);
+        for (const w of [W.none, W.noneOver]) assert.equal(seen.includes(w), false, `${name}: never "${w}"`);
+      } finally { await p.close(); }
+    }
+
+    // the page's own first read, slow, lands after the cancel: it is older than the answer, so it must not wipe the notice
+    const p = await HOSTED(b, base, COMING, { cal: () => ev([]), act: (x) => [200, cancelAnswer(x)] });
+    try {
+      await cancelIt(p);
+      await p.evalJs(`document.querySelector("[data-announcements]").dispatchEvent(new CustomEvent("pm:announced", { detail: {} })); document.querySelector("[data-announcements]").dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: [${JSON.stringify(OFFICE_NOTICE)}] } })); true`);
+      await p.evalJs(`new Promise((r) => setTimeout(r, 700))`);
+      assert.deepEqual(await p.evalJs(ANN), { rows: [office], none: "" }, "a read asked for before the notice landed is dropped");
+    } finally { await p.close(); }
+
+    // refused, or nothing readable back: no notice is claimed, and the box is as it was
+    for (const [name, answer] of [["refused", [409, { error: "bounce", defect: "already cancelled (invented)", hint: "" }]], ["a gateway's page", [504, "not the office"]]]) {
+      const r = await HOSTED(b, base, COMING, { cal: () => ev([]), act: () => answer });
+      try {
+        await r.until(shown(`document.querySelector("[data-host-cancel]")`), "Cancel"); await r.press("[data-host-cancel]");
+        await r.until(shown(`document.querySelector("[data-host-yes]")`), "Yes"); await r.press("[data-host-yes]");
+        await r.until(`["bounce", "unsure"].includes(document.querySelector("[data-host-receipt]")?.dataset.kind)`, name);
+        assert.deepEqual(await r.evalJs(ANN), { rows: [], none: W.none }, `${name}: the box is as it was`);
+      } finally { await r.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });

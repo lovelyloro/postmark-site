@@ -11,6 +11,7 @@
 // second, deliberate press: a cancellation cannot be taken back. The office judges again (its host check, "already cancelled", "has
 // ended", a staked event's stake coming home), and its words are the receipt. The rules are here, pure; the page's island paints.
 
+import { newestFirst } from "./announcements.mjs";
 import { sendAct } from "./office-write.mjs";
 import { OPEN_PHASES } from "./rsvp.mjs";
 
@@ -117,7 +118,17 @@ export function receiptOf(r, act = "cancel") {
   // words, and never "recorded" (POS-1505)
   if (a.recorded === false && (a.landed === true || a.unrecorded?.code === "landed-unrecorded"))
     return { kind: "landed-unrecorded", title: HOST_WORDS.landed.title, body: typeof a.note === "string" ? a.note : "", rebuild: HOST_WORDS.landed.again };
-  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: HOST_WORDS.rebuild };
+  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: HOST_WORDS.rebuild, ...announcedIn(a) };
+}
+
+/**
+ * The event's announcements as a recorded cancel or move answers them, newest first: `{ announcements }`, or nothing when the answer carries
+ * no list. The office writes its own notice in the same transaction and answers with the event as it now stands (events-store.mjs, POS-1656
+ * and POS-1393), so the page can draw the notice from the answer it already has. An announce answers its receipt only.
+ */
+export function announcedIn(a) {
+  const list = a?.event?.announcements;
+  return Array.isArray(list) ? { announcements: newestFirst(list) } : {};
 }
 
 /** The cancellation's reading of an answer (kept: the name the page and its tests know). */

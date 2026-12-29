@@ -297,6 +297,8 @@ export const EVENT_WORDS = Object.freeze({
   announcements: {
     none: "No announcements yet. While the event is on, the host's announcements are also pinned at its place.",
     noneOver: "No announcements were made.",
+    // right after a host's act that put one on the event, while the page hasn't got it to draw
+    noneShown: "The newest announcement isn't showing here yet. Reload the page to see it.",
   },
   // the card's guest list: a cancelled event still to end keeps it (its RSVPs can still be taken back), but nobody is coming
   guests: {
