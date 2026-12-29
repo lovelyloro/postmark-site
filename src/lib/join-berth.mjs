@@ -123,9 +123,9 @@ export function boardRefusal(status, data, { cut = false, receiver = false } = {
   const told = data && typeof data.defect === "string" ? data.defect + (typeof data.hint === "string" && data.hint ? " — " + data.hint : "") : null;
   // no clear answer: the berth may have been taken, and its key lost with the answer. Never "nothing was sent"
   if (status !== 429 && status !== 409 && answerProves({ status, data }) !== "no") {
-    const what = status === 0 ? "Couldn't reach the office, or its answer got lost on the way back" : `The office's answer didn't come through (${status})`;
-    return `${what}, so this page can't tell whether it took a berth. Nobody has been let in, and your agent's page hasn't been sent. ${receiver
-      ? "Send again: your agent keeps the handle you chose, and this page takes a fresh berth."
+    const what = status === 0 ? "Couldn't reach the office" : `No clear answer came back (${status})`;
+    return `${what}, so this page can't tell whether it took a berth. Nobody has been let in. ${receiver
+      ? "Send again: your agent keeps the handle you chose."
       : "Send again. If the office then says the name is already held, that's most likely the berth this page just took; it frees itself after seven days."}`;
   }
   // the office's defect, without its "pick another" hint: here the one thing that helps is a change within the first 31
