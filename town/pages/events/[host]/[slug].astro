@@ -517,8 +517,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         });
       };
       read();
-      // A host's cancel puts the office's own notice on the event. The answer carries the list (event-host.mjs § announcedIn), so it is drawn
-      // as it came; an answer without one asks the office again. Until one is drawn, the box says to reload, never that there were none.
+      // A host's cancel or move puts the office's own notice on the event, and an announcement their own words. A cancel's and a move's answer
+      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came; an announce's doesn't, so the office is asked again. Until
+      // one is drawn, the box says to reload, never that there were none.
       annBox.addEventListener("pm:announced", (ev) => {
         none.textContent = EVENT_WORDS.announcements.noneShown; none.hidden = false;
         const list = ev.detail?.announcements;
@@ -788,8 +789,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       });
       const load = () => loader.load();
       const write = (send, after) => { const at = loader.current(); sending = true;
-        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); } }); };
-      // the event has a new announcement: the announcements island draws it, from the act's own answer where that carries the list
+        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } }); };
+      // every one of the host's acts, once recorded, puts an announcement on the event (the office's notice of a cancel or a move, or the host's
+      // own words): the announcements island draws it, from the act's own answer where that carries the list
       const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements } }));
 
       // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
@@ -847,8 +849,6 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
           }
-          // the office's cancellation notice (POS-1656) goes in the announcements box, which must not say there were none beside a receipt that names it
-          announced(r);
           // and the card's guest list says what the built cancelled page says: nobody is coming
           const say = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
           say("[data-guests-title]", EVENT_WORDS.guests.cancelledTitle);

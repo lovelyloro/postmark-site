@@ -1672,3 +1672,31 @@ test("BUILT · IN A BROWSER: after a host cancels, the announcements box shows t
     }
   } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
+
+test("BUILT · IN A BROWSER: a host's announcement and the office's notice of a move show in the announcements box as soon as the receipt does", async () => {
+  const chrome = findChrome();
+  assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+  const b = await launch(chrome);
+  const WORDS = "Bring a cushion (invented) <b>", MOVED = "The office: the time moved (invented).";
+  const st = { list: [], reads: 0 }, sent = [];
+  const p = await HOSTED(b, base, COMING, { cal: () => { st.reads++; return [200, { event: { ...eventOf(COMING), announcements: st.list } }]; }, act: (x) => {
+    sent.push(x.do);
+    if (x.do === "announce") { st.list = [...st.list, { at: "2026-11-19T12:00:00.000Z", text: x.args.text }]; return [200, { did: "announce", result: { event: COMING, handle: x.args.handle, act_id: 1, receipt: "announced (invented)" } }]; }
+    st.list = [...st.list, { at: "2026-11-20T12:00:00.000Z", text: MOVED, office: true }];
+    return [200, { did: "host", result: { event: { ...eventOf(COMING), announcements: st.list }, act_id: 2, receipt: "amended (invented)" } }]; } });
+  try {
+    await p.until(shown(`document.querySelector("[data-host-text]")`), "the host's box");
+    await p.evalJs(`document.querySelector("[data-host-text]").value = ${JSON.stringify(WORDS)}; true`);
+    await p.press("[data-host-send]");
+    await p.until(`(${ANN}).rows.length === 1`, "CAN FAIL: the host's own words");
+    assert.deepEqual(await p.evalJs(ANN), { rows: [`From the host: ${WORDS}`], none: "" }, "as text, under the host's name");
+    const reads = st.reads;
+    await p.evalJs(`(() => { const w = document.querySelector("[data-host-when]"); const d = new Date(Date.now() + 5 * 864e5); d.setSeconds(0, 0); w.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); return true; })()`);
+    await p.press("[data-host-move-btn]");
+    await p.until(`(${ANN}).rows.length === 2`, "CAN FAIL: the office's notice of the move, which the receipt says is under Announcements");
+    assert.deepEqual(await p.evalJs(ANN), { rows: [`From the office: ${MOVED}`, `From the host: ${WORDS}`], none: "" }, "newest first");
+    assert.equal(st.reads, reads, "drawn from the move's own answer, with no second read");
+    assert.deepEqual(sent, ["announce", "host"], "each act sent once");
+  } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
