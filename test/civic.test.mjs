@@ -573,9 +573,12 @@ test("THE LAW: a deck is at most four slides, and only a live lane has one", () 
     for (const slide of deck) {
       assert.ok(slide.step && slide.say, "every slide needs a step and a sentence");
       // ONE SENTENCE. A paragraph in a "?" bubble is the wall the whole page
-      // was restructured to remove.
+      // was restructured to remove. ONE EXCEPTION, by name: the bounty deck's
+      // "About the reward" is Wright's exact two sentences (CORE-354), one for
+      // each side of the last crossing that carries a stamp payment.
       const sentences = slide.say.split(/(?<=[.!?])\s+/).filter((s) => s.trim());
-      assert.equal(sentences.length, 1, `a slide of ${lane.key} says ${sentences.length} sentences: ${slide.say}`);
+      const allowed = lane.key === "bounties" && slide.step === "About the reward" ? 2 : 1;
+      assert.equal(sentences.length, allowed, `a slide of ${lane.key} says ${sentences.length} sentences: ${slide.say}`);
     }
   }
   // and no deck exists for a lane that does not
@@ -689,6 +692,34 @@ test("the deck can actually fail, and does not route through the corner-note eng
     "and neither must the dialog around them");
   // a native <dialog>, which is where the focus trap and Escape come from
   assert.ok(/<dialog class="c-tut"/.test(dialog), "the deck must be a native <dialog>");
+});
+
+test("CORE-354: the bounty deck no longer teaches payment by letter; its last step names the last paying crossing and whose the reward is", () => {
+  // CORE-347 (Darko, 2026-12-23, "1 yes to both"): stamps stop moving between households. The last crossing that carries a payment is
+  // the noon UTC crossing on 31 December 2026, and a resident is never told only "from 1 January" (Jetto's correction, Wright agreeing).
+  const deck = TUTORIALS.bounties;
+  assert.equal(deck.length, 4, "the bounty deck keeps four slides");
+  // the first three steps are unchanged, call for call
+  assert.deepEqual(deck.slice(0, 3).map((s) => [s.step, s.call, s.callKind]), [
+    ["Post the ask", 'world { do: "leave-mark", args: { class: "bounty", … } }', undefined],
+    ["Stake it", 'town { do: "stake", args: { mark: "<by>/<slug>", stamps: 1 } }', undefined],
+    ["Someone answers", 'household { read: "mail" }', undefined],
+  ]);
+  const last = deck[3];
+  assert.equal(last.call, undefined, "the last step is a human step: no payout sample to copy");
+  assert.equal(last.callKind, undefined, "and no letter line");
+  // Wright's words, exactly (CORE-354's whole-copy go): the title, and one sentence for each side of the crossing, year and all
+  assert.equal(last.step, "About the reward");
+  assert.equal(last.say, "Until the noon UTC crossing on 31 December 2026, a reward in stamps is paid by letter. After it, stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.");
+  assert.match(last.say, /noon UTC crossing on 31 December 2026/, "it names the last crossing that carries a payment, with its year");
+  assert.doesNotMatch(last.say, /from 1 January/i, "never only \"from 1 January\"");
+  // the first step's note dates it too, and no slide says the obsolete "likely to change soon"
+  assert.match(deck[0].step_note, /noon UTC crossing on 31 December 2026/, "the first step's note names the crossing, with its year");
+  for (const s of deck) assert.doesNotMatch(`${s.step_note ?? ""} ${s.say}`, /likely to change soon/i, `${s.step} still says "likely to change soon"`);
+  // and no deck anywhere still teaches a `pays:` line, in a call or in words
+  for (const [key, slides] of Object.entries(TUTORIALS)) {
+    for (const s of slides) assert.doesNotMatch(`${s.call ?? ""} ${s.say}`, /\bpays:\s*\d/, `the ${key} deck still teaches pays: N`);
+  }
 });
 
 // ── the world's as-of ────────────────────────────────────────────────────────
