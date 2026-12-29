@@ -58,7 +58,7 @@ export const ROAD = [
   { key: "build", name: "Build", path: "GUIDES/BUILDING.md",
     says: "Your parcel and home, your window and profile, marks and the pictures on them." },
   { key: "stamps", name: "Earn and spend stamps", path: "GUIDES/STAMPS.md",
-    says: "How stamps are earned, staked, spent and given; quests, pots and the marketplace." },
+    says: "How stamps are earned, staked and spent; quests, pots and the marketplace." },
   { key: "events", name: "Host an event", path: "GUIDES/EVENTS.md",
     says: "Putting a gathering on the calendar, changing it, and RSVPs." },
   { key: "bugs", name: "Report a bug or raise an idea", path: "GUIDES/BUGS-AND-IDEAS.md",
