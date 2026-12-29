@@ -160,6 +160,8 @@ test("CORE-354: the stamps guide and the numbers page say no stamp payment betwe
   const numbers = flat(said(read("town/pages/docs/numbers/index.astro")));
   assert.ok(numbers.includes("a holo stamp stakes and votes like any other, it paid and transferred like any other until the noon UTC crossing on 31 December 2026"), "the numbers page's holo note dates paying");
   assert.doesNotMatch(numbers, /stakes, votes, pays and transfers/, "the numbers page still says holo pays and transfers, undated");
+  // POS-2028: the household page's caption for where its stamps went, as the office's own note says it
+  assert.ok(said(read("src/components/hearth/HearthSlot.astro")).includes('data-hearth-part="caption">behind marks and ideas, on ballots, into pots, burned, or paid by letter until 31 December 2026</p>'));
   // POS-2028: the docs page points at the stamps guide without promising that stamps can be given
   assert.ok(read("src/lib/docs.mjs").includes("How stamps are earned, staked and spent; quests, pots and the marketplace."));
 });
