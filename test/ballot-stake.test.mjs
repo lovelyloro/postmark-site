@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   stakeBody, stampsOf, residentsOf, choiceNames, answerOf, postStake, readStanding, freshToken, AMBIGUOUS, UNCONFIRMED, BALLOT_STAKE_CSS,
-  holdsConfirm, mountBallotStake, landedUnrecorded,
+  holdsConfirm, UNREADABLE, STAKE_LIMIT_MS, mountBallotStake, landedUnrecorded,
 } from "../src/lib/ballot-stake.mjs";
 import { topicHtml, votesHtml } from "../src/lib/votes-render.mjs";
 
@@ -322,4 +322,30 @@ test("POS-1505 · end to end in the mount: a confirm the office answers 'landed,
   confirm.dispatchEvent({ type: "click" }); await settle();
   assert.equal(sent.filter((s) => s.method === "POST" && !s.body?.args?.preview).length, 1, "nothing is sent again");
   assert.equal(stakedEvents, 0, "the host isn't told a stake was recorded");
+});
+
+// ── THE DOUBLE-DIPPING DAMSELFLY, THE BALLOT'S HALF (2026-12-27) ────────────────────────────────────────────────────────────────────────────
+// A 200 that named no `applied` said "Nothing left your balance" and offered the preview again, over a stake that may have landed; a gateway's 403
+// said "Nothing was staked"; an office that never answered left the form on "asking the office to stake" for good.
+test("DAMSELFLY · a confirm answered by nobody the office is: never 'nothing moved', always held for the check; a real no and a real zero still are", () => {
+  for (const json of [null, {}, [], { message: "ok" }, { did: "stake-vote" }, { result: {} }, { result: { requested: 2 } }, { result: { applied: "2" } }, { result: { applied: null } }, { result: { applied: -1 } }]) {
+    const a = answerOf({ ok: true, status: 200, json }, { as: "rei", candidate: "vela" });
+    assert.deepEqual([a.kind, a.title, holdsConfirm(a)], ["ambiguous", UNREADABLE.title, true], `a 200 of ${JSON.stringify(json)}`);
+    assert.doesNotMatch(JSON.stringify(a), /Nothing (left|was staked)/);
+    const p = answerOf({ ok: true, status: 200, json }, { preview: true });
+    assert.deepEqual([p.kind, holdsConfirm(p)], ["refused", false], "a preview that can't be read is only a preview that can't be read"); assert.match(p.lines[0], /Nothing is staked by a preview/);
+  }
+  for (const json of [null, {}, { message: "Forbidden" }]) assert.ok(holdsConfirm(answerOf({ ok: false, status: 403, json })), `a 403 of ${JSON.stringify(json)} is nobody's refusal`);
+  assert.equal(answerOf({ ok: false, status: 429, json: { error: "rate" } }).kind, "refused", "the office's own no, in its one word");
+  assert.equal(answerOf({ ok: true, status: 200, json: { result: { applied: 0, requested: 1, reason: "r" } } }).kind, "zero");
+  assert.equal(answerOf({ ok: true, status: 200, json: { result: { applied: 2, requested: 2 } } }, { preview: true }).kind, "refused", "a stake's receipt is no preview");
+});
+
+test("DAMSELFLY · the wait is bounded, the answer and its body both, and giving up is 'no answer', never a no", async () => {
+  assert.ok(STAKE_LIMIT_MS >= 30_000);
+  for (const [what, make] of [["no answer", (seen) => (_u, i) => { seen.push(i.signal); return new Promise(() => {}); }], ["a stalled body", (seen) => async (_u, i) => { seen.push(i.signal); return { ok: true, status: 200, json: () => new Promise(() => {}) }; }]]) {
+    const seen = [];
+    assert.deepEqual(await postStake({ base: "/api", token: "t", body: stakeBody({ from: "rei", topic: "h", candidate: "v", stamps: 1 }), fetchImpl: make(seen), limitMs: 20 }), { kind: "unreachable" }, what);
+    assert.equal(seen[0].aborted, true, `${what}: the request is given up`);
+  }
 });
