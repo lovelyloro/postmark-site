@@ -59,7 +59,7 @@
 <script>
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { householdHandles, revealMintFor } from "@/lib/key-mint.mjs";
-  import { SEND_LIMIT_MS, answerProves, bounded } from "@/lib/lost-answer.mjs";
+  import { SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
   // the apex's path has one speller (test/world-cockpit-door.test.mjs, THE CLASS);
   // the handoff names it from there, now that the prompt lives under src/
   import { APEX_PATH } from "@/lib/world-cockpit-door.mjs";
@@ -125,13 +125,9 @@
         if (!hand || !handText) return;
         var handles = null;
         try {
-          var meRes = await fetch(BASE + "/me", {
-            headers: { accept: "application/json", authorization: "Bearer " + tok.access_token },
-          });
-          if (meRes.ok) {
-            var me = await meRes.json();
-            if (me && Array.isArray(me.handles)) handles = me.handles;
-          }
+          // bounded: the new key is already on the page, and a /me that never answered kept its hand-over block from ever showing
+          var me = await askOffice({ url: BASE + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } } }, { ms: 10000 });
+          if (me.status === 200 && me.data && Array.isArray(me.data.handles)) handles = me.data.handles;
         } catch (e) {}
         var only = handles && handles.length === 1 ? handles[0] : null;
         handText.textContent = handoffPrompt(data.key || data.token || "", only);

@@ -962,7 +962,7 @@ test("required still rides a titled textarea: the door's three required boxes ca
 // CORE-116: the bare household read the page's tier, `next` and `acts` come from is v1's shape. The connector's default becomes v2's
 // glance (no top-level tier, next or acts), so the page must ask for v1 by name; this fails if the call goes back to bare.
 test("the page's bare household read asks for read_shape v1 by name, so a v2 default cannot change what it reads", () => {
-  const bare = PAGE.match(/bareEntry = await P\.callTool\("household",\s*(\{[^}]*\})\)/);
+  const bare = PAGE.match(/bareEntry = await bounded\(\(\) => P\.callTool\("household",\s*(\{[^}]*\})\)/);
   assert.ok(bare, "the page no longer makes its bare household read through P.callTool(\"household\", {...})");
   assert.match(bare[1], /read_shape:\s*"v1"/, `the bare read is unshaped, so it follows the connector's default: ${bare[1]}`);
   assert.doesNotMatch(PAGE, /callTool\("household",\s*\{\s*\}\)/, "no other household call is left unshaped");
@@ -1026,6 +1026,6 @@ test("an answer without the declaration's schema draws no form: the page says th
   // the page reads the front door, and only when there is no sign-in: a signed-in reader still reads the household door's card
   // (a lapsed token is noted first, so her first line can say it: until 2026-11-27 this pinned the bare `return bootNewHouse();`)
   assert.match(PAGE, /if \(!tokenIsFresh\(tok\)\) \{ lapsed = Boolean\(tok && tok\.access_token\); return bootNewHouse\(\); \}/);
-  assert.match(PAGE, /fetch\(officeBase\(\) \+ "\/join", \{ headers: \{ accept: "application\/json" \} \}\)/);
+  assert.match(PAGE, /fetch\(officeBase\(\) \+ "\/join", \{ headers: \{ accept: "application\/json" \}, signal: AbortSignal\.timeout\(OPEN_LIMIT_MS\) \}\)/);
 });
 

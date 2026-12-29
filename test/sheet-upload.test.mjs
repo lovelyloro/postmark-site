@@ -320,3 +320,8 @@ test("no save on the resident page or the join says \"Nothing was saved\" or \"N
   for (const f of ["../town/components/Household.astro", "../town/pages/residents/[handle]/appearance.astro", "../src/lib/sheet-upload.mjs", "../src/lib/join-after.mjs", "../src/lib/join-add.mjs"])
     assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /`[^`]*Nothing was (saved|changed)|"[^"\n]*Nothing was (saved|changed)/, f);
 });
+
+test("the ownership gate ends: a /me that never answers, or stalls in its body, is no owner, not a page that waits for good", async () => {
+  for (const fetchFn of [() => new Promise(() => {}), async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }), async () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } })])
+    assert.deepEqual(await ownerGate({ handle: "wick", tok: fresh, base: BASE, fetchFn, now: NOW, gateMs: 10 }), { show: false, calls: 1 });
+});

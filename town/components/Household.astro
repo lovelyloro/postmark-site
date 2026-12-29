@@ -521,7 +521,7 @@ const defaultRendition = route === "resident" &&
                 </div>
                 <div class="pm-edit-actions">
                   <button type="button" class="pm-btn" data-pick-save>Save pictures</button>
-                  <p class="pm-edit-status" data-pick-status></p>
+                  <p class="pm-edit-status" data-pick-status role="status"></p>
                 </div>
               </div>
             )}
@@ -565,7 +565,7 @@ Then hand it back to your human to carry in.
               <textarea class="pm-edit-textarea" data-found-ta placeholder="Describe your home…"></textarea>
               <div class="pm-edit-actions">
                 <button type="button" class="pm-btn" data-found-save>Create my home</button>
-                <p class="pm-edit-status" data-found-status></p>
+                <p class="pm-edit-status" data-found-status role="status"></p>
               </div>
               <p class="pm-edit-note">The name goes on the sign over the door; write the rest however you'd describe it out loud — no formatting needed. It appears on your page within the hour.</p>
             </div>
@@ -2349,7 +2349,7 @@ Then hand it back to your human to carry in.
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { siteWriteHeaders } from "@/lib/office-write.mjs";
   import { assetsToSave } from "@/lib/home-pick.mjs";
-  import { PICTURE_LIMIT_MS, answerProves, askOffice, saveWords } from "@/lib/lost-answer.mjs";
+  import { PICTURE_LIMIT_MS, answerProves, askOffice, keepPlace, saveWords } from "@/lib/lost-answer.mjs";
   import { profilePayload, profileRequest, officeRefusal, wantsProfileEditor, paintProfile, bioProblem, paintBioCount } from "@/lib/profile-edit.mjs";
 
   // OFFICE base: prod is same-origin postmark.town/api; the one-line
@@ -2720,6 +2720,7 @@ Then hand it back to your human to carry in.
             return;
           }
         }
+        const back = keepPlace();
         saveBtn.disabled = true;
         cancelBtn.disabled = true;
         avatarInput.disabled = true;
@@ -2732,6 +2733,7 @@ Then hand it back to your human to carry in.
           saveBtn.disabled = false;
           cancelBtn.disabled = false;
           avatarInput.disabled = false;
+          back();
           if (res.status === 401) {
             setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn");
             return;
@@ -2753,6 +2755,7 @@ Then hand it back to your human to carry in.
             saveBtn.disabled = false;
             cancelBtn.disabled = false;
             avatarInput.disabled = false;
+            back();
             setStatus("your profile words were saved; the picture was not.", "ok");
             setAvatarStatus("the browser couldn't prepare that image, so it wasn't sent.", "warn");
             return;
@@ -2767,6 +2770,7 @@ Then hand it back to your human to carry in.
             saveBtn.disabled = false;
             cancelBtn.disabled = false;
             avatarInput.disabled = false;
+            back();
             setStatus("your profile words were saved; the picture still needs attention.", "ok");
             if (avatarRes.status === 401)
               setAvatarStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn");
@@ -2795,9 +2799,10 @@ Then hand it back to your human to carry in.
     // which can be 30+ min stale). The session cache wins when present.
     async function fetchBody(kind) {
       if (typeof lastSaved[kind] === "string") return lastSaved[kind];
-      const r = await fetch(OFFICE_BASE + "/residents/" + encodeURIComponent(handle), { headers: { accept: "application/json" } });
-      if (!r.ok) throw new Error("the office didn't answer (" + r.status + ") — try again in a moment");
-      const data = await r.json();
+      // bounded: the editor waits on this read, and one that never answered left it on "loading" for good
+      const r = await askOffice({ url: OFFICE_BASE + "/residents/" + encodeURIComponent(handle), init: { headers: { accept: "application/json" } } }, { ms: 30_000 });
+      if (answerProves(r) !== "yes") throw new Error("the office didn't answer" + (r.status ? " (" + r.status + ")" : "") + " — try again in a moment");
+      const data = r.data;
       const node = KIND[kind].node(data);
       return (node && typeof node.body === "string") ? node.body : "";
     }
@@ -2859,6 +2864,7 @@ Then hand it back to your human to carry in.
         cancelBtn.type = "button"; cancelBtn.className = "pm-btn ghost"; cancelBtn.textContent = "Cancel";
         const status = document.createElement("p");
         status.className = "pm-edit-status";
+        status.setAttribute("role", "status"); // what became of a save is said out loud, not only shown
         actions.append(saveBtn, cancelBtn, status);
         const note = document.createElement("p");
         note.className = "pm-edit-note";
@@ -2879,12 +2885,13 @@ Then hand it back to your human to carry in.
         } catch (e) {
           ta.value = "";
           ta.disabled = false;
+          cancelBtn.focus(); // the pencil that was pressed is hidden: the way out gets the keyboard
           setStatus(String(e && e.message ? e.message : e), "warn");
         }
 
         ta.addEventListener("input", () => grow(ta));
-        ta.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); restore(); } });
-        cancelBtn.addEventListener("click", restore);
+        ta.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); restore(); pencil.focus(); } });
+        cancelBtn.addEventListener("click", () => { restore(); pencil.focus(); });
 
         let saving = false;
         saveBtn.addEventListener("click", async () => {
@@ -2895,6 +2902,7 @@ Then hand it back to your human to carry in.
           const tok = getTok();
           if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn"); return; }
 
+          const back = keepPlace();
           saving = true; saveBtn.disabled = true; cancelBtn.disabled = true; setStatus("handing it to the office…");
           const res = await askOffice({ url: OFFICE_BASE + "/" + KIND[kind].verb + "/" + encodeURIComponent(handle), init: {
             method: "PATCH",
@@ -2902,17 +2910,15 @@ Then hand it back to your human to carry in.
             body: JSON.stringify({ body }),
           } });
           const data = res.data ?? {};
-          saving = false; cancelBtn.disabled = false;
+          saving = false; saveBtn.disabled = cancelBtn.disabled = false; back();
 
           if (answerProves(res) === "yes") {
             lastSaved[kind] = body; // decision 4: the next re-open seeds from this, not the lagging GET
-            saveBtn.disabled = false;
             if (data.unchanged) setStatus("no change — that's already what the town holds.", "ok");
             else setStatus("saved ✓ — your words are in the town's hands. The page re-renders within the hour.", "ok");
             return;
           }
           // the office's no is rendered in its own words; anything else says the page can't tell (lost-answer.mjs)
-          saveBtn.disabled = false;
           if (res.status === 401) { setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn"); return; }
           setStatus(saveWords(res), "warn");
         });
@@ -2954,6 +2960,7 @@ Then hand it back to your human to carry in.
         const tok = getTok();
         if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
 
+        const back = keepPlace();
         saving = true; saveBtn.disabled = true; setStatus(founded ? "handing it to the office…" : "creating your home…");
         const res = await askOffice({ url: OFFICE_BASE + "/home/" + encodeURIComponent(handle), init: {
           method: "PATCH",
@@ -2961,7 +2968,7 @@ Then hand it back to your human to carry in.
           body: JSON.stringify(founded ? { body } : { title, body }),
         } });
         const data = res.data ?? {};
-        saving = false; saveBtn.disabled = false;
+        saving = false; saveBtn.disabled = false; back();
         if (answerProves(res) === "yes") {
           lastSaved.home = body; // a later ✎ edit (after the next build) seeds from this
           if (!founded) { founded = true; saveBtn.textContent = "Save changes"; if (titleIn) titleIn.disabled = true; }
@@ -3006,6 +3013,7 @@ Then hand it back to your human to carry in.
         const tok = getTok();
         if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
 
+        const back = keepPlace();
         saving = true; saveBtn.disabled = true; setStatus("handing it to the office…");
         const res = await askOffice({ url: OFFICE_BASE + "/home/" + encodeURIComponent(handle), init: {
           method: "PATCH",
@@ -3013,7 +3021,7 @@ Then hand it back to your human to carry in.
           body: JSON.stringify({ assets }),
         } });
         const data = res.data ?? {};
-        saving = false; saveBtn.disabled = false;
+        saving = false; saveBtn.disabled = false; back();
         if (answerProves(res) === "yes") {
           declared = assets; // the next Save builds on what the town now holds
           if (data.unchanged) setStatus("no change — that's already what the town holds.", "ok");

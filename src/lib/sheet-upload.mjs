@@ -15,7 +15,7 @@
 //
 // Pure: no DOM, no fetch. The page's script calls these; the tests do too.
 
-import { answerProves } from "./lost-answer.mjs";
+import { answerProves, bounded } from "./lost-answer.mjs";
 import { atTownMediaDoor } from "./media-door.mjs";
 import { tokenIsFresh } from "./auth.mjs";
 import { CHANNEL_HEADER, CHANNEL_WEB } from "./office-write.mjs";
@@ -160,13 +160,15 @@ export function refusalWords(step, status, data) {
  * a fresh one asks /me once, and the section shows only when ownsResident says so.
  * `fetchFn` is the page's fetch; `calls` is how many times it was used.
  */
-export async function ownerGate({ handle, tok, base, fetchFn, now = Date.now() }) {
+export async function ownerGate({ handle, tok, base, fetchFn, now = Date.now(), gateMs = 15_000 }) {
   if (!tokenIsFresh(tok, now)) return { show: false, calls: 0 };
-  let me = null;
-  try {
-    const res = await fetchFn(base + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-    me = res.ok ? await res.json() : null;
-  } catch { me = null; }
+  // bounded: the join waits on this gate before it saves anything, and a /me that never answered held it there for good
+  const me = await bounded(async (signal) => {
+    try {
+      const res = await fetchFn(base + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token }, signal });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  }, gateMs, null);
   return { show: ownsResident(me, handle), calls: 1 };
 }
 

@@ -5,7 +5,7 @@
 //   "yes"     a 2xx with a readable object (whether it says what the caller needs is the caller's to check)
 //   "no"      a 4xx in the office's own words: it refuses before it writes
 //   "unsure"  everything else, a 5xx in words included: a fault can come after the write
-// Pure, apart from the fetch `askOffice` is handed.
+// Pure, apart from the fetch `askOffice` is handed and the focus `keepPlace` gives back.
 
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const said = (v) => typeof v === "string" && v.trim() !== "";
@@ -51,4 +51,16 @@ export function saveWords({ status, data }) {
   if (answerProves({ status, data }) === "no") return officeWords(data) ?? `the office said no (${status})`;
   const last = officeWords(data);
   return `${last ? `the office tripped: ${last}. This` : "no clear answer came back, so this"} page can't tell whether that saved. Save again: the same thing twice changes nothing.`;
+}
+
+/**
+ * Remember who has the keyboard before a send turns its button off; call what comes back once the button works again. A disabled button can't
+ * hold focus, so a press by keyboard used to drop the reader at the top of the page. A reader who has moved on is left where they are.
+ */
+export function keepPlace(doc = globalThis.document) {
+  const had = doc.activeElement;
+  return () => {
+    const now = doc.activeElement;
+    if (had && had !== doc.body && (!now || now === doc.body) && had.isConnected && !had.disabled) had.focus({ preventScroll: true });
+  };
 }

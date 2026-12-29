@@ -229,11 +229,16 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
         if (office.cardFails === "signin") return reply(401, { error: "bounce", code: 401, defect: "fixture: this key is no longer accepted", refused: true });
         return reply(200, { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 503, defect: "fixture: the card desk is closed for a moment", hint: "try again shortly" }) }] } });
       }
+      if (office.mute || (office.quiet?.includes("card") && msg.params?.arguments?.read === office.act)) return null;
       const r = office.answer(msg); return r ? reply(200, r) : reply(202, null);
     }
+    // `office.quiet`: reads that never answer, by path (or "card", the act's own card above)
+    if (local && request.method === "GET" && office.quiet?.some((q) => u.pathname.startsWith(q))) return null;
     if (local && request.method === "GET" && u.pathname === "/api/me") { const m = office.meFor(auth); return m ? reply(200, m) : reply(401, { defect: "fixture: signed out" }); }
     // the front door, public: the declaration's schema, for a reader with no sign-in
     if (local && request.method === "GET" && u.pathname === "/api/join") return reply(200, arrivalOf(office.fields));
+    if (local && u.pathname === "/api/residents/alden") return reply(200, { handle: "alden", home: { body: "A fixture home." } });
+    if (local && request.method === "PATCH" && u.pathname === "/api/home/alden") return reply(200, { ok: true });
     // the key desk (office src/server.mjs § POST /keys): a mint ends the key before it, and shows the new one once
     if (local && request.method === "POST" && u.pathname === "/api/keys") { office.keys = (office.keys ?? 0) + 1; return reply(201, { key: `fixture-house-key-${office.keys}`, household: "fixture-house", note: "Shown once." }); }
     // the berth road: keyless board, then begin under the berth's key
@@ -942,7 +947,7 @@ test("A HELD NAME: the board's refusal is said in the office's words, nothing is
 // The office acts, then its answer is lost. Until this the page said "Nothing was sent; try again", and trying again met "already held … pick
 // another handle" for seven days (a berth), or "someone already lives there … pick a free handle" (a resident: a new handle made a second one).
 // SWIFT shortens the page's own long waits, so a lost answer's limit passes in a test's time; nothing else changes.
-const SWIFT = `{ const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms >= 10000 ? 500 : ms >= 1000 ? 40 : ms, ...a); }`;
+const SWIFT = `{ const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms >= 10000 ? 500 : ms >= 1000 ? 40 : ms, ...a); AbortSignal.timeout = () => { const c = new AbortController(); real(() => c.abort(), 500); return c.signal; }; }`;
 const errorSaid = `(() => { const e = document.querySelector("[data-form-error]"); return e.hidden ? "" : e.textContent.trim(); })()`;
 const keeper = (more = {}) => { const o = officeFor({ tier: "resident", act: "add-resident", fields: ADD, me: { handles: ["keeper-fixture"], households: { "keeper-fixture": { slug: "fixture-keep" } } } }); o.adds = { roll: [], keys: {}, pending: 0, ...more }; return o; };
 const nextStep = async (p, id) => { await p.click("[data-jf-next]"); await p.until(STEP(id), id); };
@@ -1073,8 +1078,8 @@ for (const how of ["cut", "504", "never"]) test(`A REFERENCE SHEET WHOSE ANSWER 
   try {
     await p.until(`!document.querySelector("[data-ap-set]").hidden`, "the owner's box"); await p.setFile("[data-ap-file]", pngFile());
     const said = text("[data-ap-set-status]");
-    await p.click("[data-ap-send-file]"); await p.until(`/can't tell whether the sheet was set/.test(${said})`, "the page's word");
-    assert.equal(await p.js(`document.querySelector("[data-ap-send-file]").disabled`), false, "the buttons stay dead");
+    await p.js(`document.querySelector("[data-ap-send-file]").focus(), true`); await p.key("Enter"); await p.until(`/can't tell whether the sheet was set/.test(${said})`, "the page's word");
+    assert.equal(await p.js(`document.querySelector("[data-ap-send-file]").disabled`), false, "the buttons stay dead"); assert.equal(await p.js(`document.activeElement?.matches("[data-ap-send-file]")`), true, "the keyboard fell off the button");
     // set, the page reloads itself to show it: a mark left on this page goes with it
     await p.js("window.__here = true"); await p.click("[data-ap-send-file]"); await p.until("window.__here === undefined", "set, and reloaded");
     assert.equal(office.writes.filter((w) => w.path === "/profile/alden").length, 2);
@@ -1101,11 +1106,12 @@ for (const how of ["cut", "504", "never"]) test(`EDIT PROFILE, ITS ANSWER LOST (
   try {
     await p.until(`!!document.querySelector("[data-profile-edit-open]") && !document.querySelector("[data-profile-edit-open]").hidden`, "the pencil");
     await p.click("[data-profile-edit-open]"); await p.until(`!document.querySelector("[data-profile-edit-form]").hidden`, "the editor");
-    await p.type("[data-profile-edit-form] [name=bio]", "A fixture bio."); await p.click("[data-profile-edit-save]");
+    await p.type("[data-profile-edit-form] [name=bio]", "A fixture bio."); await p.js(`document.querySelector("[data-profile-edit-save]").focus(), true`); await p.key("Enter");
     const said = text("[data-profile-edit-status]");
     await p.until(`/can't tell whether that saved/.test(${said})`, "the page's word");
     assert.equal(await p.js(`document.querySelector("[data-profile-edit-form] [name=bio]").value`), "A fixture bio.", "the words were lost");
     assert.equal(await p.js(`document.querySelector("[data-profile-edit-save]").disabled`), false);
+    assert.equal(await p.js(`document.activeElement?.matches("[data-profile-edit-save]")`), true, "the keyboard fell off Save");
     await p.click("[data-profile-edit-save]"); await p.until(`document.querySelector("[data-profile-edit-form]").hidden`, "saved");
     assert.equal(office.writes.length, 2);
   } finally { await p.close(); }
@@ -1131,6 +1137,74 @@ test("A BERTH KEY THE OFFICE NO LONGER TAKES (a tab left open past the sunset): 
   try {
     await newHouse(p, "quillon-fixture"); await p.click("[data-submit]"); await p.until(`!!${errorSaid}`, "the page's word"); assert.match(await p.js(errorSaid), /berth key has sunset/);
     await p.click("[data-submit]"); await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign"); assert.equal(office.begun[0].handle, "quillon-fixture");
+  } finally { await p.close(); }
+});
+
+for (const how of ["mouse", "finger"]) test(`SEND BY ${how.toUpperCase()}: the page's word shows, the keyboard is not raised or moved, and a second press lands`, { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT }); office.lose = { "POST /api/berth": ["cut"] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: how === "finger" ? 390 : 1440, office, signedIn: false });
+  if (how === "finger") await p.S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const press = async () => {
+    const at = await p.js(`(() => { const e = document.querySelector("[data-submit]"); const b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2; return { x, y, hit: e.contains(document.elementFromPoint(x, y)) }; })()`);
+    assert.ok(at.hit, "Send is under something else, or off the screen");
+    if (how === "finger") { await p.S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] }); await p.S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
+    else for (const type of ["mousePressed", "mouseReleased"]) await p.S("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+  };
+  try {
+    await newHouse(p, "quillon-fixture"); const top = await p.js("scrollY");
+    await press(); await p.until(`!!${errorSaid}`, "the page's word");
+    assert.equal(office.boarded.length, 1, "one press sent more than once");
+    assert.equal(await p.js(`["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)`), false, "a text box took the caret, and a phone's keyboard comes up");
+    assert.equal(await p.js("scrollY"), top, "the page moved");
+    await press(); await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign"); assert.equal(office.begun.length, 1);
+  } finally { await p.close(); }
+});
+
+test("THE OFFICE NEVER ANSWERS AS THE PAGE OPENS: a keeper is told so, not left on \"asking\"", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper(); office.mute = true;
+  const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
+  try { await p.until(`!document.querySelector("[data-gate-doorshut]").hidden`, "the office isn't answering"); assert.equal(office.sent.length, 0); }
+  finally { await p.close(); }
+});
+
+test("A READ THAT NEVER ANSWERS, one at a time: the front door is said, the card falls back, the house goes unnamed, and nobody is left waiting", { skip: SKIP }, async () => {
+  await setup();
+  const at = async (office, signedIn, ready, name) => { const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, signedIn, init: SWIFT }); try { await p.until(ready, name); } finally { await p.close(); } };
+  let office = officeFor({ fields: NEXT }); office.quiet = ["/api/join"];
+  await at(office, false, `!document.querySelector("[data-gate-doorshut]").hidden`, "a newcomer is told the office can't be reached");
+  office = keeper(); office.quiet = ["card"];
+  await at(office, true, `!document.querySelector("[data-gate-act]").hidden || !document.querySelector("[data-gate-doorshut]").hidden || !document.querySelector("[data-gate-noact]").hidden`, "a keeper whose card never came");
+  office = keeper(); office.quiet = ["/api/me"];
+  await at(office, true, STEP("who"), "a keeper whose house never came back");
+});
+
+test("THE HOME EDITOR, by keyboard: a read that never answers ends in words with the way out in hand; a lost save says it can't tell, out loud, and Save keeps the keyboard", { skip: existsSync(join(DIST, "residents", "alden", "index.html")) ? false : "no built resident page" }, async () => {
+  await setup();
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "PATCH /api/home/alden": ["cut"] }; office.quiet = ["/api/residents/"];
+  const p = await openPage(browser, base, "/residents/alden/", { width: 390, office, init: SWIFT });
+  const home = `.res-rest[data-member="alden"] [data-card-detail="home"]`, box = `document.querySelector('${home} .pm-edit-box')`, pen = `document.querySelector('${home} .pm-edit-pencil')`;
+  const said = `(${box}?.querySelector(".pm-edit-status")?.textContent ?? "")`;
+  try {
+    await p.until(`!!${pen}`, "the pencil"); await p.js(`document.querySelector('.res-rest[data-member="alden"] [data-card-open="home"]').click(), true`); await p.js(`${pen}.click(), true`);
+    await p.until(`/didn't answer — try again/.test(${said})`, "the read ended"); assert.equal(await p.js(`document.activeElement?.textContent`), "Cancel");
+    await p.js(`${box}.querySelector(".ghost").click(), true`); assert.equal(await p.js(`document.activeElement === ${pen}`), true, "the keyboard fell off the pencil");
+    office.quiet = []; await p.js(`${pen}.click(), true`); await p.until(`${box}?.querySelector("textarea").value === "A fixture home."`, "the words");
+    await p.js(`${box}.querySelector(".pm-btn").focus(), true`); await p.js(`${box}.querySelector(".pm-btn").click(), true`);
+    await p.until(`/can't tell whether that saved/.test(${said})`, "the page's word");
+    assert.equal(await p.js(`${box}.querySelector(".pm-edit-status").getAttribute("role")`), "status");
+    assert.equal(await p.js(`document.activeElement === ${box}.querySelector(".pm-btn")`), true, "the keyboard fell off Save"); assert.equal(await p.js(`${box}.querySelector("textarea").value`), "A fixture home.");
+  } finally { await p.close(); }
+});
+
+test("A NEW KEY WHOSE /me NEVER ANSWERS: the key and what to hand over both show", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } });
+  const p = await openPage(browser, base, "/join/", { width: 390, office, init: SWIFT });
+  try {
+    await p.until(`!document.querySelector("[data-keys-card]").hidden`, "the key card"); office.quiet = ["/api/me"];
+    await p.click("[data-keygen-btn]"); await p.until(`/POSTMARK_KEY=fixture-house-key-1/.test(${text("[data-handoff-text]")})`, "the words to hand over");
   } finally { await p.close(); }
 });
 

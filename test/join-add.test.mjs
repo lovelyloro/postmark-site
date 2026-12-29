@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addResident, addWords, openAdds, readAdd } from "../src/lib/join-add.mjs";
-import { answerProves, askOffice, bounded, officeWords, saveWords } from "../src/lib/lost-answer.mjs";
+import { answerProves, askOffice, bounded, keepPlace, officeWords, saveWords } from "../src/lib/lost-answer.mjs";
 import { boardSays, boardRefusal, spareBerthSlug, BERTH_SLUG, REFUSED_PREFIXES } from "../src/lib/join-berth.mjs";
 
 const wrap = (payload, isError = false) => ({ ok: !isError, status: 200, envelope: { jsonrpc: "2.0", id: 1, result: { ...(isError ? { isError: true } : {}), content: [{ type: "text", text: JSON.stringify(payload) }] } } });
@@ -185,4 +185,12 @@ test("no page the site writes from says a lost send didn't happen (text pin), bu
       // true where they stand: a ballot PREVIEW writes nothing, and the move-in page's boot has only read
       && !/Preview again shortly/.test(l) && !/return doorShut\(/.test(l)).map((l) => `${f.slice(root.length)}: ${l.trim().slice(0, 120)}`));
   assert.deepEqual(bad, []);
+});
+
+test("the keyboard goes back to the button that was pressed, and only when nobody has moved it since", () => {
+  const body = {}, button = { isConnected: true, disabled: false, n: 0, focus() { this.n += 1; } }, doc = { body, activeElement: button };
+  let back = keepPlace(doc); doc.activeElement = body; back(); assert.equal(button.n, 1);
+  back = keepPlace({ body, activeElement: body }); back(); assert.equal(button.n, 1, "nobody had it");
+  doc.activeElement = button; back = keepPlace(doc); doc.activeElement = { other: true }; back(); assert.equal(button.n, 1, "taken from a reader who had moved on");
+  doc.activeElement = button; back = keepPlace(doc); doc.activeElement = body; button.isConnected = false; back(); assert.equal(button.n, 1, "given to a button that is gone");
 });

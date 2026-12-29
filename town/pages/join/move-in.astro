@@ -500,6 +500,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     for (const b of $$("[data-gate-signin]")) b.addEventListener("click", () => { document.querySelector("[data-auth-signin]")?.click(); });
     $("[data-gate-newhouse]")?.addEventListener("click", () => bootNewHouse());
 
+    // the reads that open the page end too: past this the office isn't answering, and the page says so instead of asking for good
+    const OPEN_LIMIT_MS = 30_000;
     let act = null;
     let plan = null;
     let house = null;
@@ -540,7 +542,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       regAt("asking", "askingNew");
       let arrival = null;
       try {
-        const r = await fetch(officeBase() + "/join", { headers: { accept: "application/json" } });
+        const r = await fetch(officeBase() + "/join", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(OPEN_LIMIT_MS) });
         arrival = r.ok ? await r.json() : null;
       } catch { return doorShut("The town office could not be reached from this page. Nothing was sent; reload to try again."); }
       const picked = fieldsOfArrival(arrival);
@@ -573,11 +575,11 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (!P.init("pm-mcp-machinery")) return doorShut("This page could not mount its own machinery, which is a bug on our side, not yours.");
 
       arm(tok);
-      try { await P.connect(); } catch { /* the bare read below is the real test */ }
+      try { await bounded(() => P.connect(), OPEN_LIMIT_MS, null); } catch { /* the bare read below is the real test */ }
       arm(tok);
       let bareEntry;
       // read_shape "v1" is asked for by name: the tier, `next` and `acts` read below are v1's shape (CORE-116)
-      try { bareEntry = await P.callTool("household", { read_shape: "v1" }); }
+      try { bareEntry = await bounded(() => P.callTool("household", { read_shape: "v1" }), OPEN_LIMIT_MS, null); if (!bareEntry) throw new Error("no answer in time"); }
       catch (e) { return doorShut("The town office could not be reached from this page — " + String((e && e.message) || e) + ". Nothing was sent."); }
       if (bareEntry.status === 401 || bareEntry.status === 403) return signedOut("Your sign-in was not accepted at the office's town door. Signing in again usually fixes it.");
       const bare = doorPayload(bareEntry);
@@ -601,7 +603,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // The act's OWN card, for the typed fields, their required flags and their limits
       arm(tok);
       let cardPayload = null, cardEntry = null;
-      try { cardEntry = await P.callTool("household", { read: act }); if (cardEntry.ok) cardPayload = doorPayload(cardEntry); }
+      try { cardEntry = await bounded(() => P.callTool("household", { read: act }), OPEN_LIMIT_MS, null); if (cardEntry?.ok) cardPayload = doorPayload(cardEntry); }
       catch { cardEntry = null; /* a listed act falls back to its index entry; an offered one says the failure (below) */ }
       const picked = fieldsFor(cardPayload, indexEntry);
       // an OFFERED act (declare, begin) has no index entry to fall back on: a card read that failed is that failure, never "no form" (UI-63 FIX)
@@ -630,7 +632,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       let known = {};
       try { known = JSON.parse(gateAct.dataset.houses || "{}"); } catch { /* the slug still prints */ }
       try {
-        const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+        const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token }, signal: AbortSignal.timeout(OPEN_LIMIT_MS) });
         return r.ok ? houseOfMe(await r.json(), known) : null;
       } catch { return null; }
     }

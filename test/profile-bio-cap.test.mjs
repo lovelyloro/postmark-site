@@ -41,7 +41,7 @@ const NAMES = [
   "form", "field", "setStatus", "paintBioCount", "bioProblem", "clearPronouns", "getTok", "tokenIsFresh", "profilePayload",
   "saved", "framing", "preparedAvatar", "previewUrl", "bubbleObjectUrl", "renderFramed", "saveBtn", "cancelBtn", "avatarInput",
   "setAvatarStatus", "profileRequest", "OFFICE_BASE", "handle", "fetch", "officeRefusal", "paint", "avatar", "showAvatar",
-  "blobBase64", "close", "setResult", "askOffice", "answerProves", "saveWords", "PICTURE_LIMIT_MS",
+  "blobBase64", "close", "setResult", "askOffice", "answerProves", "saveWords", "PICTURE_LIMIT_MS", "keepPlace",
 ];
 
 class El extends EventTarget {
@@ -69,7 +69,7 @@ function mount(initialBio = "") {
     profileRequest, OFFICE_BASE: "/api", handle: "wick",
     fetch: async (url, init) => { log.fetches.push({ url, init }); return { ok: true, status: 200, json: async () => ({ profile: {} }) }; },
     officeRefusal, paint: () => {}, avatar: null, showAvatar: () => {}, blobBase64: async () => "",
-    close: () => { log.closed++; }, setResult: (m) => log.results.push(m), askOffice, answerProves, saveWords, PICTURE_LIMIT_MS,
+    close: () => { log.closed++; }, setResult: (m) => log.results.push(m), askOffice, answerProves, saveWords, PICTURE_LIMIT_MS, keepPlace: () => () => {},
   };
   // the real fill, the bio block and the handler are lifted into ONE function scope, as they share it in the component
   const run = new Function(...NAMES, `${FILL}\n${BIO_BLOCK}\n${SUBMIT}\nreturn { showBio, fill };`);
