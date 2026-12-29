@@ -31,10 +31,10 @@ const obj = (v) => (v && typeof v === "object" ? v : null);
 const str = (v) => (typeof v === "string" && v.trim() ? v : null);
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
-/** A no in words: a 4xx that says why. `town` is whether it's the office's own (its doors write `error: "bounce"`); a gateway can answer 4xx in words too, after the office acted. */
+/** A no in words: a 4xx that says why. `town` is whether it's the office's own (see below); a gateway can answer 4xx in words too, after the office acted. */
 export function refusalOf(r) {
   const j = obj(r?.body), defect = str(j?.defect) ?? str(j?.error);
-  return !r?.unreachable && defect && r.status >= 400 && r.status < 500 ? { defect, hint: str(j.hint) ?? "", town: j.error === "bounce" } : null;
+  return !r?.unreachable && defect && r.status >= 400 && r.status < 500 ? { defect, hint: str(j.hint) ?? "", town: j.error === "bounce" || j.error === "rate" } : null;   // its doors' refusal, or its rate limit's
 }
 
 /** The act's own answer, out of the household door's envelope ({ did, result }), or null when this isn't one. */
@@ -68,7 +68,7 @@ export const POT_WORDS = Object.freeze({
   moved: (from, h) => `No clear answer came back, and ${from}'s stamps have moved some other way since: ${stamps(h.liquid)} liquid and ${stamps(h.staked)} staked now.`,
   unread: "No clear answer came back, and the ledger couldn't be read just now either.",
   next: "This page won't send another by itself. Press stake again to see what the town's books show for this pot; they can run about fifteen minutes behind, sometimes longer.",
-  forgets: "Your browser won't let this page keep a note of it, so if you reload, the page won't know.",
+  forgets: "Your browser won't let this page keep a note of it, so after a reload, or in another tab, the page won't know about this stake.",
   refusedDoubt: "That's the answer to this press. A browser can send a press twice by itself, so the first may have gone through all the same.",
   notTown: "That may not be the town's own answer, so your stake may have gone through all the same.",
   open: "your last stake here never got a clear answer",
@@ -118,14 +118,14 @@ const whenOf = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", 
  * Answers { kind: "verified" | "refused" | "unsure", title, body, coda, applied, tried, ask, doubt }: `applied` is what the office said moved, `tried` what is
  * still unsettled, `ask` that the page should offer `again`, `doubt` what the ledger holds while this pot's part isn't known. Never throws.
  */
-export async function stakeOnce({ ask, from, pot, title, n, again = false, last = () => null, books = async () => null, onSend = () => true, now: clock = Date.now, when = whenOf }) {
+async function decide({ ask, from, pot, title, n, again = false, last = () => null, books = async () => null, onSend = () => true, now: clock = Date.now, when = whenOf }, who) {
   const args = { from, pot, stamps: n };
   const look = async () => ask({ ...args, preview: true });
   const open = () => { const t = last(); return t && t.from === from && t.pot === pot ? t : null; };
   const same = open();
   const unsettled = async (t, lead = "") => {
     const [live, at] = await Promise.all([look().then(previewOf, () => null), Promise.resolve().then(() => books(from)).then(count, () => null)]);
-    const body = [lead, POT_WORDS.openBody(from, t.stamps, when(t.sent)), live && POT_WORDS.live(from, live), at === null ? POT_WORDS.noBooks : POT_WORDS.books(from, at), POT_WORDS.choose];
+    const body = [lead, POT_WORDS.openBody(who, t.stamps, when(t.sent)), live && POT_WORDS.live(who, live), at === null ? POT_WORDS.noBooks : POT_WORDS.books(who, at), POT_WORDS.choose];
     return { kind: "unsure", title: POT_WORDS.open, body: body.filter(Boolean).join(" "), coda: "", applied: 0, tried: t, ask: true, ...(live && !at ? { doubt: live } : {}) };
   };
   if (same && !again) return unsettled(same);
@@ -136,7 +136,7 @@ export async function stakeOnce({ ask, from, pot, title, n, again = false, last 
     const no = refusalOf(first);
     return { kind: "refused", title: no ? no.defect : POT_WORDS.unchecked, body: no ? no.hint : POT_WORDS.uncheckedBody, coda: "", applied: 0, tried: same };
   }
-  if (before.moves === 0) return { kind: "refused", title: POT_WORDS.nothing, body: `${stamps(0)} staked from ${from} on ${title}.${before.reason ? ` ${before.reason}.` : ""}`, coda: "", applied: 0, tried: same };
+  if (before.moves === 0) return { kind: "refused", title: POT_WORDS.nothing, body: `${stamps(0)} staked from ${who} on ${title}.${before.reason ? ` ${before.reason}.` : ""}`, coda: "", applied: 0, tried: same };
   // another tab's press may have gone out while this one was looking
   const since = open();
   if (since && since.sent !== same?.sent) return unsettled(since, POT_WORDS.other);
@@ -146,21 +146,31 @@ export async function stakeOnce({ ask, from, pot, title, n, again = false, last 
   const r = await ask({ ...args, ...(before.ifLiquid === null ? {} : { if_liquid: before.ifLiquid }) });
   const a = stakeOf(r);
   if (a) {
-    let body = `${stamps(a.applied)} staked from ${from} on ${title}.`;
+    let body = `${stamps(a.applied)} staked from ${who} on ${title}.`;
     if (a.applied !== n && str(a.reason)) body += ` ${a.reason}.`;
     if (count(a.balance_after) !== null) body += ` ${stamps(a.balance_after)} liquid left.`;
     // a browser can send a dropped request again by itself, and this can be the second one's yes
-    if (count(a.balance_after) !== null && a.balance_after < before.liquid - a.applied) body += ` ${POT_WORDS.more(from, before.liquid, a.balance_after)}`;
+    if (count(a.balance_after) !== null && a.balance_after < before.liquid - a.applied) body += ` ${POT_WORDS.more(who, before.liquid, a.balance_after)}`;
     return { kind: a.applied > 0 ? "verified" : "refused", title: a.applied > 0 ? POT_WORDS.staked : POT_WORDS.nothing, body, coda: str(a.mode?.says) ?? "", applied: a.applied, tried: a.applied > 0 ? null : same };
   }
   const now = previewOf(await look());
   const how = now ? movedBy({ ...before }, now) : null;
   const no = refusalOf(r);
-  // The office's refusal settles its own sending. It can also be the second sending's, of a press the first one made: `if_liquid` refuses exactly that (409), and moved or unread totals leave it open.
-  if (no?.town && how === "same" && !(before.ifLiquid !== null && r.status === 409)) return { kind: "refused", title: no.defect, body: no.hint, coda: "", applied: 0, tried: same };
-  const said = how === "match" ? POT_WORDS.match(from, before.moves) : how === "same" ? POT_WORDS.same(from, now) : how === "moved" ? POT_WORDS.moved(from, now) : POT_WORDS.unread;
+  // The office's refusal settles its own sending. It can also be the second sending's, of a press the first one made: `if_liquid` refuses exactly that (409), and moved or unread totals leave it open. So does a rate limit (429), which the second sending can meet while the first is on its way.
+  if (no?.town && how === "same" && r.status !== 429 && !(before.ifLiquid !== null && r.status === 409)) return { kind: "refused", title: no.defect, body: no.hint, coda: "", applied: 0, tried: same };
+  const said = how === "match" ? POT_WORDS.match(who, before.moves) : how === "same" ? POT_WORDS.same(who, now) : how === "moved" ? POT_WORDS.moved(who, now) : POT_WORDS.unread;
   if (no) return { kind: "refused", title: no.defect, body: [no.hint, no.town ? POT_WORDS.refusedDoubt : POT_WORDS.notTown, POT_WORDS.next].filter(Boolean).join(" "), coda, applied: 0, tried: mine, doubt: now ?? before };
   return { kind: "unsure", title: how === "match" ? POT_WORDS.found : POT_WORDS.unsure, body: `${said} ${POT_WORDS.next}`, coda, applied: 0, tried: mine, doubt: now ?? before };
+}
+
+/**
+ * One press, as `decide` above settles it, with the resident's name apart from the words: `body` is the text, and `parts` is the same text cut where the
+ * name goes, so the page can draw the site's one resident mention there. Only the page's own sentences are cut: the office's words come as they came.
+ */
+const WHO = "\u0001";
+export async function stakeOnce(o) {
+  const r = await decide(o, WHO);
+  return { ...r, body: r.body.replaceAll(WHO, o.from), parts: r.body.split(WHO) };
 }
 
 /** The page's `ask`: one act through the site's one write path, bounded. */
