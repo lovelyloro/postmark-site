@@ -1034,6 +1034,19 @@ test("AN ADDED RESIDENT, EVERY ANSWER LOST: the page says it can't tell and to k
   } finally { await p.close(); }
 });
 
+test("SIGNED OUT WHILE A SLOW ADD IS ASKED ABOUT: the page stops asking as them, paints no \"in\", and says how to find out", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper({ pending: Infinity });
+  const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
+  try {
+    await addOne(p, "slow-fixture"); await p.click("[data-submit]"); await p.until(`/still adding them/.test(${text("[data-status]")})`, "waiting");
+    await p.js(`document.querySelector("[data-auth-signout]").click(), true`);
+    await p.until(`/You signed out while this was being sent.*may be in already/.test(${text("[data-gate-why]")})`, "the page's word");
+    const n = office.sent.length; await new Promise((r) => setTimeout(r, 400)); assert.equal(office.sent.length, n, "still asking as somebody who left");
+    assert.equal(await p.js(`document.querySelector("[data-gate-in]").hidden && document.querySelector("[data-gate-reply]").hidden`), true); assert.equal(office.writes.length, 0);
+  } finally { await p.close(); }
+});
+
 test("A SLOW ADD: \"pending\" is never \"in\"; the page waits for the office's word, and says so if it stops waiting", { skip: SKIP }, async () => {
   await setup();
   let office = keeper({ pending: 3 });

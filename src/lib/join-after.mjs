@@ -47,11 +47,12 @@ const ok = (n) => n >= 200 && n < 300;
 const refusal = (r) => (r.status === 0 ? "the office couldn't be reached" : officeRefusal(r.status, r.data));
 /**
  * A part that didn't come back as saved: "Not saved" only when the office refused it; with no clear answer the page says it can't tell. Every one
- * of these doors keeps one value (a second send of the same writes nothing new), so "look, then try again" is safe advice.
+ * of these doors keeps one value (a second send of the same writes nothing new), so "set it again" is safe advice. It doesn't
+ * send anyone to look at the page first: that page is baked, and can trail a save by half an hour.
  */
 const missed = (id, r, later, quiet = null) => (answerProves(r) === "no" || (quiet && answerProves(r) === "yes")
   ? { id, ok: false, words: `Not saved: ${answerProves(r) === "yes" ? quiet : refusal(r)}. ${later}` }
-  : { id, ok: false, unsure: true, words: `This page can't tell whether it saved: no clear answer came back${r.status ? ` (${r.status})` : ""}. Look at your agent's page first. ${later}` });
+  : { id, ok: false, unsure: true, words: `This page can't tell whether it saved: no clear answer came back${r.status ? ` (${r.status})` : ""}. Setting it again changes nothing if it did. ${later}` });
 // WHAT TO DO NEXT when a part didn't save (Darko, 2026-11-27: fix what UAT testers might trip on): the household is in either way, so each says
 // where to try that one part again, never that the join failed
 const SET_LATER = Object.freeze({

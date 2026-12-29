@@ -2,8 +2,9 @@
 //
 // The office acts first and answers after, so an answer that never arrives, or arrives as something else (a gateway's 502/504 page, an empty body),
 // says nothing about the act. A page that reads "no answer" as "nothing was sent" tells the reader to do it twice. So there are three readings:
-//   "yes"     a 2xx with a readable object (whether it says what the caller needs is the caller's to check)
-//   "no"      a 4xx in the office's own words: it refuses before it writes. And any 413: the town's edge turns a body away for its size, in a
+//   "yes"     a 2xx with a readable object that carries no refusal (whether it says what the caller needs is the caller's to check)
+//   "no"      a 4xx in the office's own words, which are always a `defect` (office src/server.mjs § bounce, bouncer.mjs): it refuses before it
+//             writes. A 4xx in anybody else's JSON is a gateway's, and says nothing of the act. And any 413: the town's edge turns a body away for its size, in a
 //             page of its own, before the office sees it, so sending the same again can't help
 //   "unsure"  everything else, a 5xx in words included: a fault can come after the write
 // Pure, apart from the fetch `askOffice` is handed and the focus `keepPlace` gives back.
@@ -19,9 +20,9 @@ export function officeWords(data) {
 
 /** "yes", "no" or "unsure", for `{ status, data }` (status 0: nothing came back; data null: not JSON). */
 export function answerProves({ status = 0, data = null } = {}) {
-  if (status >= 200 && status < 300) return plain(data) && Object.keys(data).length && !said(data.defect) ? "yes" : "unsure";
+  if (status >= 200 && status < 300) return plain(data) && Object.keys(data).length && !said(data.defect) && !said(data.error) ? "yes" : "unsure";
   if (status === 413) return "no";
-  if (status >= 400 && status < 500 && plain(data) && (said(data.defect) || said(data.error))) return "no";
+  if (status >= 400 && status < 500 && plain(data) && said(data.defect)) return "no";
   return "unsure";
 }
 

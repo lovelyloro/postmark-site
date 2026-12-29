@@ -39,8 +39,9 @@ export function readAdd(entry) {
   const body = obj(payload) ? payload : null;
   const code = Number(body?.code) || 0;
   if (entry.status >= 500 || code >= 500) return { say: "unsure", defect: said(body?.defect) ? body.defect : "" };
-  if (body && (said(body.defect) || said(body.error)))
-    return { say: "no", defect: said(body.defect) ? body.defect : `the office said no (${body.error})`, hint: said(body.hint) ? body.hint : "", taken: code === 409 && /\bis taken\b/.test(body.defect ?? ""),
+  if (body && said(body.error) && !said(body.defect)) return { say: "unsure" }; // not the office's words: it always gives a defect
+  if (body && said(body.defect))
+    return { say: "no", defect: body.defect, hint: said(body.hint) ? body.hint : "", taken: code === 409 && /\bis taken\b/.test(body.defect ?? ""),
       // turned away before the handle was looked at (no sign-in, not allowed, too busy, or no code to go by): says nothing of an earlier ask
       early: !code || [401, 403, 408, 429].includes(code) || [401, 403, 429].includes(entry.status) };
   if (!entry.ok) return { say: "unsure" };
@@ -65,8 +66,9 @@ const mintNonce = () => `join-${globalThis.crypto?.randomUUID?.() ?? `${Date.now
  *   pending     still running when this page stopped asking
  *   unsure      no clear answer; `defect` holds the office's words when it had any
  *   earlier     another handle from this page is in doubt, or in (`in: true`): said once, before a second resident is sent
+ *   left        the reader signed out (or in as somebody else) while this was being asked: it stops, and paints nothing of theirs. `still` says
  */
-export async function addResident({ handle, open, ask, me, wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = () => {}, now = () => Date.now(), limitMs = ASK_LIMIT_MS }) {
+export async function addResident({ handle, open, ask, me, wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = () => {}, still = () => true, now = () => Date.now(), limitMs = ASK_LIMIT_MS }) {
   const handles = async () => { try { return await me(); } catch { return null; } };
   const has = (list, h) => Array.isArray(list) && list.includes(h);
 
@@ -92,8 +94,11 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
   const began = now();
   let silent = 0;
   for (;;) {
+    if (!still()) return { say: "left", entry: null };
     let entry = null;
     try { entry = await bounded(() => ask({ nonce: mine.nonce }), limitMs, null); } catch { entry = null; }
+    // an answer that lands after the reader has left is nobody's to paint; the add stays open, so the same handle sent again gets its receipt
+    if (!still()) return { say: "left", entry: null };
     const r = readAdd(entry);
     if (r.say === "in" || r.say === "waiting") return settled({ say: r.say, entry });
     if (r.say === "no") {
@@ -103,7 +108,7 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
         if (there && doubt && mine.before) return settled({ say: "in", entry: null });
         if (there) return settled({ say: "mine", entry: null });
         if (doubt) return { say: "unsure", taken: true, defect: r.defect, entry };
-        return settled({ say: "no", defect: r.defect, hint: r.hint, entry });
+        return settled({ say: "no", taken: true, defect: r.defect, hint: r.hint, entry });
       }
       // a refusal at the door says nothing of the ask before it. One that judged the add does: the office checks "taken" first, and again under
       // its lock (office src/residency.mjs, join-bind.mjs), so any other judgment means the handle isn't standing
@@ -128,13 +133,16 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
 export function addWords(out, handle) {
   const h = handle || "your agent";
   switch (out.say) {
-    case "mine": return [`${h} already lives in your house.`, "Nobody was added. To change their page, use Edit profile on it. To add somebody else, pick another handle."];
+    case "mine": return [`${h} already lives in your house.`, "If you've just sent them, that's them: they're in. To add somebody else, pick another handle. To change their page, use Edit profile on it."];
     case "earlier": return out.in
       ? [`${out.other} is in after all: the office had let them in.`, `${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
-      : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Look for ${out.other} on your household's page first. If you do want both, send again.`];
+      : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
     case "pending": return [`The office is still adding ${h}. They aren't in yet.`, "This page stopped waiting, but the office hasn't. Send again in a minute to ask how it went; it can't add them twice."];
     case "unsure": return [`This page can't tell whether ${h} was let in.${out.defect ? ` The office's last word was: ${out.defect}.` : " No clear answer came back."}`,
       `Keep the same handle and send again: the office won't add ${h} twice. Don't pick another handle until you know.`];
+    // "taken", and nothing here says by whom: a reload forgets what this page sent, and /me can trail, so it may be the one the reader just added
+    case "no": if (out.taken) return [out.defect, `${out.hint ? `${out.hint}. ` : ""}If you've just sent ${h} yourself, they may be in already: wait a minute and send again before you pick another handle.`];
+    // falls through
     default: return [out.defect || "the office said no", out.hint || ""];
   }
 }

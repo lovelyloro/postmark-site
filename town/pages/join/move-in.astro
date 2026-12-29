@@ -1184,20 +1184,21 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // a new house's road rides its own berth, never the reader's sign-in, so it needs none
       if (cosignRoad(act)) return sendCosign(v, args, kept, writes);
       const tok = getTok();
-      if (!tokenIsFresh(tok)) return signedOut(adds.size ? "Your sign-in expired. Sign in, then look at your household's page: the resident you sent before may be in already." : "Your sign-in expired before this was sent. Nothing was sent.");
+      if (!tokenIsFresh(tok)) return signedOut(adds.size ? LEFT_OPEN("Your sign-in expired.") : "Your sign-in expired before this was sent. Nothing was sent.");
       hold("asking the office…");
       // the one seam a send passes (join-move-in.mjs submitAct): the args are only names the card takes; required pieces were checked above
       const send = (own) => { arm(tok); return submitAct({ callTool: (name, a) => window.MCPProto.callTool(name, a), act, form: { read: () => ({ args: { ...args, ...own }, errors: [] }) } }).then((res) => res.entry); };
       // an add that got no answer, or a slow one, is asked about, never called unsent, and never called in (join-add.mjs). The agent route's
       // begin parks a page under its berth and replaces it when sent again, so it needs none of that
       let out;
-      if (act === "add-resident") out = await addResident({ handle: args.handle, open: adds, ask: send, me: () => myHandles(tok), say: setStatus });
+      if (act === "add-resident") out = await addResident({ handle: args.handle, open: adds, ask: send, me: () => myHandles(tok), say: setStatus, still: () => sameSignIn(tok) });
       else {
         const entry = await bounded(() => send({}).catch(() => null), SEND_LIMIT_MS, null);
         const lost = !entry || answerProves({ status: entry.status, data: entry.envelope }) === "unsure";
         const shape = replyShape(entry);
         out = lost ? { say: "lost" } : shape.ok ? { say: "waiting", entry } : { say: "no", defect: shape.defect, hint: shape.hint };
       }
+      if (out.say === "left" || !sameSignIn(tok)) { release(); return signedOut(LEFT_OPEN("You signed out while this was being sent, so the page stopped asking.")); }
       if (out.say === "lost") { release(); return showError("the office didn't answer", PARK_UNSURE); }
       if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle)); }
       const said = out.entry ? replyShape(out.entry) : null;
@@ -1219,6 +1220,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     // what this tab has sent and can't yet call in or out (join-add.mjs)
     const adds = openAdds();
+    // signed out, or in as somebody else, since a send began: its answer isn't painted, and nothing more is sent under a sign-in that ended
+    const sameSignIn = (tok) => getTok()?.access_token === tok.access_token;
+    const LEFT_OPEN = (why) => `${why} The resident you sent may be in already. Sign in and send the same handle again to find out: the office won't add them twice.`;
     const PARK_UNSURE = "the page may or may not have parked; sending again under the same berth replaces it, so it's safe to try again.";
     /** The handles this sign-in acts for, or null when /me gave no readable answer. */
     async function myHandles(tok) {

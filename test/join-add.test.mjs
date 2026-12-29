@@ -89,7 +89,7 @@ test("an add still running is never an admission: the page waits, asks again wit
 test("a join a person decides, or a berth boarded, is a request, not an admission", () => {
   assert.equal(readAdd(done({ requested: "wren", pr_url: "https://github.com/x/y/pull/1" })).say, "waiting");
   assert.equal(readAdd(done({ boarded: "wren", pr_url: "https://github.com/x/y/pull/1" })).say, "waiting");
-  for (const bad of [null, page(200), page(504), wrap({}), wrap([]), wrap(null), wrap({ did: "add-resident", result: {} }), wrap({ did: "add-resident", result: null })]) assert.equal(readAdd(bad).say, "unsure", JSON.stringify(bad));
+  for (const bad of [null, page(200), page(504), wrap({}), wrap([]), wrap(null), wrap({ did: "add-resident", result: {} }), wrap({ did: "add-resident", result: null }), wrap({ error: "x" }, true), wrap({ error: "x" })]) assert.equal(readAdd(bad).say, "unsure", JSON.stringify(bad));
 });
 
 test("a handle that was this house's already is said to be theirs, before anything is sent; a stranger's handle is the office's refusal", async () => {
@@ -128,7 +128,8 @@ test("no send waits forever, for its answer or its body", async () => {
 test("what an answer proves: the office's yes, the office's no, and everything else neither", () => {
   assert.equal(answerProves({ status: 201, data: { ok: true } }), "yes");
   assert.equal(answerProves({ status: 409, data: { defect: "held" } }), "no");
-  for (const [status, data] of [[0, null], [200, null], [200, {}], [200, []], [403, null], [404, null], [500, { defect: "tripped" }], [502, null], [504, null]]) assert.equal(answerProves({ status, data }), "unsure", `${status} ${JSON.stringify(data)}`);
+  // (Facet on site #766 and town #6018: a refusal inside a 200, and a gateway's JSON 4xx, are neither)
+  for (const [status, data] of [[200, { error: "x" }], [200, { defect: "x" }], [403, { error: "forbidden", message: "gateway" }], [0, null], [200, null], [200, {}], [200, []], [403, null], [404, null], [500, { defect: "tripped" }], [502, null], [504, null]]) assert.equal(answerProves({ status, data }), "unsure", `${status} ${JSON.stringify(data)}`);
   assert.equal(answerProves(), "unsure");
   assert.equal(officeWords({ defect: "a", hint: "b" }), "a — b"); assert.equal(officeWords(null), null);
 });
@@ -164,7 +165,8 @@ test("a \"taken\" handle is read by whose it is: the one this page just sent is 
 
 test("a save on the resident page: the office's no in its own words; no clear answer is neither saved nor refused, and says the same save again is safe", async () => {
   assert.equal(saveWords({ status: 403, data: { defect: "not yours" } }), "not yours");
-  assert.equal(saveWords({ status: 400, data: { error: "bad" } }), "the office said no (400)");
+  // a 4xx in somebody else's JSON is a gateway's, not the office's: neither saved nor refused
+  assert.match(saveWords({ status: 400, data: { error: "bad" } }), /can't tell whether that saved/);
   // the edge's own 413 is a page, not the office's words, and still a no: "save again" would never work
   assert.equal(answerProves({ status: 413, data: null }), "no"); assert.match(saveWords({ status: 413, data: null }), /^that was too big to send/);
   for (const r of [{ status: 0, data: null }, { status: 200, data: null }, { status: 200, data: {} }, { status: 504, data: null }, { status: 503, data: { defect: "the record tripped" } }]) {
@@ -178,8 +180,8 @@ test("a save on the resident page: the office's no in its own words; no clear an
 
 test("no page the site writes from says a lost send didn't happen (text pin), but for the ones another open fix already carries", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
-  // the fund page (site #767), the RSVP (#766), the letter pages and the conversations page (#712) have their own fixes; PayPal is switched off
-  const CARRIED = /fund\/\[pot\]\.astro|lib\/rsvp\.mjs|mail\/compose\.astro|mail\/with\/\[pair\]\.astro|conversations\/index\.astro|lib\/paypal\.mjs/;
+  // the fund page (site #767), the RSVP (#766), the letter pages (#772) and the conversations page (#712) have their own fixes
+  const CARRIED = /fund\/\[pot\]\.astro|lib\/rsvp\.mjs|mail\/compose\.astro|mail\/with\/\[pair\]\.astro|conversations\/index\.astro/;
   const walk = (d) => readdirSync(d).flatMap((n) => { const p = `${d}/${n}`; return statSync(p).isDirectory() ? walk(p) : [p]; });
   const root = new URL("..", import.meta.url).pathname;
   const bad = [...walk(`${root}src`), ...walk(`${root}town`)].filter((f) => /\.(mjs|astro)$/.test(f) && !CARRIED.test(f)).flatMap((f) => readFileSync(f, "utf8").split("\n")
@@ -195,4 +197,23 @@ test("the keyboard goes back to the button that was pressed, and only when nobod
   back = keepPlace({ body, activeElement: body }); back(); assert.equal(button.n, 1, "nobody had it");
   doc.activeElement = button; back = keepPlace(doc); doc.activeElement = { other: true }; back(); assert.equal(button.n, 1, "taken from a reader who had moved on");
   doc.activeElement = button; back = keepPlace(doc); doc.activeElement = body; button.isConnected = false; back(); assert.equal(button.n, 1, "given to a button that is gone");
+});
+
+test("the reader signs out while an add is being asked about: nothing more is sent as them, no answer is painted, and the same handle later gets the first one's receipt", async () => {
+  for (const when of ["during the ask", "between asks"]) {
+    const t = town(), open = openAdds(); let here = true;
+    const ask = t.ask("wren", "answer lost");
+    const out = await addResident({ handle: "wren", open, me: t.me, still: () => here, wait: async () => { if (when === "between asks") here = false; }, ask: async (own) => { if (when === "during the ask") here = false; return ask(own); } });
+    assert.equal(out.say, "left", when); assert.equal(t.asks, 1, `${when}: asked again as someone who had left`); assert.ok(open.has("wren"));
+    here = true;
+    assert.equal((await addResident({ handle: "wren", open, me: t.me, ask: t.ask("wren", "ok") })).say, "in"); assert.deepEqual(t.roll, ["keeper", "wren"]);
+  }
+});
+
+test("after a reload the page has forgotten what it sent: \"taken\" never tells a reader to pick another handle without saying it may be theirs, and doing as it says settles it", async () => {
+  const t = town({ meLag: 1 }), send = () => addResident({ handle: "wren", open: openAdds(), me: t.me, wait: async () => {}, ask: t.ask("wren", "ok") });
+  t.roll.push("wren"); t.landedAt.set("wren", t.meAsks + 1); // in, and /me hasn't caught up
+  const out = await send(); assert.equal(out.say, "no");
+  assert.match(addWords(out, "wren")[1], /If you've just sent wren yourself, they may be in already: wait a minute and send again/);
+  const again = await send(); assert.equal(again.say, "mine"); assert.match(addWords(again, "wren").join(" "), /that's them: they're in/); assert.deepEqual(t.roll, ["keeper", "wren"]);
 });
