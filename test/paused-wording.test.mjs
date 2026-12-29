@@ -148,15 +148,16 @@ test("CORE-354: the stamps guide and the numbers page say no stamp payment betwe
   const guide = flat(said(read("town/pages/docs/stamps/index.astro")));
   for (const [sentence, where] of [
     ["the stamps it mints are ordinary ones: they stake and they vote. What bounds money", "the funding seam's opening, which promises no paying: a gift made now is minted at a close that comes after the last paying crossing"],
-    ["it stakes and votes like any other, it pays and transfers like any other until the noon UTC crossing on 31 December 2026", "the holo card"],
-    ["It stakes and votes, and it spends and transfers between households until the noon UTC crossing on 31 December 2026, when stamps stop moving between households.", "the holo FAQ"],
+    ["The record's keepsake for a gift, and a keepsake that works like any stamp. The word is", "the holo card's opening (POS-2028)"],
+    ["it stakes and votes like any other, it paid and transferred like any other until the noon UTC crossing on 31 December 2026", "the holo card"],
+    ["It stakes and votes, and it spent and transferred between households until the noon UTC crossing on 31 December 2026, when stamps stopped moving between households.", "the holo FAQ"],
     ["The last crossing that carries one is the noon UTC crossing on 31 December 2026; after it, stamps no longer move between households.", "the word list's pay"],
-    ["so it stakes and votes (and pays and transfers until the noon UTC crossing on 31 December 2026)", "the word list's holo"],
+    ["so it stakes and votes (and paid and transferred until the noon UTC crossing on 31 December 2026)", "the word list's holo"],
   ]) assert.ok(guide.includes(sentence), `the stamps guide, ${where}: "${sentence}" is not on the page`);
   // the undated current claims are gone, in each wording they had
-  for (const old of [/they stake, they vote, they pay/, /stakes, votes, pays and transfers/, /spends, stakes, votes and transfers exactly like one/, /a reward in stamps, escrow/, /they can pay another household/, /likely to change soon/i])
+  for (const old of [/they stake, they vote, they pay/, /stakes, votes, pays and transfers/, /spends, stakes, votes and transfers exactly like one/, /a reward in stamps, escrow/, /they can pay another household/, /keepsake that spends/, /it (pays|spends) and transfers/, /and pays and transfers/, /likely to change soon/i])
     assert.doesNotMatch(guide, old, `the stamps guide still says ${old}`);
   const numbers = flat(said(read("town/pages/docs/numbers/index.astro")));
-  assert.ok(numbers.includes("a holo stamp stakes and votes like any other, it pays and transfers like any other until the noon UTC crossing on 31 December 2026"), "the numbers page's holo note dates paying");
+  assert.ok(numbers.includes("a holo stamp stakes and votes like any other, it paid and transferred like any other until the noon UTC crossing on 31 December 2026"), "the numbers page's holo note dates paying");
   assert.doesNotMatch(numbers, /stakes, votes, pays and transfers/, "the numbers page still says holo pays and transfers, undated");
 });
