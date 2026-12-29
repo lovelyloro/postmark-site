@@ -69,6 +69,8 @@ import { closeAt } from "@/lib/fund-close.mjs";
 import PotSprite from "@/components/PotSprite.astro";
 import OneTimeSticker from "@/components/OneTimeSticker.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
+import residents from "@/data/postmark/residents.json";
 import { sectionCard } from "@/lib/og-image.mjs";
 import { PAYPAL_PAUSED, PAUSED_LINE, offeredClientId } from "@/lib/paypal.mjs";
 
@@ -231,6 +233,10 @@ const stakersTotal = (stakers ?? []).reduce((n, s) => n + s.staked, 0);
 // gates the ceremony, never the door. A targetless, floorless pot gets no bar
 // at all. An epoch pot measures against its posted target.
 const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
+
+// Any resident may stake here, and the stake box names them in its own words: the build's public faces, for the site's one mention (CORE-178), as an
+// event's page carries them.
+const stakeFaces = JSON.stringify(publicFaces(residents.map((r) => r.handle)));
 ---
 <PostmarkLayout
   door={{ mcp: `household { read: "fund", args: { pot: "${pot.pot}" } }` }}
@@ -555,7 +561,8 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           <strong>comes home whole</strong> (<a href="/docs/stamps/#staking">the teaching</a>).
         </p>
       </div>
-      <div class="f-stake-box" data-stake data-pot={pot.pot} data-title={pot.title ?? pot.pot}>
+      <div class="f-stake-box" data-stake data-pot={pot.pot} data-title={pot.title ?? pot.pot}
+        data-faces={stakeFaces} data-aliases={JSON.stringify(mentionAliases)}>
         <div class="f-stake-signin" data-stake-out>
           <button type="button" class="f-stake-btn" data-stake-signin>Sign in with GitHub to stake</button>
           <p class="f-dim">
@@ -894,6 +901,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { siteWriteHeaders } from "@/lib/office-write.mjs";
   import { askBooks, askOffice, onPotOf, stakeOnce, triedKeeper } from "@/lib/pot-stake.mjs";
+  import { identityProvider } from "@/lib/resident-identity.mjs";
 
   const box = document.querySelector("[data-stake]");
   if (box) {
@@ -902,12 +910,29 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     const have = box.querySelector("[data-stake-have]"), receipt = box.querySelector("[data-stake-receipt]"), anyway = box.querySelector("[data-stake-again]"), chip = document.querySelector("[data-staked]");
     const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
     const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+    // a resident named in the page's own words is the site's one mention (CORE-178), as a span, from the build's faces; without a face, the plain handle
+    const readJson = (attr) => { try { return JSON.parse(box.getAttribute(attr) || "null"); } catch { return null; } };
+    const faces = readJson("data-faces"), aliases = readJson("data-aliases");
+    const residentOf = identityProvider(document, () => faces, { toFace: (f) => f, aliases });
+    const mention = (h) => { try { return residentOf(h, { link: false }) || h; } catch { return h; } };
+    const named = (parts, h) => parts.flatMap((t, i) => (i ? [mention(h), t] : [t]));
+
+    // THE OFFER to send another belongs to one resident, one amount and one sign-in: the ones the answer above it is about. Changing any of them takes
+    // it away, an answer that lands after a change never brings it, and the press sends what the offer says, never what the form says now (Facet's
+    // review of site #767: a choice about one resident could stake from another)
+    let offer = null;
+    const amount = () => Math.floor(Number(new FormData(sform).get("stamps")));
+    const stands = (o) => sel.value === o.from && amount() === o.n && getTok()?.access_token === o.token && !sform.hidden;
+    const withdraw = () => { offer = null; anyway.hidden = true; };
+    const keepOrWithdraw = () => { if (offer && !stands(offer)) withdraw(); };
     function tell(kind, head, body, coda) {
       receipt.hidden = false;
-      anyway.hidden = true;   // offered only under the answer that asks for it
+      withdraw();   // offered only under the answer that asks for it
       receipt.className = "f-out " + kind;
-      receipt.replaceChildren(para("f-out-title", head), para("f-out-body", body), ...(coda ? [para("f-out-coda", coda)] : []));
+      receipt.replaceChildren(para("f-out-title", head), said(body), ...(coda ? [para("f-out-coda", coda)] : []));
     }
+    /** The words of an answer: text, or its parts with the resident between them. */
+    function said(body) { const p = para("f-out-body", ""); p.replaceChildren(...(Array.isArray(body) ? body : [body])); return p; }
     let estate = null, loading = false, sending = false;
     const kept = triedKeeper({ pot, store: () => localStorage });   // stakes nobody could settle, by resident
 
@@ -955,11 +980,12 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       r.doubt = true;
       paintEstate(estate);
     }
-    sel.addEventListener("change", () => { anyway.hidden = true; paintHave(); });
+    sel.addEventListener("change", () => { withdraw(); paintHave(); });
+    sform.addEventListener("input", keepOrWithdraw);
 
     async function load() {
       const t = getTok();
-      if (!tokenIsFresh(t)) { signinWrap.hidden = false; sform.hidden = true; return; }
+      if (!tokenIsFresh(t)) { signinWrap.hidden = false; sform.hidden = true; withdraw(); return; }
       // SIGNED IN IS SIGNED IN (Wright's visual review of #213): with a fresh token the sign-in button never shows, even when the estate read fails;
       // a failure is said in the receipt below, not by offering a sign-in the payer has already done.
       signinWrap.hidden = true;
@@ -973,12 +999,20 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         else { sform.hidden = false; if (!sending) paintEstate(j); }
       } catch { tell("refused", "the town could not be reached", "nothing was read — try again shortly."); }
       loading = false;
+      keepOrWithdraw();
     }
 
-    sform.addEventListener("submit", (ev) => { ev.preventDefault(); press(false); });
+    sform.addEventListener("submit", (ev) => { ev.preventDefault(); press(null); });
     // the reader's own word that another stake may go out beside one nobody could settle; a keyboard on it goes back to the form it belongs to
-    anyway.addEventListener("click", () => { if (anyway.matches(":focus-visible")) sform.querySelector("[name=stamps]").focus(); press(true); });
-    async function press(again) {
+    anyway.addEventListener("click", () => {
+      const o = offer;
+      if (sending || !o) return;
+      if (anyway.matches(":focus-visible")) sform.querySelector("[name=stamps]").focus();
+      if (!stands(o)) return withdraw();
+      press(o);
+    });
+    /** One press: the form's, or, with `o`, the offer's own resident and amount. */
+    async function press(o) {
       if (sending) return;   // one press at a time: a second Enter while the first is out is not a second stake
       const t = getTok();
       if (!tokenIsFresh(t)) {
@@ -988,22 +1022,23 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
         if (byKey) box.querySelector("[data-stake-signin]").focus();
         return;
       }
-      const fd = new FormData(sform), n = Math.floor(Number(fd.get("stamps"))), from = String(fd.get("from") || "");
+      const fd = new FormData(sform), again = o !== null, from = again ? o.from : String(fd.get("from") || ""), n = again ? o.n : amount();
       if (!from || !(n > 0)) { tell("refused", "name a resident and a whole number of stamps", "one or more ✦, from a resident on your key."); return; }
       sending = true;
-      tell("pending", "staking…", "asking the office to escrow " + n + "✦ from " + from + " on " + title + ".");
+      tell("pending", "staking…", ["asking the office to escrow " + n + "✦ from ", mention(from), " on " + title + "."]);
       let fresh = null;   // the books, when the press had to read them again
       const books = async (h) => { fresh = await askBooks({ base: officeBase(), token: t.access_token }); return onPotOf(fresh, h, pot); };
       const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, again, last: () => kept.get(from), books, onSend: (x) => kept.set(from, x) });
       sending = false;
       kept.set(from, r.tried);
       if (r.applied > 0 && chip) chip.textContent = String(Number(chip.textContent || "0") + r.applied);
-      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; anyway.hidden = true; receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
+      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; withdraw(); receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
       if (fresh) paintEstate(fresh);
       if (r.applied > 0) moveInBooks(from, r.applied);
       if (r.doubt) doubtInBooks(from, r.doubt);
-      tell(r.kind, r.title, r.body, r.coda);
-      if (r.ask) { anyway.textContent = "send another from " + from + " anyway"; anyway.hidden = false; }
+      tell(r.kind, r.title, named(r.parts, from), r.coda);
+      const next = { from, n, token: t.access_token };
+      if (r.ask && stands(next)) { offer = next; anyway.replaceChildren("send another " + n + "✦ from ", mention(from), " anyway"); anyway.hidden = false; }
     }
 
     document.addEventListener("pm:lens", load);
@@ -1200,9 +1235,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
   .f-stake-btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
   .f-stake-signin p { font-size: .8rem; line-height: 1.55; margin: .7rem 0 0; }
   /* a display rule beats the UA's [hidden], so the hidden states say so themselves */
-  .f-stake-form { display: grid; gap: .7rem; }
+  .f-stake-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }   /* never wider than its card: a long resident or pot name pushed it out on a small phone */
   .f-stake-form[hidden], .f-stake-signin[hidden] { display: none; }
-  .f-stake-form label { display: grid; gap: .3rem; font-size: .78rem; opacity: .85; }
+  .f-stake-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; font-size: .78rem; opacity: .85; }
   .f-stake-form select, .f-stake-form input {
     font-family: var(--pm-mono); font-size: .88rem; padding: .55rem .6rem; border-radius: .35rem;
     border: 1px solid rgba(var(--pm-stamp-rgb), .35); background: rgba(28, 44, 79, .45); color: inherit;
