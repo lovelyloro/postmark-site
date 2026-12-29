@@ -265,8 +265,8 @@ test("the Ballot House is live: no 'coming soon' on its building or its panel, a
   assert.equal(LANES.filter((l) => !l.live).map((l) => l.key).join(), "listings", "only the Marketplace is not live (and it reads works-today-likely-to-change-soon, not coming soon: test/paused-wording.test.mjs)");
 });
 
-test("exactly two chips, 'works today · likely to change soon' (POS-1065), on the Bounty Board and the Marketplace: a label that changes no door", () => {
-  assert.equal(CHANGE_SOON_LABEL, "works today · likely to change soon");
+test("exactly two chips (POS-1065), worded since CORE-354 'stamp payments end · noon UTC, 31 Dec 2026', on the Bounty Board and the Marketplace: a label that changes no door", () => {
+  assert.equal(CHANGE_SOON_LABEL, "stamp payments end · noon UTC, 31 Dec 2026");
   assert.deepEqual(LANES.filter((l) => l.changeSoon).map((l) => l.key), ["bounties", "listings"]);
   // both lanes read exactly as they did: live flags and places untouched (the Marketplace is still not live, the Bounty Board live)
   const by = Object.fromEntries(LANES.map((l) => [l.key, l]));

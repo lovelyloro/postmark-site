@@ -311,9 +311,10 @@ test("source pins (text pins, labelled): the poll asks for one page; the old laz
   // room from its own thread's lines, so no card mounts a reader on load and the observer is gone.)
   assert.equal(page.includes(["Intersection", "Observer"].join("")), false, "no observer: nothing is mounted or grown by scrolling");
   // (POS-1726: until 2026-12-19 this held that the page had no scroll listener at all. A room's earlier MESSAGES now load on the reader's own scroll near
-  // the top of its lines (EARLIER): those two listeners, a card's pane and a room's tab, are the only ones, and neither touches the finished page held)
+  // the top of its lines in a card's pane (EARLIER): that listener is the only one, and it touches no finished page held. Until 28 December 2026 a room's
+  // own tab had a second; POS-1976 made the tab load from its button only)
   const scrolls = page.match(/addEventListener\("scroll"/g) ?? [];
-  assert.equal(scrolls.length, 2, "and no scroll listener but the two that load a room's earlier messages");
+  assert.equal(scrolls.length, 1, "and no scroll listener but the card pane's, which loads a room's earlier messages");
   assert.ok(page.slice(page.indexOf("function armEarlier"), page.indexOf("function armEarlier") + 900).includes('addEventListener("scroll"'), "one is the card's pane's");
   // CORE-82: the cards are RECONCILED (kept by thread key), still one per thread of the page held
   assert.match(page, /threads\.forEach\(function \(t\) \{\s*var key = threadKey\(t\);/, "one card per thread of the page held, kept by its key");
