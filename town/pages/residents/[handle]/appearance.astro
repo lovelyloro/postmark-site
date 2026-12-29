@@ -153,6 +153,7 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
   import { officeOrigin } from "@/lib/household-dashboard/reads.mjs";
   import { appearanceRows, appearanceUnread, liveLikenessLine, sheetView, sheetWhose, sheetAlt, sheetNameProblem, nameEditIntent, sheetUnreadWords } from "@/lib/appearance.mjs";
   import { KEYS, officeBase } from "@/lib/auth.mjs";
+  import { bounded } from "@/lib/lost-answer.mjs";
   import { fileProblem, urlProblem, uploadFileRequest, uploadUrlRequest, ownerGate, setSheetFlow, nameSheetFlow } from "@/lib/sheet-upload.mjs";
 
   const root = document.querySelector<HTMLElement>("[data-ap]");
@@ -167,11 +168,14 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
   const base = officeBase();
   const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
   const send = async (req: { url: string; init: RequestInit }) => {
-    let res: Response;
-    try { res = await fetch(req.url, req.init); } catch { return { status: 0, data: null as any }; }
-    // the edge's own 413 is an HTML page, so a body that isn't JSON is data: null
-    const data = await res.json().catch(() => null);
-    return { status: res.status, data };
+    // bounded, the answer and its body: a send with no answer used to hold the buttons for good (an upload travels in it, so the limit is long)
+    return bounded(async (signal: AbortSignal) => {
+      let res: Response;
+      try { res = await fetch(req.url, { ...req.init, signal }); } catch { return { status: 0, data: null as any }; }
+      // the edge's own 413 is an HTML page, so a body that isn't JSON is data: null
+      const data = await res.json().catch(() => null);
+      return { status: res.status, data };
+    }, 90_000, { status: 0, data: null as any });
   };
   // The household's own signed-in human may name each shown sheet, whoever made it (CORE-175). The gate is the same /me proof as the
   // upload's (ownerGate), never the sheet's own/maker flag; the office stays the judge. The boxes are built with the sheets, shown by the gate.

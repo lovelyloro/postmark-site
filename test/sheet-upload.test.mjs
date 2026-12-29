@@ -315,3 +315,8 @@ test("a sheet with no clear answer: never \"Nothing was changed\"; an upload alo
     assert.equal(out.ok, false, JSON.stringify(answer)); assert.equal(out.unsure, true); assert.match(out.words, /can't tell whether the sheet was set/);
   }
 });
+
+test("no save on the resident page or the join says \"Nothing was saved\" or \"Nothing was changed\" when the answer is what's missing (text pin)", () => {
+  for (const f of ["../town/components/Household.astro", "../town/pages/residents/[handle]/appearance.astro", "../src/lib/sheet-upload.mjs", "../src/lib/join-after.mjs", "../src/lib/join-add.mjs"])
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /`[^`]*Nothing was (saved|changed)|"[^"\n]*Nothing was (saved|changed)/, f);
+});

@@ -149,3 +149,15 @@ test("the board: a lost answer is never \"nothing was sent\"; a held berth is to
     assert.match(s, BERTH_SLUG, s); assert.notEqual(s, h); assert.doesNotMatch(s, /--/); assert.ok(!REFUSED_PREFIXES.some((p) => s.startsWith(p)));
   }
 });
+
+test("a \"taken\" handle is read by whose it is: the one this page just sent is in; one that may have been theirs before is not called new", async () => {
+  // sent, the answer lost, the office's memory gone: "taken", and /me names it, and it wasn't there before
+  const t = town(), open = openAdds();
+  open.set("wren", { nonce: "gone", before: ["keeper"], told: false }); t.roll.push("wren");
+  const out = await addResident({ handle: "wren", open, me: t.me, ask: t.ask("wren", "ok") });
+  assert.equal(out.say, "in"); assert.equal(open.size, 0);
+  // /me couldn't be read before the send, so whether it was theirs already isn't known: never "in", and nothing is written over their page
+  let n = 0;
+  const maybe = await addResident({ handle: "keeper", open: openAdds(), me: async () => (n++ ? ["keeper"] : null), wait: async () => {}, ask: town().ask("keeper", "ok") });
+  assert.equal(maybe.say, "mine");
+});

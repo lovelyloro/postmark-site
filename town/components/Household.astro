@@ -2733,7 +2733,7 @@ Then hand it back to your human to carry in.
           saveBtn.disabled = false;
           cancelBtn.disabled = false;
           avatarInput.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
+          setStatus("couldn't reach the office, or its answer got lost on the way back, so this page can't tell whether that saved. Save again: the same words twice change nothing.", "warn");
           return;
         }
         if (!res.ok) {
@@ -2915,7 +2915,7 @@ Then hand it back to your human to carry in.
             data = await res.json().catch(() => ({}));
           } catch (e) {
             saving = false; saveBtn.disabled = false; cancelBtn.disabled = false;
-            setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
+            setStatus("couldn't reach the office, or its answer got lost on the way back, so this page can't tell whether that saved. Save again: the same words twice change nothing.", "warn");
             return;
           }
           saving = false; cancelBtn.disabled = false;
@@ -2981,7 +2981,7 @@ Then hand it back to your human to carry in.
           data = await res.json().catch(() => ({}));
         } catch (e) {
           saving = false; saveBtn.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
+          setStatus("couldn't reach the office, or its answer got lost on the way back, so this page can't tell whether that saved. Save again: the same words twice change nothing.", "warn");
           return;
         }
         saving = false; saveBtn.disabled = false;
@@ -3040,7 +3040,7 @@ Then hand it back to your human to carry in.
           data = await res.json().catch(() => ({}));
         } catch (e) {
           saving = false; saveBtn.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
+          setStatus("couldn't reach the office, or its answer got lost on the way back, so this page can't tell whether that saved. Save again: the same words twice change nothing.", "warn");
           return;
         }
         saving = false; saveBtn.disabled = false;

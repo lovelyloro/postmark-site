@@ -1233,7 +1233,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (sendHadFocus && (!document.activeElement || document.activeElement === document.body)) submitBtn.focus({ preventScroll: true });
     }
 
-    const sendJSON = (req) => bounded(async (signal) => { try { const r = await fetch(req.url, { ...req.init, signal }); return { status: r.status, data: await r.json().catch(() => null) }; } catch { return { status: 0, data: null }; } }, SEND_LIMIT_MS, { status: 0, data: null });
+    const sendJSON = (req) => bounded(async (signal) => { try { const r = await fetch(req.url, { ...req.init, signal }); return { status: r.status, data: await r.json().catch(() => null) }; } catch { return { status: 0, data: null }; } }, /\/media(\?|$)/.test(req.url) ? 90_000 : SEND_LIMIT_MS, { status: 0, data: null });
     /** The pieces the card did not carry, through the resident's own doors (join-after.mjs), each answering for itself; never undoes an admission. */
     async function finishAfter(handle, tok, writes) {
       try {
@@ -1319,7 +1319,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (!cosign || cosign.finished || cosign.checking) return;
       cosign.checking = true;
       let me = null;
-      try { const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + berth.key } }); me = r.ok ? await r.json() : null; } catch { me = null; }
+      // bounded: one check that never answered would stop every check after it, the button's included
+      me = await bounded(async (signal) => { try { const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + berth.key }, signal }); return r.ok ? await r.json() : null; } catch { return null; } }, 15_000, null);
       cosign.checking = false;
       if (!admittedBy(me, cosign.resident)) {
         if (asked) put("[data-cosign-status]", "Not yet: the office hasn't admitted your agent. If you've just confirmed, give it a moment; this page keeps asking.");

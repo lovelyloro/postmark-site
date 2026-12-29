@@ -1009,7 +1009,7 @@ for (const how of ["cut", "504", "never"]) test(`AN ADDED RESIDENT WHOSE ANSWER 
   } finally { await p.close(); }
 });
 
-test("AN ADDED RESIDENT, EVERY ANSWER LOST: the page says it can't tell and to keep the handle; another handle is held once; the same one again settles it by /me", { skip: SKIP }, async () => {
+test("AN ADDED RESIDENT, EVERY ANSWER LOST: the page says it can't tell and to keep the handle; the same one again settles it by /me", { skip: SKIP }, async () => {
   await setup();
   const office = keeper(); office.lose = { "POST /api/mcp": ["cut", "504", "cut"] };
   const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
@@ -1054,6 +1054,21 @@ test("A JOIN A PERSON DECIDES: asked for, not let in; no \"You're in\", and noth
     await addOne(p, "asked-fixture"); await p.click("[data-submit]");
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
     assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0);
+  } finally { await p.close(); }
+});
+
+for (const how of ["cut", "504", "never"]) test(`A REFERENCE SHEET WHOSE ANSWER IS LOST (${how}): can't tell, the buttons come back, and the same picture again is set once`, { skip: existsSync(join(DIST, "residents", "alden", "appearance", "index.html")) ? false : "no built appearance page" }, async () => {
+  await setup();
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "PATCH /api/profile/alden": [how] };
+  const p = await openPage(browser, base, "/residents/alden/appearance/", { width: 390, office, init: SWIFT });
+  try {
+    await p.until(`!document.querySelector("[data-ap-set]").hidden`, "the owner's box"); await p.setFile("[data-ap-file]", pngFile());
+    const said = text("[data-ap-set-status]");
+    await p.click("[data-ap-send-file]"); await p.until(`/can't tell whether the sheet was set/.test(${said})`, "the page's word");
+    assert.equal(await p.js(`document.querySelector("[data-ap-send-file]").disabled`), false, "the buttons stay dead");
+    // set, the page reloads itself to show it: a mark left on this page goes with it
+    await p.js("window.__here = true"); await p.click("[data-ap-send-file]"); await p.until("window.__here === undefined", "set, and reloaded");
+    assert.equal(office.writes.filter((w) => w.path === "/profile/alden").length, 2);
   } finally { await p.close(); }
 });
 
