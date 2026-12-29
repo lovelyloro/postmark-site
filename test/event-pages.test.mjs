@@ -1607,6 +1607,8 @@ test("BUILT · IN A BROWSER: the rows \"Show older events\" adds say a cancelled
     await p.until(`!!document.querySelector('[data-event="old-test/went-ahead"]')`, "the older rows");
     assert.equal(await meta("old-test/called-off"), "hosted by old-test · cancelled · would have ended Tue 1 Sep, 20:00 UTC", "CAN FAIL: it said only 'ended'");
     assert.equal(await meta("old-test/went-ahead"), "hosted by old-test · ended Tue 1 Sep, 20:00 UTC");
+    const text = await p.evalJs(SEEN);
+    assert.ok(text.includes("That is every past event the office lists.") && !text.includes(EVENT_WORDS.past.more), "CAN FAIL: with the last of them shown, the page no longer says older ones aren't shown yet");
     assert.equal(await meta(C_GONE), "hosted by cancelkeeper-test · cancelled · would have ended Sat 14 Nov, 20:00 UTC", "the built row, the same way");
   } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });

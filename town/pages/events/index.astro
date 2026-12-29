@@ -54,7 +54,7 @@ const faces = next ? publicFaces(residents.map((r) => r.handle)) : null;
 
     {next && (
       <p class="evl-more" data-past-more data-before={next.before ?? ""} data-faces={JSON.stringify(faces)} data-aliases={JSON.stringify(mentionAliases)}>
-        <span class="soft">{EVENT_WORDS.past.more}</span>
+        <span class="soft" data-past-more-line>{EVENT_WORDS.past.more}</span>
         <button type="button" class="evl-btn" data-past-more-btn hidden>Show older events</button>
       </p>
     )}
@@ -97,7 +97,7 @@ const faces = next ? publicFaces(residents.map((r) => r.handle)) : null;
             li.append(a, m); ol.append(li);
           }
           if (body.next?.before) { before = body.next.before; btn.disabled = false; say(""); }
-          else { btn.hidden = true; say("That is every past event the office lists."); }
+          else { btn.hidden = true; more.querySelector("[data-past-more-line]").hidden = true; say("That is every past event the office lists."); }
         } catch { say("The office's next page couldn't be read just now. Try again."); btn.disabled = false; }
       });
     }
