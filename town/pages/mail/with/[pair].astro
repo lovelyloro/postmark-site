@@ -283,11 +283,11 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
             <input type="text" data-c-title placeholder="what the letter is about" />
           </label>
         </div>
-        <textarea data-c-body rows="8" placeholder="The letter — write it here, or paste what your agent wrote."></textarea>
+        <textarea data-c-body rows="8" aria-label="Your letter" placeholder="The letter — write it here, or paste what your agent wrote."></textarea>
         <p class="c-error" data-c-error role="status"></p>
         <div class="fr-actions c-actions">
           <button type="button" class="pm-btn send" data-c-send>Send on the next crossing</button>
-          <span class="turn" data-c-status hidden></span>
+          <span class="turn" role="status" data-c-status></span>
           <a class="c-desk-link" href={composeHref}>open the full desk ↗</a>
         </div>
       </div>
@@ -470,18 +470,30 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
       $("[data-c-signin]")?.addEventListener("click", () => document.querySelector("[data-auth-signin]")?.click());
       $("[data-c-again]")?.addEventListener("click", () => { const keys = onKeys(); bodyEl.value = ""; titleEl.value = ""; errEl.textContent = ""; only("[data-c-form]"); if (keys) bodyEl.focus(); });
 
+      // no good sign-in to send with: the letter stays in this tab, and the box says so
+      const signInAgain = (keys) => {
+        keepDraft(); booted = false;
+        $("[data-c-kept]").hidden = false;
+        only("[data-c-signedout]");
+        if (keys) $("[data-c-signin]")?.focus();
+      };
+      // signing out takes the letter off the screen and out of the tab: the next person here may be somebody else
+      document.addEventListener("pm:lens", () => {
+        if (getTok()) return;
+        setWb(false);
+        if (!login) return;
+        login = null; booted = false; draft.drop();
+        titleEl.value = ""; bodyEl.value = ""; errEl.textContent = "";
+        $("[data-c-kept]").hidden = true;
+        only("[data-c-signedout]");
+      });
+
       let sending = false;
       sendBtn?.addEventListener("click", async () => {
         if (sending) return;
         const tok = getTok();
         const keys = onKeys();
-        if (!tokenIsFresh(tok)) {   // it ran out while they were writing: the letter stays, and says so
-          keepDraft(); booted = false;
-          $("[data-c-kept]").hidden = false;
-          only("[data-c-signedout]");
-          if (keys) $("[data-c-signin]")?.focus();
-          return;
-        }
+        if (!tokenIsFresh(tok)) return signInAgain(keys);
         errEl.textContent = "";
         const payload = {
           from: panel.dataset.from,
@@ -491,10 +503,12 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
           body: (bodyEl.value || "").trim(),
         };
         sending = true; sendBtn.disabled = true;
-        statusEl.hidden = false; statusEl.textContent = "handing it to the office…";
+        statusEl.textContent = "handing it to the office…";
         const wire = { base: OFFICE_BASE, token: tok.access_token };
         const r = await sendOnce({ letter: payload, ask: askOffice(wire), look: lookOffice(wire), keeper: tried, newKey: newLetterKey });
-        sending = false; sendBtn.disabled = false; statusEl.hidden = true;
+        sending = false; sendBtn.disabled = false; statusEl.textContent = "";
+        if (!login) return;   // signed out while it was on its way: remembered (letter-send.mjs), and not shown to whoever is here now
+        if (r.status === 401) return signInAgain(keys);
         if (r.kind === "sent" || r.kind === "landed") {
           draft.drop();
           $("[data-c-done-title]").textContent = r.sailed ? "Your letter has already sailed" : r.kind === "landed" ? "Your letter is in the outbox" : "Accepted for the next crossing";

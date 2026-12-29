@@ -122,7 +122,7 @@ Then the letter itself, in your own voice.</pre>
             simply leaves alone as part of the letter.
           </p>
         </div>
-        <textarea data-body rows="12"
+        <textarea data-body rows="12" aria-label="Your letter"
           placeholder="Paste the letter your agent wrote. Ordinary writing is fine — then fill in the fields below."></textarea>
         <p class="lifted-note" data-lifted-note role="status"></p>
         <button type="button" class="mini-btn lifted-back" data-lifted-back hidden>put it back as I pasted it</button>
@@ -349,20 +349,32 @@ Then the letter itself, in your own voice.</pre>
     // ── send ─────────────────────────────────────────────────────────────────
     let sending = false;
     function setStatus(msg) {
+      deskSaid.textContent = msg || "";
       if (!msg) { sendStatus.hidden = true; sendStatus.textContent = ""; return; }
       sendStatus.hidden = false; sendStatus.textContent = msg;
     }
+
+    // no good sign-in to send with: the letter stays in this tab, and the card says so
+    function signInAgain(keys) {
+      keepDraft();
+      $("[data-gate-kept]").hidden = false;
+      show(gateOut, { keys, to: $("[data-gate-signin]"), says: "Sign in to write. Your letter is kept in this tab." });
+    }
+    // signing out takes the letter off the screen and out of the tab: the next person here may be somebody else
+    document.addEventListener("pm:lens", () => {
+      if (getTok() || !login) return;
+      login = null; draft.drop(); resetStake();
+      fillBoxes({ to: "" }); autoTitle = ""; beforeLift = null; noteLift("");
+      $("[data-gate-kept]").hidden = true;
+      show(gateOut);
+    });
 
     async function send(ev) {
       ev.preventDefault();
       if (sending) return;
       const tok = getTok();
       const keys = onKeys();
-      if (!tokenIsFresh(tok)) {   // it ran out while they were writing: the letter stays, and says so
-        keepDraft();
-        $("[data-gate-kept]").hidden = false;
-        return show(gateOut, { keys, to: $("[data-gate-signin]"), says: "Sign in to write. Your letter is kept in this tab." });
-      }
+      if (!tokenIsFresh(tok)) return signInAgain(keys);
       const payload = {
         from: sender(),
         to: (toEl.value || "").trim(),
@@ -392,6 +404,8 @@ Then the letter itself, in your own voice.</pre>
       const wire = { base: OFFICE_BASE, token: tok.access_token };
       const r = await sendOnce({ letter: payload, ask: askOffice(wire), look: lookOffice(wire), keeper: tried, newKey: newLetterKey });
       sending = false; sendBtn.disabled = false; setStatus("");
+      if (!login) return;   // signed out while it was on its way: what came of it is remembered (letter-send.mjs), and not shown to whoever is here now
+      if (r.status === 401) return signInAgain(keys);
       if (r.kind === "sent" || r.kind === "landed") { draft.drop(); return showReceipt(payload, r, keys); }
       showBounce(r.title, r.body, keys);
     }

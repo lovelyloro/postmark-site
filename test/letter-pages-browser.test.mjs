@@ -32,6 +32,8 @@ function api(req, res, body) {
     if (!again) office.posts++;
     office.last = ["lost", "never arrived", "dropped once"].includes(end) ? { body, end, at: Date.now() } : null;
     const id = `${p.from}-${townDay(Date.now())}-to-${p.to}-${slugOf(p.title)}`;
+    if (end === "no key") return j(401, { error: "bounce", defect: "no key at the door" });
+    if (end === "slow") return void setTimeout(() => { office.letters.push({ id, written_at: new Date().toISOString(), ...p }); j(202, { letter_id: id }); }, 900);
     if (end === "proxy yes") { res.writeHead(202, { "content-type": "text/html" }); return res.end("<html>gateway</html>"); }
     if (end === "never arrived") return req.socket.destroy();
     const twice = p.nonce && office.letters.find((l) => l.nonce === p.nonce);
@@ -182,6 +184,27 @@ test("the desk: a sign-in that ran out keeps the letter, and it's there after si
   assert.deepEqual([await p.val("[data-to]"), await p.val("[data-title]"), await p.val("[data-body]")], ["finn", "A lamp", "It's still lit."]);
   await p.click("[data-send]"); await p.until(p.shown("[data-receipt]"), "accepted"); await p.go(); await p.until(p.shown("[data-desk-form]"), "the desk"); assert.equal(await p.val("[data-body]"), "", "a letter that went isn't kept");
   await p.close();
+});
+
+test("both pages: the office turning the sign-in away keeps the letter; signing out clears it, and an answer that comes after isn't shown", { skip: SKIP }, async () => {
+  const signOut = (p) => p.run(`(() => { localStorage.removeItem("pm.oauth.token"); document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); })()`);
+  const kept = (p) => p.run(`Object.keys(sessionStorage).filter((k) => k.startsWith("pm.letter.draft")).length`);
+  const at = `/mail/with/${pair}/`, BOXES = { desk: ["[data-title]", "[data-body]", "[data-send]", "[data-gate-signedout]", "data-gate-signin", "[data-receipt]"], reply: ["[data-c-title]", "[data-c-body]", "[data-c-send]", "[data-c-signedout]", "data-c-signin", "[data-c-done]"] };
+  const start = async (which, o) => {
+    if (which === "desk") { const p = await desk({ o }); await write(p); return p; }
+    const p = await open(at, { o }); await p.until(`!!document.querySelector("a.pm-btn[data-open-composer]:not(.wb-off)")`, "write back"); await p.enterOn("a.pm-btn[data-open-composer]"); await p.until(p.shown("[data-c-form]"), "the box"); await wait(450);
+    await p.fill("[data-c-title]", "A lamp"); await p.fill("[data-c-body]", "It's still lit."); return p;
+  };
+  for (const which of ["desk", "reply"]) {
+    const [title, body, send, gate, signin, done] = BOXES[which];
+    const p = await start(which, { ends: ["no key"] });
+    assert.equal(await p.run(`document.querySelector(${JSON.stringify(body)}).getAttribute("aria-label")`), "Your letter");
+    await p.enterOn(send); await p.until(p.shown(gate), "the sign-in"); assert.match(await p.text(gate), /Your letter is kept in this tab/); assert.equal(await p.focus(), signin); assert.equal(await kept(p), 1); await p.close();
+    const q = await start(which, { ends: ["slow"] });
+    await q.click(send); await wait(200); await signOut(q); await q.until(q.shown(gate), "signed out");
+    assert.deepEqual([await q.val(title), await q.val(body), await kept(q)], ["", "", 0]); assert.doesNotMatch(await q.text(gate), /kept in this tab/);
+    await wait(1300); assert.equal(office.letters.length, 1); assert.equal(await q.run(q.shown(done)), false, "the answer isn't shown to whoever is here now"); assert.ok(await q.run(q.shown(gate))); await q.close();
+  }
 });
 
 test("an office that can't say who you are isn't a reason to sign in again", { skip: SKIP }, async () => {

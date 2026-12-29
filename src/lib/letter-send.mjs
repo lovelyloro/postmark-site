@@ -144,7 +144,7 @@ export const idsOf = (t, now) => [...new Set([t.sent, Math.min(t.sent + LANDING_
  * `ask(letter)` posts it; `look(tries)` answers whereIs' reads; `keeper` is triedKeeper's. Answers, never throwing:
  *   { kind: "sent", id, crossing }                 the office's yes
  *   { kind: "landed", id, crossing, sailed }       an unclear answer, and the letter found
- *   { kind: "refused", title, body }               the office's no, in its words
+ *   { kind: "refused", title, body, status }       the office's no, in its words
  *   { kind: "unsure" | "held", title, body }       nobody can say yet | nothing was sent, and why
  */
 export async function sendOnce({ letter, ask, look, keeper, newKey, now: clock = Date.now }) {
@@ -187,9 +187,9 @@ export async function sendOnce({ letter, ask, look, keeper, newKey, now: clock =
   if (a.say === "yes") { keeper.drop(letter, mine); return { kind: "sent", id: a.id, crossing: a.crossing }; }
   if (a.say === "no") {
     // the title is taken today: by this very letter, sailed since, or by another
-    if (a.status === 409) { const w = (await find([mine]))(mine); if (w.at === "sailed" || (doubted && w.at === "outbox")) return landed(mine, w); if (doubted && w.at !== "twin" && /already exists/.test(a.defect)) return { kind: "refused", title: a.defect, body: LETTER_WORDS.already(mine) }; }
+    if (a.status === 409) { const w = (await find([mine]))(mine); if (w.at === "sailed" || (doubted && w.at === "outbox")) return landed(mine, w); if (doubted && w.at !== "twin" && /already exists/.test(a.defect)) return { kind: "refused", title: a.defect, body: LETTER_WORDS.already(mine), status: a.status }; }
     if (!doubted) keeper.drop(letter, mine);
-    return { kind: "refused", title: a.defect, body: a.hint };
+    return { kind: "refused", title: a.defect, body: a.hint, status: a.status };
   }
   const w = (await find([mine]))(mine);
   if (w.at === "outbox" || w.at === "sailed") return landed(mine, w);

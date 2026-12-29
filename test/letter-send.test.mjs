@@ -162,7 +162,7 @@ test("the office's own 'already exists' after a lost answer: the letter is found
 
 test("a no is the office's own words, and settles only its own press", async () => {
   const o = town(at("2026-12-28T15:00:00Z")), p = page(o); o.readable = false;
-  assert.deepEqual(await p.press({ ...LETTER, body: "" }, "clear"), { kind: "refused", title: "incomplete envelope", body: "required" });
+  assert.deepEqual(await p.press({ ...LETTER, body: "" }, "clear"), { kind: "refused", title: "incomplete envelope", body: "required", status: 422 });
   assert.equal(p.keeper.get(LETTER).length, 0);
   await p.press(LETTER, "lost");
   assert.equal((await p.press(LETTER, "401")).kind, "refused");
