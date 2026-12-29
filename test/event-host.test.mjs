@@ -262,7 +262,7 @@ test("FACET · a slow event read is dropped too, and a write settles only for th
 test("FACET · the page loads the host's sign-in through hostLoader, resets on every sign-in change, and settles each write by its turn", () => {
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.match(island, /const loader = hostLoader\(\{/);
-  assert.match(island, /onReset: \(\{ same \}\) => \{\n\s+if \(same\) return;[^\n]*\n\s+gate = \{ show: false \}; sending = false;\n\s+hostBox\.hidden = true; confirmBox\.hidden = true; cancelBtn\.hidden = false;/);
+  assert.match(island, /onReset: \(\{ same \}\) => \{\n\s+if \(same\) return;[\s\S]{0,700}?\n\s+gate = \{ show: false \}; sending = false;\n\s+hostBox\.hidden = true; confirmBox\.hidden = true; cancelBtn\.hidden = false;/);
   assert.match(island, /const at = loader\.ticket\(\); sending = true;/);
   assert.match(island, /isCurrent: \(\) => loader\.holds\(at\)/);
   assert.equal((island.match(/await write\(/g) || []).length, 3, "announce, move and cancel");
@@ -446,4 +446,16 @@ test("WHITEFLY · the header's own /me landing mid-write is the same host: the r
 test("WHITEFLY · the host's page names its sign-in to the loader (a text pin; the loader's own arms are above)", () => {
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.match(island, /signIn: \(\) => \{ const tok = getTok\(\); return tokenIsFresh\(tok\) \? tok\.access_token : null; \}/);
+});
+
+test("WHITEFLY · the host's box: a sign-in that can't be read just now keeps the box and its receipt; one that has ended closes it, said or not", async () => {
+  let me = { handles: ["june"] }, stored = "tok"; const resets = [], gates = [];
+  const loader = need("hostLoader")({ built: EVENT, readMe: async () => { if (me === "503") throw new Error("not read"); return me; }, readEvent: async () => EVENT, signIn: () => "tok", stored: () => stored, onReset: ({ same }) => resets.push(same), onGate: (g) => gates.push(g.show) });
+  await loader.load(); const at = loader.ticket(); me = "503"; await loader.load(); assert.deepEqual([resets, gates, loader.holds(at)], [[false, true], [true], true]);
+  stored = null; assert.equal(loader.holds(at), false, "the header let the token go without a word"); stored = "tok";
+  me = null; await loader.load(); assert.deepEqual([resets, loader.holds(at)], [[false, true, true, false], false]);
+});
+
+test("WHITEFLY · both boxes hand their loader the token the browser has now (a text pin; the loaders' own arms are above and in rsvp.test.mjs)", () => {
+  assert.equal(PAGE.split("stored: () => getTok()?.access_token ?? null,").length - 1, 2);
 });

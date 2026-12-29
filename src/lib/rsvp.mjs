@@ -177,20 +177,33 @@ export const HOW_CANCELLED = Object.freeze({
  * write is sent, and `holds(ticket)` answers whether its answer is still this sign-in's: the same turn, or a later one under the same name.
  * `onBegin({ same })` runs as each turn starts and says which kind it is. A sign-out or a switch is never `same`.
  *
+ * NOT READ IS NOT SIGNED OUT. `readMe` answers null for a sign-in that has ended (none, or the office's 401) and throws for one it couldn't read. When
+ * the same sign-in can't be read again, the page keeps what it has. A sign-in can also end with no event at all: the page's header forgets a token the
+ * office answers 401 to. So `holds` also asks `stored()`, the token the browser has now, whatever its age: a write that outlives its sign-in's hour is
+ * still that person's, and one whose sign-in is gone is nobody's here (Facet's review of site #766).
+ *
  * @param {{ readMe: () => Promise<object|null>, show: (which: string) => void, leaver?: { clear(): void, paint(h: string[]): unknown } | null,
- *   onChoice?: (choice: object) => void, onBegin?: (o: { same: boolean }) => void, signIn?: () => string|null }} o
+ *   onChoice?: (choice: object) => void, onBegin?: (o: { same: boolean }) => void, signIn?: () => string|null, stored?: () => string|null }} o
  */
-export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {}, signIn = () => null }) {
-  let turn = 0, key = null;
+export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {}, signIn = () => null, stored = signIn }) {
+  let turn = 0, key = null, known = null;   // known: the sign-in whose residents the page has read
   async function load() {
     const mine = ++turn, was = key;
     key = signIn() ?? null;
     onBegin({ same: key !== null && key === was });
     if (!(key !== null && key === was)) leaver?.clear();
-    let me = null;
-    try { me = await readMe(); } catch { me = null; }
+    let me = null, unread = false;
+    try { me = await readMe(); } catch { unread = true; }
     if (mine !== turn) return null;
-    if (!me) { show("out"); return null; }
+    // the same sign-in couldn't be read just now: what it already has on the page (a receipt, a secret shown once) stays
+    if (unread && key !== null && key === known) return null;
+    if (!me) {
+      known = null;
+      if (!unread && key !== null) { key = null; onBegin({ same: false }); }      // the office says this sign-in has ended: nothing of its own settles here
+      show("out");
+      return null;
+    }
+    known = key;
     const choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
     onChoice(choice);
     if (choice.mode === "none") { show("none"); return choice; }
@@ -198,7 +211,7 @@ export function signInLoader({ readMe, show, leaver = null, onChoice = () => {},
     leaver?.paint(choice.handles);
     return choice;
   }
-  return { load, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => t.turn === turn || (t.key !== null && t.key === key) };
+  return { load, stored, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => (t.key === null || stored() === t.key) && (t.turn === turn || (t.key !== null && t.key === key)) };
 }
 
 /**
@@ -356,9 +369,18 @@ export const UNSURE_WHY = Object.freeze({
   unreadable: () => "The town's answer couldn't be read",
   tripped: (defect) => `The office ran into trouble (“${defect}”)`,
 });
-/** The webhook's secret is on one receipt only, so an answer that was lost may have had it; the office gives a new one for an address it doesn't hold. */
-export const WEBHOOK_UNSURE_LINE = "Your webhook's secret is shown only once, and it may have been in that answer. To get a new one, RSVP again with a slightly different address, such as the same one with ?v=2 on the end.";
+/**
+ * An unclear answer to a webhook RSVP. The office keeps ONE webhook a resident, for all their events (its registerHarness), and shows a new one's secret
+ * on one receipt only. Whether this one was already theirs is the resident's to know: neither the guest list nor this page can say, so the line doesn't
+ * guess. The same address again is always safe: a webhook the office has is kept as it is, and one it doesn't have gets its secret then. A different
+ * address replaces the address AND the secret everywhere (Truey's and Facet's reviews of site #766: the line used to tell everyone to change it).
+ */
+export const WEBHOOK_UNSURE_LINE = "If you already have your webhook's secret, keep it: it still works. If this webhook is new, its secret is shown only once, and it may have been in that answer.";
+export const WEBHOOK_AGAIN_LINE = "RSVP again with the same address. If the town doesn't have your webhook yet, the secret comes with that answer. If the town says it's already registered and you never got a secret, only a different address gets you a new one. The town keeps one webhook for all your events, so that replaces the address and the secret for every one of them.";
 export const EARLIER_LINE = "That answer is about this try. The one before it got no clear answer, so it may have gone through; the guest list can't be read just now to check.";
+
+/** A sentence of the page's own that names a resident: the words as text, and as a function of the name, so the page can draw the site's one mention in it. */
+const named = (handle, words) => ({ body: words(handle), who: handle, words });
 
 /**
  * An unsure answer as the page says it, once the guest list has been asked for. `asked` is { act: "join" | "leave", handle, webhook }; `residents` is the
@@ -370,18 +392,18 @@ export function unsureReceipt(r, { act, handle, webhook = false }, residents, { 
   const why = UNSURE_WHY[r?.why]?.(r?.defect) ?? UNSURE_WHY.unreadable();
   const leaving = act === "leave";
   const on = residents ? residents.includes(handle) : null;
-  const note = webhook ? WEBHOOK_UNSURE_LINE : "";
+  const note = webhook ? [WEBHOOK_UNSURE_LINE, canRetry ? WEBHOOK_AGAIN_LINE : ""].filter(Boolean).join(" ") : "";
   if (on !== null && on !== leaving) {
     return { kind: "settled", why: r.why, title: leaving ? WITHDRAWN_TITLE : "you're on the guest list", note,
-      body: `${why}, so this page asked for the guest list: ${handle} is ${leaving ? "off it" : "on it"} now.`, rebuild: leaving ? WITHDRAWN_REBUILD_LINE : REBUILD_LINE };
+      ...named(handle, (who) => `${why}, so this page asked for the guest list: ${who} is ${leaving ? "off it" : "on it"} now.`), rebuild: leaving ? WITHDRAWN_REBUILD_LINE : REBUILD_LINE };
   }
   const title = leaving ? "not sure your RSVP was taken back" : "not sure your RSVP went through";
-  const now = on === null ? "and the guest list couldn't be read either" : leaving ? `and the guest list still has ${handle} on it` : `and the guest list doesn't have ${handle} on it yet`;
+  const now = (who) => on === null ? "and the guest list couldn't be read either" : leaving ? `and the guest list still has ${who} on it` : `and the guest list doesn't have ${who} on it yet`;
   const next = leaving
     ? on === null ? "Try again in a moment. If the office says you're not on the list, the first try worked." : "Press the button again to take it back."
     : !canRetry ? "Reload the page to look again."
       : `Press “I'm coming” again${on === null ? " in a moment" : ""}. It's safe to do twice: the list only holds your name once.`;
-  return { kind: "unsure", why: r?.why, title, body: `${why}, ${now}. ${next}`, note };
+  return { kind: "unsure", why: r?.why, title, ...named(handle, (who) => `${why}, ${now(who)}. ${next}`), note };
 }
 
 /** The guest list as the office answers it now, or null when it can't be had in time. Never cached: it is read to settle what just happened. */

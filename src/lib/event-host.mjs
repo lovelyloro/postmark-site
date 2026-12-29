@@ -230,16 +230,19 @@ export function localInputValue(when) {
  * begin in the middle of a write that belongs to the very person still signed in. `signIn()` names the sign-in a load begins under (the page's
  * access token; null for none); `ticket()` is taken as a write is sent and `holds(ticket)` answers whether its answer is still this sign-in's: the
  * same turn, or a later one under the same name. `onReset({ same })` says which kind of load began. A sign-out or a switch is never `same`.
+ * `readMe` answers null for a sign-in that has ended and throws for one it couldn't read; `stored()` is the token the browser has now, whatever its age
+ * (rsvp.mjs § signInLoader says why).
  */
-export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGate = () => {}, signIn = () => null }) {
+export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGate = () => {}, signIn = () => null, stored = signIn }) {
   let turn = 0, key = null;
   async function load() {
     const mine = ++turn, was = key;
     key = signIn() ?? null;
     onReset({ same: key !== null && key === was });
-    let me = null;
-    try { me = await readMe(); } catch { me = null; }
-    if (mine !== turn || !me) return null;
+    let me = null, unread = false;
+    try { me = await readMe(); } catch { unread = true; }
+    if (mine !== turn || unread) return null;                                     // couldn't be read just now: the section stays as it is
+    if (!me) { if (key !== null) { key = null; onReset({ same: false }); } return null; }   // the office says this sign-in has ended
     let ev = built;
     try { const got = await readEvent(); if (got?.host) ev = got; } catch { ev = built; }
     if (mine !== turn) return null;
@@ -247,7 +250,7 @@ export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGat
     onGate(gate, ev);
     return gate;
   }
-  return { load, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => t.turn === turn || (t.key !== null && t.key === key) };
+  return { load, stored, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => (t.key === null || stored() === t.key) && (t.turn === turn || (t.key !== null && t.key === key)) };
 }
 
 /** A host's write settles only for the sign-in that sent it: an answer that lands after a sign-out or a switch is dropped unpainted. */

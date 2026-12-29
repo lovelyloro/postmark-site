@@ -1474,7 +1474,7 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       o = losingOffice({ next: ["lost"] }); p = await open(o);
       await p.evalJs(`document.querySelector("[data-rsvp-experimental]").open = true; document.querySelector('[data-rsvp-form] [name="url"]').value = "https://hooks.example.net/invented"; true`);
       await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
-      assert.ok((await p.evalJs(F_SAID)).includes(RSVP.WEBHOOK_UNSURE_LINE)); assert.ok((await p.evalJs(F_SAID)).endsWith(RSVP.REBUILD_LINE), "and when the page's own list will show it");
+      assert.ok((await p.evalJs(F_SAID)).includes(`${RSVP.WEBHOOK_UNSURE_LINE} ${RSVP.WEBHOOK_AGAIN_LINE}`)); assert.ok((await p.evalJs(F_SAID)).endsWith(RSVP.REBUILD_LINE), "and when the page's own list will show it");
       await fits(p, "webhook"); await p.close();
       // taking it back, by finger on the phone and by mouse on the desktop: lost after it landed; the focus isn't dragged anywhere
       o = losingOffice({ on: [N_ADA], next: ["lost"] }); p = await open(o);
@@ -1500,6 +1500,57 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       const lens = `window.__lens = 0; document.addEventListener("pm:lens", () => { window.__lens++; }); true`; await p.evalJs(lens);
       letMe(); await p.until("window.__lens > 0", "control: the header announced the sign-in mid-press");
       letPost(); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "the office's yes, not thrown away"); await p.close();
+    } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+
+  test(`BUILT · WHITEFLY, WHOSE ANSWER AND WHOSE NAME (${width}): the new sentences wear the resident's mention; a sign-in that can't be read keeps the receipt and its secret; one that has ended leaves nothing of its own`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const attr = ` data-faces="${JSON.stringify(N_FACES).replace(/"/g, "&quot;")}"`;
+    const server = await serveBuilt((html) => html.replace(/(<section[^>]*data-ev-circles[^>]*?) data-faces="[^"]*"/, `$1${attr}`)), base = `http://127.0.0.1:${server.address().port}`, b = await launch(chrome);
+    const NAMES = `[...document.querySelectorAll("[data-rsvp-receipt] .rm .rm-name")].map((n) => n.textContent)`, OUT = shown(`document.querySelector("[data-rsvp-signin]")`), RCPT = `!document.querySelector("[data-rsvp-receipt]").hidden`;
+    const open = async (o) => { const p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office: o.office }); await p.until(o.on.length ? `!!document.querySelector(${JSON.stringify(F_BTNS)})` : shown(`document.querySelector(${JSON.stringify(F_COME)})`), "the box, signed in"); return p; };
+    try {
+      let o = losingOffice({ next: ["never", "lost"] }), p = await open(o); await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      assert.match(await p.evalJs(F_SAID), /the guest list doesn't have .*Ada Vale \(invented\) on it yet/); assert.deepEqual(await p.evalJs(NAMES), ["Ada Vale (invented)"]); if (F_SHOTS) await p.shot(join(F_SHOTS, `7-named-${width}.png`));
+      await p.press(F_COME); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "found"); assert.deepEqual(await p.evalJs(NAMES), ["Ada Vale (invented)"]); assert.equal(await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`), true); await p.close();
+      // a secret shown once: the same sign-in read again and not answered keeps it; the office's 401 is an end, and takes it away
+      let me = null; o = losingOffice(); o.meGate = () => me; const real = o.office;
+      o.office = (path, q) => { const r = real(path, q); if (path === "/api/household") r[1].result.harness = { kind: "webhook", url: "https://hooks.example.net/x", secret: "INVENTED-ONCE" }; return r; };
+      p = await open(o); await p.press(F_COME); await p.until(`${F_SAID}.includes("INVENTED-ONCE")`, "the secret");
+      for (const bad of [[503, { error: "bounce" }], { lost: true }, { code: 502, page: "<html>x</html>" }]) { me = bad; const n = o.me; await p.evalJs(`document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); true`); await new Promise((r) => setTimeout(r, 400)); assert.ok(o.me > n, "control: it was read again"); assert.equal(await p.evalJs(`${F_SAID}.includes("INVENTED-ONCE") && ${shown(`document.querySelector(${JSON.stringify(F_COME)})`)}`), true, JSON.stringify(bad)); }
+      me = [401, { error: "bounce", defect: "ended" }]; await p.evalJs(`document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); true`); await p.until(OUT, "sign in"); assert.equal(await p.evalJs(RCPT), false); await p.close();
+      // the header's own read is answered 401 while the RSVP is out: it lets the token go and says nothing, and the old answer isn't painted
+      let letMe, letPost; const gate = new Promise((r) => { letMe = r; }), post = new Promise((r) => { letPost = r; });
+      o = losingOffice({ next: [post] }); o.meGate = (n) => (n >= 3 ? gate.then(() => [401, { error: "bounce", defect: "ended" }]) : null); p = await open(o); await p.press(F_COME); await p.until(`document.querySelector("[data-rsvp-receipt]").dataset.kind === "pending"`, "on its way");
+      await p.evalJs(`window.__lens = 0; document.addEventListener("pm:lens", () => { window.__lens++; }); true`); letMe(); await p.until(`!localStorage.getItem("pm.oauth.token")`, "control: the header let it go"); await p.until("window.__lens === 1", "and says so, as a sign-out is said"); await p.until(OUT, "sign in");
+      letPost(); await new Promise((r) => setTimeout(r, 400)); assert.equal(await p.evalJs(RCPT), false, "the old answer isn't painted"); await p.close();
+      // let go of without a word (another tab signed out), and by keyboard: the answer isn't painted, the box doesn't stay on "sending", and the keyboard is on Sign in
+      let letPost4; const post4 = new Promise((r) => { letPost4 = r; }); o = losingOffice({ next: [post4] }); p = await open(o); await p.evalJs(`document.querySelector(${JSON.stringify(F_COME)}).focus({ focusVisible: true }); true`); await p.key("Enter"); await p.until(`document.querySelector("[data-rsvp-receipt]").dataset.kind === "pending"`, "on its way");
+      await p.evalJs(`localStorage.removeItem("pm.oauth.token"); true`); letPost4(); await p.until(OUT, "sign in, not an answer and not 'sending' for good"); assert.equal(await p.evalJs(RCPT), false); await p.until(`document.activeElement.matches("[data-rsvp-signin]")`, "the keyboard is on Sign in"); await p.close();
+      // the keyboard is on "Take back" when the sign-in ends: the button goes, and the keyboard goes to Sign in
+      o = losingOffice({ on: [N_ADA] }); p = await open(o); await p.evalJs(`document.querySelector(${JSON.stringify(F_BTNS)}).focus({ focusVisible: true }); localStorage.removeItem("pm.oauth.token"); document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); true`);
+      await p.until(`document.activeElement.matches("[data-rsvp-signin]")`, "the keyboard is on Sign in, from a button that's gone"); await p.close();
+      // …and with a finger, nothing is moved
+      let letPost5; const post5 = new Promise((r) => { letPost5 = r; }); o = losingOffice({ next: [post5] }); p = await open(o); await p.tap(F_COME); await p.until(`document.querySelector("[data-rsvp-receipt]").dataset.kind === "pending"`, "on its way"); await p.evalJs(`localStorage.removeItem("pm.oauth.token"); true`); letPost5(); await p.until(OUT, "sign in"); assert.equal(await p.evalJs(`document.activeElement.matches("[data-rsvp-signin]")`), false); await p.close();
+      // a webhook typed before the sign-in ran out comes back, once; the page says what changing one costs before anybody presses
+      o = losingOffice(); p = await open(o); assert.match(await p.evalJs(`document.querySelector("[data-rsvp-experimental]").textContent.replace(/\\s+/g, " ")`), /one webhook for each resident, for all their events: a different address here replaces the old one, and its secret/);
+      await p.evalJs(`(() => { const t = localStorage.getItem("pm.oauth.token"); document.querySelector('[data-rsvp-form] [name="url"]').value = "https://hooks.example.net/typed"; document.querySelector('[data-rsvp-form] [name="budget"]').value = "9"; localStorage.removeItem("pm.oauth.token"); document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); window.__tok = t; window.__f = window.fetch; window.fetch = () => new Promise(() => {}); return true; })()`);
+      await p.until(OUT, "sign in"); await p.press("[data-rsvp-signin]"); const TYPED = `sessionStorage.getItem("pm.rsvp-typed:${COMING}")`; assert.deepEqual(JSON.parse(await p.evalJs(TYPED)), { url: "https://hooks.example.net/typed", budget: "9" });
+      await p.evalJs(`document.querySelector("[data-rsvp-form]").reset(); document.querySelector("[data-rsvp-experimental]").open = false; delete window.fetch; window.fetch = window.__f; localStorage.setItem("pm.oauth.token", window.__tok); document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: ["${N_ADA}"] } })); true`);
+      await p.until(`document.querySelector('[data-rsvp-form] [name="url"]').value === "https://hooks.example.net/typed" && document.querySelector('[data-rsvp-form] [name="budget"]').value === "9" && document.querySelector("[data-rsvp-experimental]").open`, "back as it was typed"); assert.equal(await p.evalJs(TYPED), null, "and kept no longer"); await p.close();
+      // the hour simply runs out while the RSVP is on its way: the token is still theirs, and so is the answer
+      let letPost3; const post3 = new Promise((r) => { letPost3 = r; }); o = losingOffice({ next: [post3] }); p = await open(o); await p.press(F_COME); await p.until(`document.querySelector("[data-rsvp-receipt]").dataset.kind === "pending"`, "on its way");
+      await p.evalJs(`(() => { const t = JSON.parse(localStorage.getItem("pm.oauth.token")); t.obtained -= 7200e3; localStorage.setItem("pm.oauth.token", JSON.stringify(t)); return true; })()`); letPost3(); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "their answer"); await p.close();
+      // …the host's box the same
+      let letMe2, letPost2; const gate2 = new Promise((r) => { letMe2 = r; }), post2 = new Promise((r) => { letPost2 = r; }); let n = 0;
+      const office = (path) => path === "/api/me" ? (++n >= 3 ? gate2.then(() => [401, { error: "bounce", defect: "ended" }]) : [200, { handles: ["readerkeeper-test"] }]) : path === `/api/calendar/${COMING}` ? [200, { event: eventOf(COMING) }] : path === "/api/household" ? post2.then(() => [200, { did: "cancel-event", result: { receipt: "cancelled: invented" } }]) : null;
+      p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office }); await p.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's box"); await p.evalJs(`document.querySelector("[data-host-text]").value = "Bring a lamp (invented)."; true`); await p.press("[data-host-cancel]"); await p.evalJs(`document.querySelector("[data-host-yes]").focus({ focusVisible: true }); true`); await p.key("Enter"); await p.until(`document.querySelector("[data-host-receipt]").dataset.kind === "pending"`, "on its way");
+      letMe2(); await p.until(`!localStorage.getItem("pm.oauth.token")`, "let go"); letPost2(); await p.until(`document.querySelector("[data-host]")?.hidden ?? document.querySelector("[data-host-receipt]").closest("section").hidden`, "the host's box closes"); assert.equal(await p.evalJs(`document.querySelector("[data-host-receipt]").textContent.includes("cancelled: invented")`), false); await p.until(`document.activeElement.matches("[data-rsvp-signin], [data-auth-signin]")`, "the keyboard is on a Sign in"); await p.close();
+      // …and let go of without a word there too: the box closes, not "cancelling" for good
+      let letPost6; const post6 = new Promise((r) => { letPost6 = r; }); const quiet = (path) => path === "/api/me" ? [200, { handles: ["readerkeeper-test"] }] : path === `/api/calendar/${COMING}` ? [200, { event: eventOf(COMING) }] : path === "/api/household" ? post6.then(() => [200, { did: "cancel-event", result: { receipt: "cancelled: invented" } }]) : null;
+      p = await openEvent(b, base, COMING, { width, height, mobile, token: C_TOKEN, office: quiet }); await p.until(shown(`document.querySelector("[data-host-cancel]")`), "the host's box"); await p.press("[data-host-cancel]"); await p.press("[data-host-yes]"); await p.until(`document.querySelector("[data-host-receipt]").dataset.kind === "pending"`, "on its way");
+      await p.evalJs(`localStorage.removeItem("pm.oauth.token"); true`); letPost6(); await p.until(`document.querySelector("[data-host-receipt]").closest("section").hidden`, "the host's box closes"); assert.equal(await p.evalJs(`document.querySelector("[data-host-receipt]").textContent.includes("cancelled: invented")`), false); await p.close();
     } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
   });
 

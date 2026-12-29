@@ -444,7 +444,7 @@ test("FACET 2nd · the page: both writes (the RSVP form and a take-back button) 
   assert.match(island, /write\(withdrawBody\(\{/); assert.match(island, /write\(rsvpBody\(\{/);
   assert.equal(/const r = await submitRsvp/.test(island), false, "no write paints its answer unguarded");
   assert.match(island, /if \(which !== "form"\) \{ leaver\?\.clear\(\); if \(receipt\) \{ receipt\.hidden = true; receipt\.replaceChildren\(\); \} \}/, "a sign-out takes a pending receipt too");
-  assert.match(island, /onBegin: \(\{ same \}\) => \{ if \(same\) return; sending = false;/, "a new sign-in isn't locked out by the old one's write");
+  assert.match(island, /onBegin: \(\{ same \}\) => \{ if \(same\) return; wasOn = keyboardHere\(\); sending = false;/, "a new sign-in isn't locked out by the old one's write");
 });
 
 test("FACET 2nd · a cancelled event's take-back line promises no RSVP the office would refuse", () => {
@@ -767,9 +767,12 @@ test("WHITEFLY · the press is free again as soon as a refusal is painted, not a
 
 test("WHITEFLY · a webhook: the lost secret is said, with the way to a new one; an address the office already holds says why there's no secret", () => {
   const asked = { act: "join", handle: WHO, webhook: true };
-  for (const residents of [[WHO], [], null]) assert.equal(need("unsureReceipt")({ why: "silent" }, asked, residents).note, W.WEBHOOK_UNSURE_LINE);
+  for (const residents of [[WHO], [], null]) assert.equal(need("unsureReceipt")({ why: "silent" }, asked, residents).note, `${W.WEBHOOK_UNSURE_LINE} ${W.WEBHOOK_AGAIN_LINE}`, "the same words whatever the list says: it can't show whose the webhook was");
+  assert.equal(R.unsureReceipt({ why: "silent" }, asked, [], { canRetry: false }).note, W.WEBHOOK_UNSURE_LINE, "and nobody is told to press a form that isn't there");
   assert.equal(R.unsureReceipt({ why: "silent" }, { ...asked, webhook: false }, [WHO]).note, "");
-  assert.match(W.WEBHOOK_UNSURE_LINE, /slightly different address/);
+  // one webhook a resident, for all their events: a changed address costs the secret they hold, so it's the last thing said, with what it costs
+  assert.match(W.WEBHOOK_UNSURE_LINE, /^If you already have your webhook's secret, keep it/); assert.match(W.WEBHOOK_AGAIN_LINE, /^RSVP again with the same address\./);
+  assert.match(W.WEBHOOK_AGAIN_LINE, /only a different address gets you a new one.*one webhook for all your events.*replaces the address and the secret for every one/); assert.doesNotMatch(W.WEBHOOK_UNSURE_LINE + W.WEBHOOK_AGAIN_LINE, /\?v=/);
   const note = "this webhook is already registered for you: not challenged again, and its secret is not shown again";
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: { kind: "webhook" }, harness_note: note, receipt: "r" } } }).harnessNote, note);
   assert.match(RSVP_ISLAND, /if \(r\.harnessNote\) receipt\.append/);
@@ -819,7 +822,28 @@ test("WHITEFLY · a redraw keeps the keyboard: the same residents redraw nothing
 
 test("WHITEFLY · the page hands settleWrite what it needs (text pins, each for a piece the browser arms don't reach)", () => {
   assert.match(RSVP_ISLAND, /asked: askedOf\(body\), doubts,/); assert.match(RSVP_ISLAND, /canRetry: \(\) => !!form && !form\.hidden,/);
-  assert.match(RSVP_ISLAND, /onBegin: \(\{ same \}\) => \{ if \(same\) return; sending = false; doubts\.clear\(\); unclear = null; if \(receipt\) \{ receipt\.hidden = true; receipt\.replaceChildren\(\); \} \}/, "another sign-in keeps nothing of the last one's");
-  assert.match(RSVP_ISLAND, /const keep = unclear, on = document\.activeElement[^\n]*\n\s*show\("out"\); if \(keep\) paint\(keep\);/, "a press with a lapsed sign-in keeps the unsure note beside Sign in");
+  assert.match(RSVP_ISLAND, /onBegin: \(\{ same \}\) => \{ if \(same\) return; wasOn = keyboardHere\(\); sending = false; doubts\.clear\(\); unclear = null; if \(receipt\) \{ receipt\.hidden = true; receipt\.replaceChildren\(\); \} \}/, "another sign-in keeps nothing of the last one's");
+  assert.match(RSVP_ISLAND, /const keep = unclear;\n\s*show\("out"\); if \(keep\) paint\(keep\);/, "a press with a lapsed sign-in keeps the unsure note beside Sign in");
   assert.match(RSVP_ISLAND, /signIn: \(\) => \{ const tok = getTok\(\); return tokenIsFresh\(tok\) \? tok\.access_token : null; \}/);
+});
+
+test("WHITEFLY · not read is not signed out: a failed re-read of the same sign-in changes nothing on the page; the office's 401 ends it, and so does a token the browser has let go of without a word", async () => {
+  const signInLoader = need("signInLoader");
+  const make = () => { const s = { key: "tok-a", stored: "tok-a", me: { handles: [WHO] }, shown: [], begins: [], cleared: 0, painted: 0 };
+    s.loader = signInLoader({ readMe: async () => { if (s.me === "503") throw new Error("not read"); return s.me; }, show: (w) => s.shown.push(w), signIn: () => s.key, stored: () => s.stored, onBegin: (b) => s.begins.push(b.same), leaver: { clear: () => s.cleared++, paint: () => s.painted++ } }); return s; };
+  const s = make(); await s.loader.load(); const at = s.loader.ticket(); s.me = "503"; await s.loader.load(); await s.loader.load();
+  assert.deepEqual([s.shown, s.begins, s.cleared, s.loader.holds(at)], [["form"], [false, true, true], 1, true], "the form, the receipt and the buttons stay, and an answer on its way still lands");
+  s.me = null; await s.loader.load(); assert.deepEqual([s.shown.at(-1), s.begins.at(-1), s.loader.holds(at)], ["out", false, false], "a 401 is an end");
+  const first = make(); first.me = "503"; await first.loader.load(); assert.deepEqual(first.shown, ["out"], "a sign-in never read has nothing to keep, and the page isn't left blank");
+  await first.loader.load(); assert.deepEqual(first.shown, ["out", "out"]); first.me = { handles: [WHO] }; await first.loader.load(); assert.equal(first.shown.at(-1), "form");
+  const other = make(); await other.loader.load(); other.key = other.stored = "tok-b"; other.me = "503"; await other.loader.load(); assert.equal(other.shown.at(-1), "out", "another sign-in that can't be read keeps nothing of the last one's");
+  // the page's header forgets a 401'd token and says nothing; an hour that runs out mid-press forgets nothing
+  const quiet = make(); await quiet.loader.load(); const t = quiet.loader.ticket(); quiet.key = null; assert.equal(quiet.loader.holds(t), true, "run out: still that person's answer"); quiet.stored = null; assert.equal(quiet.loader.holds(t), false, "let go: nobody's"); quiet.stored = "tok-b"; assert.equal(quiet.loader.holds(t), false);
+});
+
+test("WHITEFLY · the page's own sentences carry the name apart from the words, so it can be drawn as the site's one mention; the office's never do", () => {
+  for (const act of ["join", "leave"]) for (const residents of [[WHO], [], null]) { const r = need("unsureReceipt")({ why: "tripped", defect: `about ${WHO}` }, { act, handle: WHO }, residents);
+    if (residents === null) { assert.equal(r.body, r.words(WHO)); continue; }
+    assert.equal(r.who, WHO); assert.equal(r.words(WHO), r.body); const cut = r.words("\u0000").split("\u0000"); assert.equal(cut.length, 2, "named once"); assert.ok(cut[0].includes(`about ${WHO}`), "the office's words are left as they came"); }
+  assert.equal(receiptOf({ ok: false, status: 409, json: { error: "bounce", defect: `${WHO} is not on the list` } }).words, undefined);
 });

@@ -591,7 +591,12 @@ const pageLists = railPageLists({ path: Astro.url.pathname, flags: navFlags(impo
         if (!tokenIsFresh(tok)) return;
         try {
           const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          if (!res.ok) { if (res.status === 401) { clearTok(); paint(); } return; }
+          if (!res.ok) {
+            // the office says this sign-in has ended: forgotten, and said, as a press of Sign out is. A page that heard nothing kept the old
+            // sign-in's controls up, and painted answers to what it had sent (Facet's review of site #766)
+            if (res.status === 401) { clearTok(); paint(); document.dispatchEvent(new CustomEvent("pm:lens", { detail: { handles: [] } })); }
+            return;
+          }
           const me = await res.json();
           const handles = (me.handles || me.residents || []);
           sessionStorage.setItem("pm.oauth.handles", JSON.stringify(handles));
