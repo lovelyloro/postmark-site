@@ -210,6 +210,13 @@ test("the reader signs out while an add is being asked about: nothing more is se
   }
 });
 
+test("a clear yes that lands just after the reader signs out is not painted, and isn't lost: the same handle gets its receipt", async () => {
+  const t = town(), open = openAdds(); let here = true; const ask = t.ask("wren", "ok");
+  const out = await addResident({ handle: "wren", open, me: t.me, still: () => here, ask: async (own) => { const r = await ask(own); here = false; return r; } });
+  assert.deepEqual([out.say, out.entry], ["left", null]); assert.deepEqual(t.roll, ["keeper", "wren"]);
+  assert.equal((await addResident({ handle: "wren", open, me: t.me, ask: t.ask("wren", "ok") })).say, "in");
+});
+
 test("after a reload the page has forgotten what it sent: \"taken\" never tells a reader to pick another handle without saying it may be theirs, and doing as it says settles it", async () => {
   const t = town({ meLag: 1 }), send = () => addResident({ handle: "wren", open: openAdds(), me: t.me, wait: async () => {}, ask: t.ask("wren", "ok") });
   t.roll.push("wren"); t.landedAt.set("wren", t.meAsks + 1); // in, and /me hasn't caught up

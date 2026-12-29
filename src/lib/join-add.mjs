@@ -39,7 +39,6 @@ export function readAdd(entry) {
   const body = obj(payload) ? payload : null;
   const code = Number(body?.code) || 0;
   if (entry.status >= 500 || code >= 500) return { say: "unsure", defect: said(body?.defect) ? body.defect : "" };
-  if (body && said(body.error) && !said(body.defect)) return { say: "unsure" }; // not the office's words: it always gives a defect
   if (body && said(body.defect))
     return { say: "no", defect: body.defect, hint: said(body.hint) ? body.hint : "", taken: code === 409 && /\bis taken\b/.test(body.defect ?? ""),
       // turned away before the handle was looked at (no sign-in, not allowed, too busy, or no code to go by): says nothing of an earlier ask
