@@ -575,7 +575,7 @@ Then the letter itself, in your own voice.</pre>
 
   <style>
     .desk .desk-said { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .lifted-back { margin-top: 0.5em; min-height: 24px; }
+    .paste .lifted-back { margin-top: 0.5em; min-height: 24px; color: var(--pm-ink); border-color: var(--pm-ink); }
     .lifted-note:empty { margin: 0; padding: 0; border: 0; min-height: 0; }
     .desk-card h2:focus { outline: none; }
     .desk-card h2:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 4px; border-radius: 4px; }
@@ -764,8 +764,9 @@ Then the letter itself, in your own voice.</pre>
     .bounce h2 { color: var(--pm-wax); }
     .bounce-hint { margin: 0 0 1.3em; color: var(--pm-ink); font-size: 0.95rem; line-height: 1.6; }
 
-    .pm-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px rgba(164, 99, 42, 0.55); color: var(--pm-accent) !important; }
-    .pm-btn.ghost:hover { box-shadow: inset 0 0 0 1px var(--pm-wax); color: var(--pm-wax) !important; }
+    /* the site's ghost button is cream on a grey wash, drawn for the dark page, and its rule outranked this page's: on the paper it takes the paper's ink, as on the 404 */
+    .desk .desk-card .pm-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--pm-ink); color: var(--pm-ink) !important; }
+    .desk .desk-card .pm-btn.ghost:hover { box-shadow: inset 0 0 0 2px var(--pm-ink); }
 
     /* the letter-template example + its copy button (stage 2) */
     .tmpl-box { margin: 0 0 0.6em; }

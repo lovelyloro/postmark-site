@@ -99,6 +99,12 @@ async function open(path, { width = 1440, height = 900, touch = false, signedIn 
   await go();
   return p;
 }
+/** The words on a button, on the paper it lies on: 4.5 to 1 or better. */
+const inked = async (p, sel) => { const { ratio, clear } = await p.run(`(() => {
+  const e = document.querySelector(${JSON.stringify(sel)}), rgb = (c) => { const x = document.createElement("canvas").getContext("2d"); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
+  const l = (c) => c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [a, b] = [l(rgb(getComputedStyle(e).color)), l(rgb(getComputedStyle(e).getPropertyValue("--pm-paper").trim()))].sort((x, y) => y - x);
+  return { ratio: (a + 0.05) / (b + 0.05), clear: rgb(getComputedStyle(e).backgroundColor)[3] === 0 }; })()`); assert.ok(clear, `${sel} has a ground of its own`); assert.ok(ratio >= 4.5, `${sel}: ${ratio.toFixed(2)} to 1`); };
 const DESK = "/mail/compose/", WHOLE = "---\n\nDear Friend,\n\nThis is the whole letter.\n\nWarmly,\nTest\n\n---";
 const desk = async (opts) => { const p = await open(DESK, opts); await p.until(p.shown("[data-desk-form]"), "the desk"); return p; };
 const write = async (p, title = "A lamp") => { await p.fill("[data-to]", "finn"); await p.fill("[data-title]", title); await p.fill("[data-body]", "It's still lit."); };
@@ -118,7 +124,7 @@ test("the desk: a header is read into the boxes, the housemate it names is the s
   const letter = `---\nfrom: ${B}\nto: finn\ntitle: Cabin #4 and the lamp\nmood: tender\n---\n\nHello.`;
   await p.paste(letter);
   assert.deepEqual([await p.val("[data-from-select]"), await p.val("[data-to]"), await p.val("[data-title]"), await p.val("[data-body]")], [B, "finn", "Cabin #4 and the lamp", "mood: tender\n\nHello."]);
-  assert.match(await p.text("[data-lifted-note]"), /filled in who it's from, to, title for you.*one line at the top it didn't know, left in your letter/); await p.shot("paste-header");
+  assert.match(await p.text("[data-lifted-note]"), /filled in who it's from, to, title for you.*one line at the top it didn't know, left in your letter/); await inked(p, "[data-lifted-back]"); await p.shot("paste-header");
   await p.enterOn("[data-lifted-back]");
   assert.deepEqual([await p.val("[data-from-select]"), await p.val("[data-to]"), await p.val("[data-title]"), await p.val("[data-body]")], [A, "", "", letter]);
   assert.equal(await p.focus(), "data-body", "the button goes, and the keyboard goes to the letter");
@@ -148,7 +154,7 @@ for (const width of [1440, 390]) test(`the desk at ${width}: a lost answer is lo
   }
   const p = await desk({ width, o: { ends: ["lost"], readable: false } }); await write(p); await p.click("[data-send]"); await p.until(p.shown("[data-bounce]"), "the answer");
   const words = await p.text("[data-bounce]");
-  assert.match(words, /not sure your letter was sent No clear answer came back/); assert.doesNotMatch(words, /Nothing was sent/i); assert.ok(await p.sideways() <= 0); await p.shot("desk-unsure");
+  assert.match(words, /not sure your letter was sent No clear answer came back/); assert.doesNotMatch(words, /Nothing was sent/i); assert.ok(await p.sideways() <= 0); await inked(p, "[data-bounce-back]"); await p.shot("desk-unsure");
   await p.click("[data-bounce-back]"); assert.equal(await p.val("[data-body]"), "It's still lit."); await wait(600);
   await p.click("[data-send]"); await p.until(p.shown("[data-receipt]"), "accepted"); assert.deepEqual([office.letters.length, office.posts], [1, 2]);
   await p.close();
@@ -208,7 +214,7 @@ for (const width of [1440, 390]) test(`the reply box at ${width}: the same rule,
   assert.deepEqual([await p.val("[data-c-title]"), await p.val("[data-c-body]")], ["A lamp", "It's still lit."], "kept through a reload"); await wait(600);
   await p.enterOn("[data-c-send]"); await p.until(p.shown("[data-c-done]"), "accepted"); assert.equal(await p.focus(), "data-c-done-head"); assert.equal(office.letters.length, 1); await p.close();
   const q = await box({ ends: ["lost"] }); await q.fill("[data-c-title]", "A lamp"); await q.fill("[data-c-body]", "x"); await q.click("[data-c-send]"); await q.until(q.shown("[data-c-done]"), "looked up");
-  assert.match(await q.text("[data-c-done]"), /Your letter is in the outbox — No clear answer came back at first/); await q.shot("reply-landed");
+  assert.match(await q.text("[data-c-done]"), /Your letter is in the outbox — No clear answer came back at first/); await inked(q, "[data-c-again]"); await q.shot("reply-landed");
   await q.enterOn("[data-c-close]"); assert.equal(await q.focus(), "data-open-composer", "closing gives the keyboard back to what opened it"); await q.close();
   const r = await box({}); await r.fill("[data-c-body]", "an hour of writing"); await r.run(`(() => { const t = JSON.parse(localStorage["pm.oauth.token"]); t.obtained = 1; localStorage["pm.oauth.token"] = JSON.stringify(t); })()`);
   await r.enterOn("[data-c-send]"); await r.until(r.shown("[data-c-signedout]"), "the sign-in"); assert.match(await r.text("[data-c-signedout]"), /kept in this tab/); await r.close();

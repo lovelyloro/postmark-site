@@ -31,6 +31,8 @@ test("the town's own format is read as it always was", () => {
   assert.deepEqual(readPaste("to: finn\ntitle: Hi\n\nHello").fields, { to: "finn", title: "Hi" });
   assert.equal(readPaste("---\nto: finn\n---").body, "");
   assert.equal(readPaste("\uFEFF---  \nto: finn\n--- \nHi").body, "Hi", "a space after the dashes, or a mark before them, is still a header");
+  assert.equal(readPaste("\uFEFFto: finn\n\nHi").body, "Hi", "and before a bare one");
+  all("---\nto: finn---\n\nHi");
 });
 
 test("a title keeps its #, and quotes round a value come off", () => {

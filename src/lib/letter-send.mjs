@@ -51,7 +51,7 @@ const BOAT_MS = 12 * 3_600_000;   // 00:00 and 12:00 UTC
 const boatAfter = (ms) => (Math.floor(ms / BOAT_MS) + 1) * BOAT_MS;
 
 /** Whether the office is sure to know this try if it's sent again: no boat since, or still the same town day. */
-export const guarded = (t, now) => now + EDGE_MS < boatAfter(t.sent) || (townDay(t.sent) === townDay(now + EDGE_MS) && now >= t.sent);
+export const guarded = (t, now) => now + EDGE_MS < boatAfter(t.sent) || (townDay(t.sent) === townDay(now + EDGE_MS));
 
 // ── the office's answer ─────────────────────────────────────────────────────
 
@@ -90,7 +90,7 @@ export function triedKeeper({ store, now = Date.now }) {
   const get = (p) => {
     let l = mem.get(key(p)) ?? [];
     try { l = JSON.parse(store().getItem(key(p))) ?? []; } catch { /* memory, then */ }
-    return Array.isArray(l) ? l.filter((t) => good(t) && t.from === p.from && t.to === p.to) : [];
+    return Array.isArray(l) ? l.filter((t) => good(t)) : [];
   };
   const put = (p, l) => {
     const kept = l.slice(-KEPT);

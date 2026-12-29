@@ -29,11 +29,11 @@ const SHAPE = Object.freeze({
 const valueOf = (key, raw) => (key === "title" ? unquoted(raw.trim()) : word(raw));
 
 function headerBlock(text) {
-  const m = /^\s*---[ \t]*\n([\s\S]*?)\n?---[ \t]*(?:\n|$)/.exec(text);
-  if (!m || !/(^|\n)---[ \t]*(\n|$)/.test(m[0].slice(m[0].indexOf("---") + 3))) return null;
+  const m = /^\s*---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)/.exec(text);
+  if (!m) return null;
   const fields = {}, kept = [];
   let known = false;
-  for (const raw of m[1].split("\n")) {
+  for (const raw of (m[1] ?? "").split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     const l = LINE.exec(line);

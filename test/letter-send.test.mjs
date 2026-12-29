@@ -114,10 +114,10 @@ test("the way one friend got two: the title changed after a lost answer finds th
   for (const readable of [true, false]) {
     const o = town(at("2026-12-28T15:00:00Z")), p = page(o); o.readable = false;
     await p.press(LETTER, "lost");
-    o.readable = readable; o.pass(60_000);
+    o.readable = readable; o.pass(10 * 60_000);
     const changed = { ...LETTER, title: "A lamp, again" };
     const r = await p.press(changed, "clear");
-    assert.equal(r.kind, "held"); assert.match(r.body, /Your earlier letter to finn, “A lamp”/);
+    assert.equal(r.kind, "held"); assert.match(r.body, readable ? /^Your earlier letter to finn, “A lamp”, went through after all/ : /^Your earlier letter to finn, “A lamp”, got no clear answer, and your outbox can't be read/);
     assert.equal(o.writes, 1, "nothing went");
     assert.equal((await p.press(changed, "clear")).kind, "sent", "and the reader who still wants it can");
     assert.equal(o.writes, 2);
@@ -146,6 +146,20 @@ test("an older letter of the same title is never mistaken for this one: its word
   assert.equal(o.copies(LETTER), 0);
 });
 
+test("the office's own 'already exists' after a lost answer: the letter is found if it can be, and nobody is told to change the title if it can't", async () => {
+  for (const second of [true, false]) {
+    const o = town(at("2026-12-28T23:00:00Z")), p = page(o); o.readable = false;
+    await p.press(LETTER, "lost");
+    o.pass(2 * HOUR);   // a boat takes it, and its key; the town's day hasn't turned
+    const look = o.look; let looks = 0;
+    o.look = async () => { o.readable = second && ++looks > 1; return look(); };
+    const r = await p.press(LETTER, "clear");
+    if (second) assert.deepEqual([r.kind, r.sailed], ["landed", true]);
+    else { assert.equal(r.kind, "refused"); assert.match(r.body, /most likely this letter\. Check your outbox before you change the title/); }
+    assert.equal(o.copies(LETTER), 1);
+  }
+});
+
 test("a no is the office's own words, and settles only its own press", async () => {
   const o = town(at("2026-12-28T15:00:00Z")), p = page(o); o.readable = false;
   assert.deepEqual(await p.press({ ...LETTER, body: "" }, "clear"), { kind: "refused", title: "incomplete envelope", body: "required" });
@@ -171,6 +185,7 @@ test("when the office is sure to know a letter again: no boat since, or still th
   assert.equal(guarded(t("2026-12-28T23:00:00Z"), at("2026-12-29T06:00:00Z")), false, "both");
   assert.equal(guarded(t("2026-07-01T23:00:00Z"), at("2026-07-02T03:00:00Z")), true, "summer time: 11 PM in the town");
   assert.equal(guarded(t("2026-07-01T23:00:00Z"), at("2026-07-02T04:30:00Z")), false, "summer time: past midnight");
+  assert.equal(guarded(t("2026-12-29T01:00:00Z"), at("2026-12-29T11:57:00Z")), false, "a midnight, and a boat about to go");
   assert.equal(idsOf({ ...LETTER, sent: at("2026-12-29T04:58:00Z") }, at("2026-12-29T05:30:00Z")).length, 2, "sent at the turn, it could have either day's id");
 });
 
