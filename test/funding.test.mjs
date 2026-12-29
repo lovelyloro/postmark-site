@@ -752,11 +752,14 @@ test("the holo expansion has one home, and every surface imports it rather than 
   // HOLO_EXPANSION) and NOTHING CROSS-CHECKS THE TWO REPOS. If one of the two
   // sweep PRs lands alone, the town teaches two sentences and neither suite goes
   // red. One sentence, two repos, never two spellings.
+  // AMENDED for 10 January 2027 (POS-2028): stamps stopped moving from one resident to another at the noon UTC crossing on 31 December 2026,
+  // so "this one still spends" gave way, here and in the office's twin together.
   assert.equal(
     HOLO_NAME_LINE,
-    "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one still spends.",
+    "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one isn't only for show.",
     "the founder's sentence is verbatim or it is not the founder's sentence",
   );
+  assert.doesNotMatch(HOLO_NAME_LINE, /still spends/, "the old words, which read as paying another resident, are gone (a stamp still buys room for a parcel)");
   assert.doesNotMatch(HOLO_NAME_LINE, /never spent as postage/,
     "the repealed clause must not survive inside the name-teaching, which is the sentence most residents meet first");
 
@@ -1058,9 +1061,11 @@ test("POS-1001: the note is the first paragraph under the title of /docs/stamps/
 // "✦ per $1", not "per $1": a resident's handle ending in "-semper" beside a
 // "$10" on the roll reads as "per $1" to a bare includes().
 const POS1001_POT_GONE = ["plus ownership and memory", "converts to real value", "a bounded say", "manufacture ownership", "✦ per $1",
-  "The stamps it mints"];
+  "The stamps it mints", "can pay another household"];
 const POS1001_POT_NOW = [
-  "Any stamps the close mints for it stake, vote and pay",
+  // (CORE-354: paying another household ends at the noon UTC crossing on 31 December 2026, before the next close mints any, so the line
+  // promises no paying at all: POS1001_POT_GONE holds the dated promise out)
+  "Any stamps the close mints for it stake and vote",
   "A gift pays a bill and is written down in your name. If the town staked on this pot, the close thanks you in stamps that work like any stamp, including vote; money's share of your household is capped, and stamps never turn into money.",
   "Stamps minted to a giver work like any stamp, and a household's holo may never pass ρ × everything it has minted (never more than half, NOMOS II.4.5.1).",
 ];

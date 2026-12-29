@@ -179,8 +179,11 @@ test("the consent line sits ABOVE the address, and the full terms below it", () 
   // <em>stake, vote and pay</em>." and this asserted only "stake, vote and
   // pay". A gift mints stamps only if the town staked on the pot, so the line
   // now says "any stamps the close mints", and this asserts the whole sentence.)
-  assert.ok(consent.includes("Any stamps the close mints for it <em>stake, vote and pay</em>."),
+  // (CORE-354, after CORE-347: stamps stop moving between households after the noon UTC crossing on 31 December 2026, and the pots close
+  // on the 1st, so stamps a close still to come mints can never pay another household. The line says they stake and vote, and stops.)
+  assert.ok(consent.includes("Any stamps the close mints for it <em>stake and vote</em>."),
     "the consent line says what any stamps the close mints actually do");
+  assert.doesNotMatch(consent, /pay another household|and pay<|31 December/, "and never that they can pay: they come after the last crossing that carries a payment");
   assert.equal(consent.includes("The stamps it mints"), false,
     "and no longer says every gift mints stamps");
   // AMENDED 2026-10-02 (Wright's visual review of #213): the lead drops "money's

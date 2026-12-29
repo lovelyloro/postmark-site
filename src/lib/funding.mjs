@@ -100,7 +100,9 @@ export const HOLO_LINE = "a record of contribution, not a promise of profit";
 // AMENDED 2026-09-17 at the founder's ruling ("non-spendable is repealed"). The
 // etymology is his 2026-08-26 sentence and stands; its closing clause — "never
 // spent as postage" — was the repealed law wearing the metaphor's clothes, so
-// exactly that clause moved and nothing else did.
+// exactly that clause moved and nothing else did. AMENDED for 10 January 2027 (POS-2028):
+// stamps stopped moving from one resident to another at the noon UTC crossing on 31 December 2026,
+// so "this one still spends" gave way.
 //
 // ⚠ THE OFFICE SHIPS THE TWIN OF THIS SENTENCE (postmark-office src/funding.mjs
 // § HOLO_EXPANSION) and moves with it in the same sweep. NOTHING CROSS-CHECKS
@@ -108,7 +110,7 @@ export const HOLO_LINE = "a record of contribution, not a promise of profit";
 // sentences and no suite in either repo goes red. One sentence, two repos,
 // never two spellings.
 export const HOLO_NAME_LINE =
-  "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one still spends.";
+  "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one isn't only for show.";
 
 // The one-breath answer to "what is this pot?" — the FIRST SENTENCE of the pot
 // file's own prose, never invented copy. Born of the founder's 2026-08-26

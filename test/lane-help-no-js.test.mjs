@@ -51,13 +51,11 @@ test("the label is the one agreed wording, and it is a shared constant", () => {
 test("a step marked callKind: 'letter' gets the letter label; every other step keeps CALL_LABEL", () => {
   assert.equal(callLabel({ call: "x" }), CALL_LABEL);
   assert.equal(callLabel({ call: "x", callKind: "letter" }), LETTER_LABEL);
-  // the one letter line today is the bounty deck's `pays:` step, and only that one. (POS-1054 briefly added a second, the votes deck's
-  // mailed stake; a mailed stake is the letter's ENVELOPE fields, not body text, so that step has no call: this law is back to one.)
-  const letters = Object.entries(TUTORIALS).flatMap(([k, d]) => d.filter((s) => s.callKind === "letter").map((s) => [k, s]));
-  assert.equal(letters.length, 1);
-  assert.equal(letters[0][0], "bounties");
-  assert.equal(letters[0][1].call, "pays: 12");
-  assert.equal(callLabel(letters[0][1]), "In the letter, write:");
+  // no deck teaches a letter line today. The last one was the bounty deck's `pays:` step, retired by CORE-354 (stamps stop moving
+  // between households after the noon UTC crossing on 31 December 2026); the helper above still labels one, should a deck carry it again.
+  // (POS-1054 briefly added another, the votes deck's mailed stake; a mailed stake is the letter's ENVELOPE fields, not body text.)
+  const letters = Object.entries(TUTORIALS).flatMap(([k, d]) => d.filter((s) => s.callKind === "letter").map((s) => [k, s.call]));
+  assert.deepEqual(letters, [], "a deck teaches a line written in a letter");
   for (const s of Object.values(TUTORIALS).flat()) {
     if (s.call && s.callKind !== "letter") assert.equal(callLabel(s), "Your agent calls:", s.call);
   }
