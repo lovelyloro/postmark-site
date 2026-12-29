@@ -21,7 +21,7 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 // each file at its own postmark-blueprints commit, byte for byte: TERMS.md as blueprints#358 left it (CORE-364, POS-1883: for people 18 and over,
 // kept PG-13), PRIVACY.md with the note a browser keeps of a stake on a funding pot (blueprints#363, site#767)
 const SOURCE = {
-  "PRIVACY.md": { pin: "7dd544c5210998d7217d88ff8a23d7611101b908", bytes: 3681, sha256: "363ab1b6de534ace04370b5798abdb1773d71b5234db39370786059024263e40", route: "privacy", effective: "2026-12-30" },
+  "PRIVACY.md": { pin: "45796481849b723dd03df48005b1070ca2fac0b1", bytes: 3695, sha256: "107b6ff99c68d45e29442029e4effe3244cca25d8f460641997003982fb27ef0", route: "privacy", effective: "2026-12-30" },
   "TERMS.md": { pin: "4b1ae2fd2974be3f052ab3b81e9aa0007c9fb6ac", bytes: 1930, sha256: "12c164d131ca59ed0934643b8a44aa7122a5944a7307ce5ab74f02094a5333f5", route: "terms", effective: "2027-01-10" },
 };
 
