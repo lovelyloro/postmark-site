@@ -89,7 +89,7 @@ test("2 · a retired pot keeps its page, from its newest month, with the earlier
 
 test("3 · the page tells a giver by what the pot's file says, and never calls a retired pot a draft", () => {
   for (const [file, says] of [["open", RETIRED_GIFT_SAYS], ["closed", RETIRED_CLOSED_SAYS], [undefined, RETIRED_CLOSED_SAYS]]) assert.equal(retiredSays(toPot(ROW({ file_status: file }))), says, `the file says ${file}`);
-  assert.equal(RETIRED_CLOSED_SAYS, "This pot has retired and its stakes have gone home. It takes no more dollars. If you've just sent some, write to the Postmaster.");
+  assert.equal(RETIRED_CLOSED_SAYS, "This pot has retired and its stakes have gone home. It takes no more dollars. If you've just sent some, write to the Postmaster and say which other pot you'd like it in. If we don't hear from you in two weeks, we send it back.");
   const PAGE = readFileSync(join(ROOT, "town", "pages", "fund", "[pot].astro"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(RETIRED_GIFT_SAYS, "This pot has retired and its stakes have gone home. A gift that reaches it now can still be recorded, but it earns no thank-you stamps.", "the office's own sentences (its src/funding.mjs § retiredSays), word for word");
   assert.match(PAGE, /const retired = isRetired\(pot\);/);
