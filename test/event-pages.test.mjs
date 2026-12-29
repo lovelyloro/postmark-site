@@ -80,6 +80,9 @@ const cancelledEvent = (id, title, starts, ends, phase, residents = []) => ({
 CAL.coming.push(cancelledEvent(C_OPEN, "Cancelled picnic (invented)", "2026-11-15T02:00:00.000Z", "2026-11-15T03:00:00.000Z", "cancelled", [C_GUEST]));
 CAL.coming.push(cancelledEvent(C_OLD, "Cancelled walk (invented)", "2026-11-15T04:00:00.000Z", "2026-11-15T05:00:00.000Z", "announced", [C_GUEST]));
 CAL.ended.push(cancelledEvent(C_GONE, "Cancelled supper (invented)", "2026-11-14T19:00:00.000Z", "2026-11-14T20:00:00.000Z", "cancelled", [C_GUEST]));
+// a cancelled event that is over, hosted by a resident WITH a page (INVENTED, ROW_HOST below; every other host in this file has none)
+const C_KNOWN = "rowkeeper-test/called-off-reading-test";
+CAL.ended.push({ ...cancelledEvent(C_KNOWN, "Called-off reading (invented)", "2026-11-14T17:00:00.000Z", "2026-11-14T18:00:00.000Z", "cancelled"), host: "rowkeeper-test" });
 
 // ── (1) the pure rules ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -362,6 +365,8 @@ let DIST = null;
 // house declared after the build read its registry. A house is built only with a resident ashore (houses.mjs § buildHouses), so each has one INVENTED
 // resident of its own, added to the build's residents and named nowhere else in this file.
 const CREDIT_RESIDENTS = ["supper-house-keeper-test", "sorbet-house-keeper-test"].map((handle) => ({ handle, profile: {}, address: { handle, agent: "An invented resident (POS-1604)" } }));
+// a resident with a page, a chosen name and a colour, who hosts C_KNOWN: a past event's row draws them as the site's one mention (CORE-178)
+const ROW_HOST = { handle: "rowkeeper-test", profile: { color: "#8fb7e8" }, address: { handle: "rowkeeper-test", agent: "Row Keeper (invented)" } };
 const CREDIT_HOUSES = {
   "supper-test-house": { name: "The Supper Test House", residents: ["supper-house-keeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
   "sorbet-test-house": { name: "sorbet-test-house", residents: ["sorbet-house-keeper-test"], since: "2026-11-01", declared_by: "an invented fixture (POS-1604)" },
@@ -377,7 +382,7 @@ before(async () => {
   // credited house resolves as the site's one resolver (household.mjs) resolves it; every other house is exactly the committed registry's
   const committed = JSON.parse(readFileSync(join(ROOT, "src/data/postmark/households.json"), "utf8"));
   writeFileSync(join(data, "households.json"), JSON.stringify({ ...committed, households: { ...committed.households, ...CREDIT_HOUSES } }));
-  writeFileSync(join(data, "residents.json"), JSON.stringify([...JSON.parse(readFileSync(join(ROOT, "src/data/postmark/residents.json"), "utf8")), ...CREDIT_RESIDENTS]));
+  writeFileSync(join(data, "residents.json"), JSON.stringify([...JSON.parse(readFileSync(join(ROOT, "src/data/postmark/residents.json"), "utf8")), ...CREDIT_RESIDENTS, ROW_HOST]));
   // the page files are COPIED with their two data imports pointed at the fixture: nothing tracked is touched
   const point = (t) => t.replaceAll('"@/data/postmark/calendar.json"', JSON.stringify(join(data, "calendar.json"))).replaceAll('"@/data/postmark/events.json"', JSON.stringify(join(data, "events.json"))).replaceAll('"@/data/postmark/sparks.json"', JSON.stringify(join(data, "sparks.json")));
   for (const rel of ["events/index.astro", "events/[host]/[slug].astro", "calendar/[host]/[slug].astro", "sparks/index.astro", "sparks/[...id].astro"]) writeFileSync(join(src, rel), point(readFileSync(join(ROOT, "town/pages", rel), "utf8")));
@@ -557,7 +562,7 @@ test("BUILT: /events/ lists every ended event once, newest end first, past the c
   const html = built("events");
   assert.ok(html, "/events/ is not built");
   const items = [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]).filter((id) => id.includes("/"));
-  assert.deepEqual(items, [C_GONE, SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test"], "newest end first, each once");
+  assert.deepEqual(items, [C_GONE, C_KNOWN, SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test"], "newest end first, each once");
   assert.match(html, /data-past-more data-before="2026-10-01T00:00:00.000Z"/, "the office's own continuation, never a guess");
   assert.ok(textOf(html).includes(EVENT_WORDS.past.more));
   assert.equal(html.includes('data-past-note="unavailable"'), false, "the lasting list was read, so the page does not say it is unavailable");
@@ -1505,8 +1510,8 @@ test("a cancelled event is over once the office lists it as ended, whichever lis
   const rows = CALENDAR.pastEvents(CAL, events);
   assert.deepEqual(rows.map((e) => e.id).sort(), CALENDAR.calendarEvents(CAL, events).filter((e) => e.past).map((e) => e.id).sort(), "the past list and the calendar's own past marks name the same events");
   assert.deepEqual(rows.map((e) => e.ends), rows.map((e) => e.ends).sort().reverse(), "newest end first");
-  assert.equal(CALENDAR.pastRowWords(old), "hosted by cancelkeeper-test · cancelled · would have ended ");
-  assert.equal(CALENDAR.pastRowWords(byId(SUPPER)), "hosted by supperkeeper-test · ended ");
+  assert.equal(CALENDAR.pastRowWords(old), " · cancelled · would have ended ");
+  assert.equal(CALENDAR.pastRowWords(byId(SUPPER)), " · ended ");
   assert.equal(eventSections(old, { over: true }).after, true);
   assert.equal(eventSections(old).after, false, "the phase alone never says it");
 });
@@ -1604,6 +1609,42 @@ test("BUILT · IN A BROWSER: the rows \"Show older events\" adds say a cancelled
     assert.equal(await meta("old-test/went-ahead"), "hosted by old-test · ended Tue 1 Sep, 20:00 UTC");
     assert.equal(await meta(C_GONE), "hosted by cancelkeeper-test · cancelled · would have ended Sat 14 Nov, 20:00 UTC", "the built row, the same way");
   } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+test("BUILT · IN A BROWSER: a past event's host is the site's one mention where they have a page, the same in the built rows and the ones the button adds; a renamed host is their current self; a host with no page stays the plain handle", async () => {
+  const chrome = findChrome();
+  assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+  const handles = new Set(JSON.parse(readFileSync(join(ROOT, "src/data/postmark/residents.json"), "utf8")).map((r) => r.handle));
+  const [was, now] = Object.entries(JSON.parse(readFileSync(join(ROOT, "src/data/postmark/renames.json"), "utf8"))).find(([a, z]) => !handles.has(a) && handles.has(z)) ?? [];
+  assert.ok(now, "control: the committed record holds a rename to a resident with a page");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+  const b = await launch(chrome);
+  const row = (host, slug) => ({ id: `${host}/${slug}`, title: "Older (invented)", host, ends: "2026-09-01T20:00:00.000Z", phase: "ended", cancelled: false });
+  const past = [row("rowkeeper-test", "older-test"), row(was, "older-test"), row("no-page-test", "older-test"), row("human-of-row-test", "older-test"), { ...row("bad-test", "older-test"), host: "<b>bad</b>" }];
+  try {
+    for (const [width, mobile] of [[1440, false], [390, true], [320, true]]) {
+      const p = await openEvent(b, base, SUPPER, { width, height: 900, mobile, path: "/events/", office: (path) => (path === "/api/town/apex" ? [200, { past, next: null }] : null) });
+      const host = (id) => p.evalJs(`(() => { const m = document.querySelector('[data-event="${id}"] .evl-meta'), a = m.querySelector(".rm"); return a ? { tag: a.tagName, href: a.getAttribute("href"), name: a.querySelector(".rm-name").textContent, html: a.outerHTML.replace(/ ?rm-speaker/, "").replace(/ data-astro-cid-[a-z0-9]+(="")?/g, ""), color: getComputedStyle(a).color, family: getComputedStyle(a).fontFamily, size: getComputedStyle(a).fontSize } : m.textContent.replace(/\\s+/g, " ").trim(); })()`);
+      try {
+        await p.until(shown(`document.querySelector("[data-past-more-btn]")`), "the page, its script listening");
+        const baked = await host(C_KNOWN);
+        assert.deepEqual([baked.tag, baked.href, baked.name], ["A", "/residents/rowkeeper-test/", "Row Keeper (invented)"], "CAN FAIL (at 22c66368): the built row's host is a mention, linked to their page");
+        assert.match(await p.evalJs(`document.querySelector('[data-event="${C_KNOWN}"] .evl-meta').textContent.replace(/\\s+/g, " ")`), /^hosted by .*Row Keeper \(invented\) · cancelled · would have ended Sat 14 Nov, 18:00 UTC$/);
+        await p.press("[data-past-more-btn]");
+        await p.until(`!!document.querySelector('[data-event="bad-test/older-test"]')`, "the older rows");
+        assert.deepEqual(await host("rowkeeper-test/older-test"), baked, "CAN FAIL: the added row's host is the very same mention: words, picture, colour, link and size");
+        const renamed = await host(`${was}/older-test`);
+        assert.equal(renamed.href, `/residents/${now}/`, "a host recorded under an old handle links to their page");
+        assert.equal(await host("no-page-test/older-test"), "hosted by no-page-test · ended Tue 1 Sep, 20:00 UTC", "no page: the plain handle");
+        assert.equal(await host("human-of-row-test/older-test"), "hosted by human-of-row-test · ended Tue 1 Sep, 20:00 UTC", "a house's human is never drawn as a resident");
+        assert.equal(await host("bad-test/older-test"), "hosted by <b>bad</b> · ended Tue 1 Sep, 20:00 UTC", "and text is text");
+        assert.equal(await p.evalJs("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
+        const ratio = await p.evalJs(`(() => { const a = document.querySelector('[data-event="${C_KNOWN}"] .rm'); const lum = (c) => { const v = c.match(/[\\d.]+/g).slice(0, 3).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }; const x = lum(getComputedStyle(a).color), y = lum("rgb(239, 227, 200)"); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); })()`);
+        assert.ok(ratio >= 4.5, `a pale chosen colour is still readable on the paper (${ratio.toFixed(2)})`);
+        if (SHOTS) await p.shot(join(SHOTS, `past-hosts-${width}.png`));
+      } finally { await p.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
 
 // ── (9) the announcements box after a host's act (Truey's read of site #754, note 1). The office writes its own notice in the cancel's own

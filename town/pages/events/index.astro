@@ -9,14 +9,20 @@
 // next page when the reader presses the button.
 import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
 import PageFreshness from "@/components/PageFreshness.astro";
+import ResidentMention from "@/components/ResidentMention.astro";
 import calendar from "@/data/postmark/calendar.json";
 import eventsData from "@/data/postmark/events.json";
+import residents from "@/data/postmark/residents.json";
 import { EVENT_WORDS, eventHref, pastEvents, pastRowWords, utcText } from "@/lib/calendar.mjs";
+import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
 
 // a cancelled event whose time has passed is here too, and its row says it was cancelled (calendar.mjs § isOver, pastRowWords)
 const ended = pastEvents(calendar, eventsData);
 const read = eventsData?.past?.read ?? "absent";
 const next = eventsData?.past?.next ?? null;
+// Each row's host is the site's one resident mention (CORE-178), as on the event's card. The rows "Show older events" adds draw it in the browser
+// from the build's own public faces and renames, carried on the button's line only where there is an older page to ask for.
+const faces = next ? publicFaces(residents.map((r) => r.handle)) : null;
 ---
 <PostmarkLayout
   door={{ mcp: 'town { read: "calendar", args: { past: true } }', get: "/api/town/apex?read=calendar" }}
@@ -39,7 +45,7 @@ const next = eventsData?.past?.next ?? null;
           {ended.map((e) => (
             <li class="evl-item pm-paper" data-event={e.id}>
               <a class="evl-title" href={eventHref(e.id)}>{e.title}</a>
-              <span class="evl-meta">{pastRowWords(e)}<time datetime={e.ends} title={`${e.ends} (UTC)`}>{utcText(e.ends)}</time></span>
+              <span class="evl-meta">hosted by <ResidentMention handle={e.host} />{pastRowWords(e)}<time datetime={e.ends} title={`${e.ends} (UTC)`}>{utcText(e.ends)}</time></span>
             </li>
           ))}
         </ol>
@@ -47,7 +53,7 @@ const next = eventsData?.past?.next ?? null;
       : read === "office" && <p class="evl-note pm-paper" data-past-note="none">{EVENT_WORDS.past.none}</p>}
 
     {next && (
-      <p class="evl-more" data-past-more data-before={next.before ?? ""}>
+      <p class="evl-more" data-past-more data-before={next.before ?? ""} data-faces={JSON.stringify(faces)} data-aliases={JSON.stringify(mentionAliases)}>
         <span class="soft">{EVENT_WORDS.past.more}</span>
         <button type="button" class="evl-btn" data-past-more-btn hidden>Show older events</button>
       </p>
@@ -58,15 +64,20 @@ const next = eventsData?.past?.next ?? null;
 
   <script>
     // Older events, from the office's own continuation: the button asks `before` exactly as the office served it, and what it draws
-    // is text. A refusal or a failure says so and leaves the list as it was.
+    // is text, but for the host, who is the site's one resident mention. A refusal or a failure says so and leaves the list as it was.
     import { eventHref, pastRowWords, utcText } from "@/lib/calendar.mjs";
     import { officeBase } from "@/lib/auth.mjs";
+    import { identityProvider } from "@/lib/resident-identity.mjs";
     const more = document.querySelector("[data-past-more]");
     const btn = more?.querySelector("[data-past-more-btn]");
     const list = document.querySelector("[data-past-list]");
     if (more && btn) {
       btn.hidden = false;
       let before = more.dataset.before;
+      const readJson = (attr) => { try { return JSON.parse(more.getAttribute(attr) || "null"); } catch { return null; } };
+      const faces = readJson("data-faces");
+      // a host the faces don't name (no page here) is null, and stays the plain handle
+      const hostOf = identityProvider(document, () => faces, { toFace: (f) => f, aliases: readJson("data-aliases") });
       const say = (t) => { let p = document.querySelector("[data-past-status]"); if (!p) { p = document.createElement("p"); p.className = "soft"; p.dataset.pastStatus = ""; more.append(p); } p.textContent = t; };
       btn.addEventListener("click", async () => {
         btn.disabled = true;
@@ -82,7 +93,7 @@ const next = eventsData?.past?.next ?? null;
             if (!e?.id || have.has(e.id) || !eventHref(e.id)) continue;
             const li = document.createElement("li"); li.className = "evl-item pm-paper"; li.dataset.event = e.id;
             const a = document.createElement("a"); a.className = "evl-title"; a.href = eventHref(e.id); a.textContent = String(e.title ?? e.id);
-            const m = document.createElement("span"); m.className = "evl-meta"; m.textContent = pastRowWords(e) + utcText(e.ends);
+            const m = document.createElement("span"); m.className = "evl-meta"; m.append("hosted by ", hostOf(e.host) ?? String(e.host ?? ""), pastRowWords(e) + utcText(e.ends));
             li.append(a, m); ol.append(li);
           }
           if (body.next?.before) { before = body.next.before; btn.disabled = false; say(""); }

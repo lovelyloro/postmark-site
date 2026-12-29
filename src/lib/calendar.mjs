@@ -531,8 +531,11 @@ export function pastEvents(calendar, events) {
   return allEventViews(calendar, events).filter((e) => isOver(e, ended)).sort((a, b) => String(b.ends).localeCompare(String(a.ends)));
 }
 
-/** A past event's row, in words before its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled event says so. */
-export const pastRowWords = (e) => `hosted by ${e?.host} · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
+/**
+ * A past event's row, in words between its host and its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled
+ * event says so. The host is left to the page, which draws them as the site's one resident mention (CORE-178), never as part of a string.
+ */
+export const pastRowWords = (e) => ` · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
 
 /** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
 export function calendarEvents(calendar, events) {
