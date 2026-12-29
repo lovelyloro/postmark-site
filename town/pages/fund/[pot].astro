@@ -578,6 +578,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           </p>
         </form>
         <div class="f-out" data-stake-receipt hidden aria-live="polite"></div>
+        <button type="button" class="f-stake-btn f-stake-again" data-stake-again hidden></button>
       </div>
     </section>
     </div>
@@ -898,16 +899,17 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
   if (box) {
     const pot = box.dataset.pot, title = box.dataset.title || pot;
     const signinWrap = box.querySelector("[data-stake-out]"), sform = box.querySelector("[data-stake-form]"), sel = box.querySelector("[data-stake-from]");
-    const have = box.querySelector("[data-stake-have]"), receipt = box.querySelector("[data-stake-receipt]"), chip = document.querySelector("[data-staked]");
+    const have = box.querySelector("[data-stake-have]"), receipt = box.querySelector("[data-stake-receipt]"), anyway = box.querySelector("[data-stake-again]"), chip = document.querySelector("[data-staked]");
     const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
     const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
     function tell(kind, head, body, coda) {
       receipt.hidden = false;
+      anyway.hidden = true;   // offered only under the answer that asks for it
       receipt.className = "f-out " + kind;
       receipt.replaceChildren(para("f-out-title", head), para("f-out-body", body), ...(coda ? [para("f-out-coda", coda)] : []));
     }
     let estate = null, loading = false, sending = false;
-    const kept = triedKeeper({ pot, store: () => localStorage });   // presses nobody could settle, by resident
+    const kept = triedKeeper({ pot, store: () => localStorage });   // stakes nobody could settle, by resident
 
     box.querySelector("[data-stake-signin]").addEventListener("click", () => {
       const b = document.querySelector("[data-auth-signin]");
@@ -953,7 +955,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       r.doubt = true;
       paintEstate(estate);
     }
-    sel.addEventListener("change", paintHave);
+    sel.addEventListener("change", () => { anyway.hidden = true; paintHave(); });
 
     async function load() {
       const t = getTok();
@@ -973,8 +975,10 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       loading = false;
     }
 
-    sform.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
+    sform.addEventListener("submit", (ev) => { ev.preventDefault(); press(false); });
+    // the reader's own word that another stake may go out beside one nobody could settle; a keyboard on it goes back to the form it belongs to
+    anyway.addEventListener("click", () => { if (anyway.matches(":focus-visible")) sform.querySelector("[name=stamps]").focus(); press(true); });
+    async function press(again) {
       if (sending) return;   // one press at a time: a second Enter while the first is out is not a second stake
       const t = getTok();
       if (!tokenIsFresh(t)) {
@@ -990,16 +994,17 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
       tell("pending", "staking…", "asking the office to escrow " + n + "✦ from " + from + " on " + title + ".");
       let fresh = null;   // the books, when the press had to read them again
       const books = async (h) => { fresh = await askBooks({ base: officeBase(), token: t.access_token }); return onPotOf(fresh, h, pot); };
-      const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, tried: kept.get(from), onPot: onPotOf(estate, from, pot), books, onSend: (x) => kept.set(from, x) });
+      const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, again, last: () => kept.get(from), books, onSend: (x) => kept.set(from, x) });
       sending = false;
       kept.set(from, r.tried);
       if (r.applied > 0 && chip) chip.textContent = String(Number(chip.textContent || "0") + r.applied);
-      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
+      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; anyway.hidden = true; receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
       if (fresh) paintEstate(fresh);
       if (r.applied > 0) moveInBooks(from, r.applied);
       if (r.doubt) doubtInBooks(from, r.doubt);
       tell(r.kind, r.title, r.body, r.coda);
-    });
+      if (r.ask) { anyway.textContent = "send another from " + from + " anyway"; anyway.hidden = false; }
+    }
 
     document.addEventListener("pm:lens", load);
     load();
@@ -1189,6 +1194,9 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     box-shadow: 0 10px 30px -14px rgba(var(--pm-stamp-rgb), .9);
     transition: transform .15s ease, filter .15s ease;
   }
+  /* the second, quieter choice: it can make one stake two, so it never looks like the way forward */
+  .f-stake-again { margin-top: .7rem; background: none; box-shadow: none; color: inherit; border: 1px solid rgba(232, 196, 139, .55); font-weight: 400; }
+  .f-stake-btn[hidden] { display: none; }
   .f-stake-btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
   .f-stake-signin p { font-size: .8rem; line-height: 1.55; margin: .7rem 0 0; }
   /* a display rule beats the UA's [hidden], so the hidden states say so themselves */

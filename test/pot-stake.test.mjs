@@ -56,145 +56,129 @@ function office({ liquid = 10, guard = true, faults = [] } = {}) {
   o.land = () => { for (const f of o.late.splice(0)) f(); };
   return o;
 }
-function page(o, n = 3) {
-  const p = { tried: null, last: null, chip: 0, clock: 1_000_000, onPot: 0, reads: 0, blind: false };
-  p.press = async (m = n) => { p.last = await P.stakeOnce({ ask: o.ask, from: WHO, pot: POT, title: TITLE, n: m, tried: p.tried, onPot: p.onPot, books: async () => { p.reads++; return (p.onPot = p.blind ? null : o.shown); }, now: () => p.clock }); p.tried = p.last.tried; p.chip += p.last.applied; return p.last; };
+function page(o, n = 3, box = new Map(), faulty = {}) {
+  const store = () => ({ getItem: (k) => { if (faulty.read) throw new Error("no reading"); return box.get(k) ?? null; }, setItem: (k, v) => { if (faulty.write) throw new Error("full"); box.set(k, v); }, removeItem: (k) => { if (faulty.write) throw new Error("full"); box.delete(k); } });
+  const kept = P.triedKeeper({ pot: POT, store });
+  const p = { kept, last: null, chip: 0, clock: 1_000_000, reads: 0, blind: false };
+  p.press = async (m = n, again = false) => {
+    p.last = await P.stakeOnce({ ask: o.ask, from: WHO, pot: POT, title: TITLE, n: m, again, last: () => kept.get(WHO), books: async () => { p.reads++; return p.blind ? null : o.shown; }, onSend: (t) => kept.set(WHO, t), now: () => p.clock, when: () => "just now" });
+    kept.set(WHO, p.last.tried); p.chip += p.last.applied; return p.last;
+  };
+  p.anyway = (m = n) => { assert.ok(p.last.ask, "only offered when the page offers it"); return p.press(m, true); };
   p.words = () => [p.last.title, p.last.body].join(" | ");
   return p;
 }
-/** The reader who does what the page says stops when it says the stake is there. */
-const looked = (o, p) => p.last?.kind === "verified" || /your last try is there/.test(p.words());
 const FAULTS = ["ok", "lost", "never", "late", "504", "page-never", "empty-never", "tripped", "early", "twice"];
+const LOST = { ok: false, status: 0, body: null, unreachable: true };
+const GUESSES = /nothing (was )?staked|won't send it if|never arrived|went through:|is there:|had time to catch up|you're safe/i;
 
-test("every ending against every ending: pressed until the page says it's staked, a stake of three puts three on the pot, and no word on the way is untrue", async () => {
+test("PRESSING STAKE NEVER MAKES TWO: every ending, on either office, the late one landing at any press, any look lost, other stamps moving by the same amount, minutes or a week later", async () => {
   let runs = 0;
-  for (const first of FAULTS) for (const second of FAULTS) for (const landsAfter of [1, 2, 99]) for (const blind of [0, 1, 2, 3, 4]) {
-    if (landsAfter !== 1 && first !== "late" && second !== "late") continue;
-    const why = `${first}, then ${second}${landsAfter === 1 ? "" : `, landing after press ${landsAfter}`}${blind ? `, look ${blind} lost` : ""}`;
-    const o = office({ faults: [first, second] }), p = page(o);
+  // what else can happen to the resident's stamps meanwhile: nothing; as many come home from elsewhere; as many go to another pot; a gift
+  const ELSE = { nothing: () => {}, home: (o) => { o.liquid += 3; o.away -= 3; }, away: (o) => { o.liquid -= 3; o.away += 3; }, gift: (o) => { o.liquid += 2; } };
+  for (const guard of [true, false]) for (const first of FAULTS) for (const landsAfter of [1, 2, 4, 99]) for (const blind of [0, 1, 2, 3, 4]) for (const [what, happen] of Object.entries(ELSE)) for (const at of [1, 2]) for (const step of [1_000, 7 * 60_000, 86_400_000]) {
+    if (first === "twice" && !guard) continue;                 // the browser's own second sending, to an office with no condition: its own test below
+    if (landsAfter !== 1 && first !== "late") continue;
+    if (what === "nothing" && at === 2) continue;
+    const why = `${guard ? "if_liquid" : "no if_liquid"}, ${first}, lands after ${landsAfter}, look ${blind} lost, ${what} at look ${at}, ${step / 1000} s apart`;
+    const o = office({ guard, faults: [first] }); o.away = 6; o.liquid = 12;
     const real = o.ask; let looks = 0;
-    if (blind) o.ask = async (a) => (a.preview && ++looks === blind ? { ok: false, status: 0, body: null, unreachable: true } : real(a));
-    let done = false;
-    for (let i = 1; i <= 60 && !done; i++) {
-      await p.press(); done = looked(o, p); if (done) assert.equal(o.on, 3, why);
-      if (p.last.kind === "verified") assert.equal(o.on, 3, `${why}: it says staked, and the ledger holds ${o.on}`);
-      assert.doesNotMatch(p.words(), /nothing (was )?staked/, `${why}: "${p.words()}"`);   // nobody here can know that
-      if (i === landsAfter) o.land();
-      p.clock += 55_000; if (i % 16 === 0) o.tick();
+    o.ask = async (a) => { if (a.preview) { looks++; if (looks === at + 1) happen(o); if (looks === blind) return LOST; } const r = await real(a); const h = r.body?.result?.stamps?.you_hold; if (h) h.staked += o.away; return r; };
+    const p = page(o); let settled = false;
+    for (let i = 1; i <= 8; i++) {
+      const sent = o.sends.length; await p.press();
+      assert.doesNotMatch(p.words(), GUESSES, `${why}: "${p.words()}"`);
+      if (p.last.ask) { assert.equal(o.sends.length, sent, `${why}: it says nothing was sent`); assert.match(p.last.body, /^Nothing was sent just now|^Another stake/); }
+      if (p.last.kind === "verified") { assert.equal(o.on, 3, why); settled = true; break; }
+      if (i === landsAfter) o.land(); p.clock += step; if (i === 5) o.tick();
     }
-    assert.ok(done, `${why}: following the page gets there (${p.words()})`);
     o.land();
-    assert.equal(o.on, 3, `${why}: three on the pot, once, even after the late one arrives`);
-    assert.equal(p.chip, p.last.kind === "verified" ? 3 : 0, `${why}: the page's own count moves only on the office's yes`);
+    // a stake nobody could settle leaves one sending out, however long and however often stake is pressed; a clear yes or a clear no ends it either way
+    assert.ok(o.on <= 3, `${why}: ${o.on} on the pot`); assert.equal(p.chip, settled ? 3 : 0, `${why}: the page's own count moves only on the office's yes`);
+    if (!settled) { assert.ok(p.last.ask, `${why}: it ends at the reader's choice`); await p.anyway(1); assert.ok(o.sends.length >= 2, `${why}: and the choice is real, so no pot is locked`); }
     runs++;
   }
-  assert.ok(runs > 200, `${runs} runs`);
-});
-
-test("an office with no if_liquid: every ending against every ending, the late one landing at any press while the page holds: three once, and no untrue word", async () => {
-  let runs = 0;
-  const seen = FAULTS.filter((f) => f !== "twice");
-  for (const first of seen) for (const second of seen) for (const landsAfter of [1, 2, 3, 4, 5]) for (const blind of [0, 1, 2, 3, 4]) {
-    if (landsAfter !== 1 && first !== "late" && second !== "late") continue;
-    const why = `${first}, then ${second}, landing ${landsAfter} presses on${blind ? `, look ${blind} lost` : ""}`;
-    const o = office({ guard: false, faults: [first, second] }), p = page(o), real = o.ask; let looks = 0, since = 0;
-    o.ask = async (a) => { if (!a.preview) since = 0; return a.preview && ++looks === blind ? { ok: false, status: 0, body: null, unreachable: true } : real(a); };
-    let done = false;
-    for (let i = 1; i <= 60 && !done; i++) {
-      const sent = o.sends.length; await p.press(); done = looked(o, p); if (done) assert.equal(o.on, 3, why);
-      if (p.last.kind === "verified") assert.equal(o.on, 3, `${why}: it says staked, and the ledger holds ${o.on}`);
-      assert.doesNotMatch(p.words(), /nothing (was )?staked|won't send it if the first one landed/, `${why}: "${p.words()}"`);
-      if (/Nothing was sent just now/.test(p.words())) assert.equal(o.sends.length, sent, why);
-      if (++since === landsAfter) o.land();
-      p.clock += 55_000; if (i % 16 === 0) o.tick();
-    }
-    assert.ok(done, `${why}: following the page gets there (${p.words()})`); o.land();
-    assert.equal(o.on, 3, `${why}: three on the pot, once`); assert.equal(p.chip, p.last.kind === "verified" ? 3 : 0, why); runs++;
-  }
-  assert.ok(runs > 400, `${runs} runs`);
+  assert.ok(runs > 1500, `${runs} runs`);
   const o = office({ guard: false }), p = page(o); await p.press(); assert.equal(o.sends.some((a) => "if_liquid" in a), false, "a field this office would refuse is never sent");
 });
 
-test("the hold: five minutes from the lost stake, whatever amount is asked, whatever else moved, whatever the office has learned since; then one is sent", async () => {
-  const start = async (over = {}) => { const o = office({ guard: false, faults: ["late"] }), p = page(o); Object.assign(o, over); await p.press(); assert.match(p.last.body, /won't send another for five minutes/); return [o, p]; };
-  let [o, p] = await start(); p.clock += P.HOLD_MS - 1; await p.press(5); assert.equal(o.sends.length, 1); assert.match(p.last.body, /for about a minute/);
-  p.clock += 1; await p.press(); assert.equal(o.sends.length, 1, "time alone sends nothing: the reader is told to look first"); assert.match(p.last.body, /live ledger still doesn't show your last try, so it most likely never arrived.*press again and this page will send it/);
-  await p.press(); assert.equal(o.sends.length, 2, "and not for good: one that never arrived must not lock the pot"); assert.equal(p.last.kind, "verified");
-  [o, p] = await start(); p.clock += 1000; await p.press(); assert.match(p.last.body, /for about 5 minutes/); assert.match(p.last.body, /10✦ liquid and 0✦ staked/);
-  // the office learns if_liquid in between: the first was sent without it, and it could still land after a second
-  [o, p] = await start(); const g = office(); g.late = o.late; const was = o.ask; p.clock += 1000;
-  p.last = await P.stakeOnce({ ask: async (a) => (a.preview ? g.ask(a) : was(a)), from: WHO, pot: POT, title: TITLE, n: 3, tried: p.tried, now: () => p.clock }); assert.equal(p.last.kind, "unsure"); assert.equal(o.sends.length, 1);
-  // a gift arrives while the first is still out: "moved" is not "settled"
-  [o, p] = await start(); o.liquid += 2; await p.press(); assert.equal(o.sends.length, 1); await p.press(); assert.equal(o.sends.length, 1); o.land(); assert.equal(o.on, 3);
-  // …the same when it arrives before the page's second look
-  const e = office({ guard: false, faults: ["late"] }), askE = e.ask; let n = 0; e.ask = async (a) => { if (a.preview && ++n === 2) e.liquid += 2; return askE(a); };
-  const q = page(e); await q.press(); assert.match(q.last.body, /moved some other way since.*looks for it there before it sends anything/); await q.press(); assert.equal(e.sends.length, 1); e.land(); assert.equal(e.on, 3);
-  // the same amount goes onto ANOTHER pot while the first is still out: an exact match, and nothing on this pot
-  const m = office({ guard: false, faults: ["late"] }), askM = m.ask; let other = 0; n = 0; m.ask = async (a) => { if (a.preview && ++n === 2) { m.liquid -= 3; other = 3; } const r = await askM(a); if (a.preview) r.body.result.stamps.you_hold.staked += other; return r; };
-  const x = page(m); await x.press(); assert.deepEqual([x.last.kind, x.last.applied, x.last.title, m.on], ["unsure", 0, P.POT_WORDS.found, 0]); assert.match(x.last.body, /can't tell yet if that was on this pot/); assert.equal(x.last.doubt.liquid, 7);
-  await x.press(); assert.match(x.last.body, /exactly 3✦ moved.*don't show it on this pot yet.*won't send another for about 20 minutes/); assert.equal(m.sends.length, 1);
-  x.blind = true; x.clock += P.BOOKS_MS; await x.press(); assert.match(x.last.body, /couldn't be read just now\. Press stake again to look again/); assert.ok(x.last.tried, "unread books release nothing");
-  x.blind = false; await x.press(); assert.match(x.last.body, /show 0✦ from ada-test on this pot, no more than before/); assert.equal(m.sends.length, 1); m.late.length = 0; await x.press(); assert.deepEqual([x.last.kind, m.on], ["verified", 3]);
-  // nobody knew what was on the pot before: the page says what the books show, and doesn't compare
-  const v = office({ guard: false, faults: ["lost"] }), z = page(v); z.onPot = null; await z.press(); v.tick(); z.clock += P.BOOKS_MS; await z.press(); assert.match(z.last.body, /show 3✦ from ada-test on this pot\. If that includes your last try, you're done/); assert.equal(v.sends.length, 1);
-  // the books catch up: said as theirs, not sent again, not counted by the page, and then a stake that's meant goes out
-  const k = office({ guard: false, faults: ["lost"] }), y = page(k); await y.press(); assert.equal(y.reads, 0); y.clock += 60_000; await y.press(); assert.equal(y.reads, 1); k.tick(); await y.press(); assert.match(y.last.body, /your last try is there: the town's books show 3✦ from ada-test on this pot, up from 0✦/); assert.deepEqual([y.last.applied, y.last.tried, k.sends.length], [0, null, 1]); await y.press(2); assert.equal(k.on, 5);
-  // a refusal in the office's own words settles its own press, so it holds nothing back
-  const f = office({ guard: false, faults: ["early"] }), askF = f.ask; n = 0; f.ask = async (a) => (a.preview && ++n === 2 ? { ok: false, status: 0, unreachable: true } : askF(a)); const w = page(f); await w.press(); await w.press(); assert.equal(f.on, 3);
+test("Facet's four: a store that reads but won't write; three coming home as three go out; a fold that stalls; an old book that catches up", async () => {
+  // 1. getItem answers null, setItem throws
+  for (const faulty of [{ write: true }, { read: true, write: true }]) {
+    const o = office({ guard: false, faults: ["late"] }), p = page(o, 3, new Map(), faulty); await p.press(); assert.equal(p.last.coda, P.POT_WORDS.forgets, "and it says a reload would forget");
+    for (let i = 0; i < 4; i++) { p.clock += 10 * 60_000; await p.press(); } o.land(); assert.deepEqual([o.sends.length, o.on], [1, 3], JSON.stringify(faulty));
+    await p.anyway(1); assert.equal(o.on, 4); assert.equal(p.kept.get(WHO), null);
+  }
+  // 2. the stake landed, and as many came home: both totals are what they were
+  let o = office({ guard: false, faults: ["lost"] }), real = o.ask, looks = 0; o.away = 3;
+  o.ask = async (a) => { if (a.preview && ++looks === 2) { o.liquid += 3; o.away = 0; } const r = await real(a); const h = r.body?.result?.stamps?.you_hold; if (h) h.staked += o.away; return r; };
+  let p = page(o); await p.press(); assert.match(p.last.body, /haven't changed: 10✦ liquid\. It may still be on its way/); o.tick(); p.clock += 5 * 60_000 + 1;
+  await p.press(); assert.equal(p.last.title, P.POT_WORDS.open); assert.match(p.last.body, /books show 3✦ from ada-test on this pot/); await p.press(); assert.deepEqual([o.sends.length, o.on], [1, 3]);
+  // …the same on an office that takes if_liquid: the balance is back at the number, so the condition would let a second in, and the page still doesn't
+  o = office({ faults: ["lost"] }); const g = o.ask; looks = 0; o.away = 3; o.ask = async (a) => { if (a.preview && ++looks === 2) { o.liquid += 3; o.away = 0; } const r = await g(a); const h = r.body?.result?.stamps?.you_hold; if (h) h.staked += o.away; return r; };
+  p = page(o); await p.press(); await p.press(); await p.press(); assert.deepEqual([o.sends.length, o.on], [1, 3]);
+  // 3. the books never catch up
+  o = office({ guard: false, faults: ["lost"] }); p = page(o); await p.press(); for (const wait of [21, 60, 24 * 60]) { p.clock += wait * 60_000; await p.press(); assert.match(p.last.body, /books show 0✦.*sometimes longer/); } assert.equal(o.sends.length, 1);
+  p.blind = true; await p.press(); assert.ok(p.last.body.includes(P.POT_WORDS.noBooks)); assert.equal(o.sends.length, 1);
+  // 4. an earlier stake shows up late: the page says the number and whose it is to read, never that the last try is there
+  o = office({ guard: false, faults: ["never"] }); p = page(o); await p.press(); o.shown = 3; await p.press(); assert.match(p.last.body, /books show 3✦/); assert.match(p.last.body, /If your stake is there, you're done/); assert.ok(p.last.tried, "and it settles nothing"); assert.doesNotMatch(p.words(), GUESSES);
 });
 
 test("a stake the browser sent twice by itself, to an office with no if_liquid: no page can stop it, and this one says the stamps went down by more", async () => {
   const o = office({ guard: false, faults: ["twice"] }), p = page(o); await p.press(); assert.equal(o.on, 6); assert.match(p.last.body, /went down by more than that, from 10✦ to 4✦\. Give the town's books about fifteen minutes/);
   const c = page(office({ guard: false })); await c.press(); assert.doesNotMatch(c.last.body, /more than that/);
+  // with it, the second is refused; the refusal is the office's words, and what became of the first stays open
+  const q = office({ faults: ["twice"] }), s = page(q); await s.press(); assert.equal(q.on, 3); assert.deepEqual([s.last.kind, s.last.applied], ["refused", 0]); assert.match(s.words(), /holds 7 liquid now, not 10.*A browser can send a press twice/); await s.press(); assert.ok(s.last.ask); assert.equal(q.sends.length, 1);
 });
 
-test("the last press is remembered before it is sent, one a resident, past a reload; what isn't a press of this pot's, or is an hour old, is dropped", async () => {
-  const box = new Map(), store = () => ({ getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) });
-  let clock = 5_000_000; const open = () => P.triedKeeper({ pot: POT, store, now: () => clock });
-  const o = office({ guard: false, faults: ["late"] }), a = open();
-  const stake = (k, ask = o.ask, from = WHO) => P.stakeOnce({ ask, from, pot: POT, title: TITLE, n: 3, tried: k.get(from), onSend: (t) => k.set(from, t), now: () => clock });
-  stake(a, (x) => (x.preview ? o.ask(x) : (o.ask(x), new Promise(() => {}))));      // the tab is closed while the stake is out
-  await new Promise((r) => setTimeout(r, 5)); assert.equal(o.sends.length, 1);
-  const b = open(); assert.equal(b.get(WHO).moves, 3); assert.equal(b.get("bram-test"), null);
-  await stake(b, office().ask, "bram-test"); assert.equal(b.get(WHO).moves, 3, "another resident's stake doesn't settle ada's");
-  let r = await stake(b); assert.equal(r.kind, "unsure"); assert.equal(o.sends.length, 1); o.land(); r = await stake(b); assert.equal(r.title, P.POT_WORDS.found); assert.ok(r.tried, "still held, until the books say which pot"); clock += P.HOLD_MS; r = await P.stakeOnce({ ask: o.ask, from: WHO, pot: POT, title: TITLE, n: 3, tried: { ...b.get(WHO), onPot: 0 }, books: async () => 3, now: () => clock }); assert.equal(o.sends.length, 1); b.set(WHO, r.tried); assert.equal(open().get(WHO), null);
-  b.set(WHO, { from: WHO, pot: POT, liquid: 10, staked: 0, moves: 3, sent: clock, hold: true }); clock += P.KEEP_MS; assert.equal(b.get(WHO), null);
-  for (const junk of ["{", "null", "3", "{}", JSON.stringify({ from: "x", pot: POT, liquid: 1, staked: 0, moves: 1, sent: clock }), JSON.stringify({ from: WHO, pot: POT, liquid: "1", staked: 0, moves: 1, sent: clock })]) { box.set(`pm.stake.${POT}.${WHO}`, junk); assert.equal(open().get(WHO), null, junk); }
-  const shut = P.triedKeeper({ pot: POT, store: () => { throw new Error("no storage here"); }, now: () => clock }); shut.set(WHO, { from: WHO, pot: POT, liquid: 1, staked: 0, moves: 1, sent: clock }); assert.equal(shut.get(WHO).moves, 1); shut.set(WHO, null); assert.equal(shut.get(WHO), null);
+test("the last stake is remembered before it is sent, one a resident, past a reload and in another tab; no balances are kept, and junk is dropped", async () => {
+  const box = new Map(), o = office({ guard: false, faults: ["late"] }), a = page(o, 3, box), real = o.ask;
+  o.ask = (x) => (x.preview ? real(x) : (real(x), new Promise(() => {})));          // the tab is closed while the stake is out
+  a.press(); await new Promise((r) => setTimeout(r, 5)); assert.equal(o.sends.length, 1); o.ask = real;
+  assert.deepEqual([...box.values()].map((v) => JSON.parse(v)), [{ from: WHO, pot: POT, stamps: 3, sent: 1_000_000 }], "who, which pot, how many and when: nothing else");
+  const b = page(o, 3, box); assert.equal(b.kept.get("bram-test"), null); await b.press(); assert.ok(b.last.ask); assert.equal(o.sends.length, 1);
+  const bram = await P.stakeOnce({ ask: office().ask, from: "bram-test", pot: POT, title: TITLE, n: 1, last: () => b.kept.get("bram-test") }); assert.equal(bram.applied, 1, "another resident's stake isn't held"); assert.ok(b.kept.get(WHO), "and doesn't settle ada's");
+  const other = P.triedKeeper({ pot: "another-pot", store: () => ({ getItem: () => [...box.values()][0] }) }); assert.equal(other.get(WHO), null, "nor another pot's");
+  // two tabs: the second's stake goes out while the first is still looking
+  const boxes = new Map(), t = office({ guard: false }), one = page(t, 3, boxes), two = page(t, 3, boxes), ask = t.ask; let go; const gate = new Promise((r) => { go = r; }); let held = false;
+  t.ask = async (x) => { if (x.preview && !held) { held = true; const r = await ask(x); await gate; return r; } return ask(x); };
+  const slow = one.press(); t.faults.push("late"); await two.press(); go(); await slow; assert.equal(t.sends.length, 1); assert.match(one.last.body, /went out from a different tab/); assert.ok(one.last.ask);
+  for (const junk of ["{", "null", "3", "{}", JSON.stringify({ from: "x", pot: POT, stamps: 1, sent: 1 }), JSON.stringify({ from: WHO, pot: POT, stamps: "1", sent: 1 }), JSON.stringify({ from: WHO, pot: POT, stamps: 0, sent: 1 })]) assert.equal(P.triedKeeper({ pot: POT, store: () => ({ getItem: () => junk }) }).get(WHO), null, junk);
+  // settled here, kept there: what a store won't let go of stays unsettled, which only ever asks
+  const stuck = new Map([[`pm.stake.${POT}.${WHO}`, JSON.stringify({ from: WHO, pot: POT, stamps: 3, sent: 5 })]]), k = page(office(), 3, stuck, { write: true }); await k.press(); assert.ok(k.last.ask);
+});
+
+test("another, on the reader's word: one goes out, a clear yes settles the page, an unclear one is remembered in its place, and a refusal keeps the old one open", async () => {
+  const start = async (second) => { const o = office({ guard: false, faults: ["never", second] }), p = page(o); await p.press(); await p.press(); return [o, p]; };
+  let [o, p] = await start("ok"); p.clock += 9; await p.anyway(); assert.deepEqual([p.last.kind, p.last.applied, o.on, p.kept.get(WHO)], ["verified", 3, 3, null]); await p.press(2); assert.equal(o.on, 5, "and the next one that's meant is one press");
+  [o, p] = await start("lost"); p.clock += 9; await p.anyway(); assert.equal(p.kept.get(WHO).sent, 1_000_009); await p.press(); assert.ok(p.last.ask); assert.equal(o.sends.length, 2);
+  [o, p] = await start("early"); await p.anyway(); assert.deepEqual([p.last.kind, p.last.title], ["refused", "that sign-in has ended"]); assert.ok(p.kept.get(WHO));
+  [o, p] = await start("ok"); o.previews = "lost"; await p.anyway(); assert.equal(p.last.title, P.POT_WORDS.unchecked); assert.ok(p.kept.get(WHO)); assert.equal(o.sends.length, 1);
+  // a refusal settles its own sending, and only while the ledger can be read and says nothing moved
+  const f = office({ guard: false, faults: ["early"] }), w = page(f); await w.press(); assert.equal(w.kept.get(WHO), null); await w.press(); assert.equal(f.on, 3);
+  // a no in words that isn't the office's: the stake is still on its way, and a press after it sends nothing
+  for (const [status, body] of [[408, { error: "timeout" }], [403, { error: "blocked", defect: "blocked at the edge" }], [429, { error: "rate" }], [200, { error: "bounce", defect: "x" }], [302, { defect: "moved" }]]) {
+    const e = office({ guard: false, faults: ["late"] }), real = e.ask; e.ask = async (a) => { const r = await real(a); return a.preview || !r.unreachable ? r : { ok: status < 300, status, body }; };
+    const g = page(e); await g.press(); assert.ok(g.kept.get(WHO), `${status}`); assert.equal(g.last.body.includes(P.POT_WORDS.notTown), status >= 400); assert.equal(g.last.applied, 0); assert.doesNotMatch(g.words(), GUESSES); await g.press(); await g.press(); e.land(); assert.deepEqual([e.sends.length, e.on], [1, 3], `${status} ${JSON.stringify(body)}`);
+  }
+  const u = office({ guard: false, faults: ["early"] }), ask = u.ask; let n = 0; u.ask = async (a) => (a.preview && ++n === 2 ? LOST : ask(a)); const v = page(u); await v.press(); assert.equal(v.last.title, "that sign-in has ended"); assert.ok(v.kept.get(WHO));
 });
 
 test("every stake is checked first: when the check fails nothing is sent, and that's when the page may say nothing was staked", async () => {
-  for (const how of ["lost", "unread"]) { const o = office(), p = page(o); o.previews = how; await p.press(); assert.equal(p.last.title, P.POT_WORDS.unchecked, how); assert.equal(o.sends.length, 0); }
+  for (const how of ["lost", "unread"]) { const o = office(), p = page(o); o.previews = how; await p.press(); assert.equal(p.last.title, P.POT_WORDS.unchecked, how); assert.equal(p.kept.get(WHO), null); assert.equal(o.sends.length, 0); }
   const out = office(); out.signedIn = false; const q = page(out); await q.press(); assert.equal(q.last.title, "that sign-in has ended", "a refusal in the office's words"); assert.equal(out.sends.length, 0);
   const broke = office({ liquid: 0 }), b = page(broke); await b.press(); assert.equal(b.last.title, P.POT_WORDS.nothing); assert.match(b.last.body, /no stamps free/); assert.equal(broke.sends.length, 0, "a stake of nothing isn't sent");
 });
 
-test("the last press landed after all: the next one says so and sends nothing; a stake that's meant goes through after that", async () => {
-  const o = office({ faults: ["late"] }), p = page(o);
-  await p.press(); assert.equal(p.last.kind, "unsure"); assert.match(p.last.body, /10✦ liquid/); assert.match(p.last.body, /It may still be on its way/);
-  o.land(); await p.press();
-  assert.deepEqual([p.last.title, p.last.applied, o.sends.length, o.on], [P.POT_WORDS.found, 0, 1, 3]); assert.match(p.last.body, /^Nothing was sent just now. Since your last try, exactly 3✦ moved/); o.tick(); await p.press(); assert.match(p.last.body, /your last try is there/);
-  await p.press(2); assert.equal(o.on, 5, "and adding to it on purpose works"); assert.equal(p.last.applied, 2);
-});
-
-test("stamps that moved some other way are never guessed about, and another resident's press isn't judged by the last one's", async () => {
-  const o = office({ faults: ["never"] }), real = o.ask; let looks = 0;
-  o.ask = async (a) => { if (a.preview && ++looks === 2) o.liquid = 12; return real(a); };     // a gift arrived meanwhile
-  const p = page(o); await p.press();
-  assert.equal(p.last.kind, "unsure"); assert.match(p.last.body, /moved some other way since: 12✦ liquid and 0✦ staked/); assert.ok(p.last.tried, "and what happened to this one is still open");
-  // three spent on something else in that moment is not three staked, though the liquid balance fell by exactly the stake
-  const e = office({ faults: ["never"] }), askE = e.ask; let looksE = 0; e.ask = async (a) => { if (a.preview && ++looksE === 2) e.liquid -= 3; return askE(a); };
-  const spent = page(e); await spent.press(); assert.equal(spent.last.kind, "unsure"); assert.equal(spent.last.applied, 0); assert.match(spent.last.body, /7✦ liquid and 0✦ staked/);
-  // …nor when they moved between a press nobody could settle and the next one: that press stakes nothing and says why
-  const g = office({ faults: ["late"] }), q = page(g); await q.press(); g.land(); g.liquid += 5; await q.press();
-  assert.deepEqual([q.last.kind, g.sends.length, g.on], ["unsure", 1, 3]); assert.match(q.last.body, /moved since by some other amount \(12✦ liquid and 3✦ staked now\)/); g.tick(); await q.press(); assert.match(q.last.body, /your last try is there/);
-  const tried = { from: "bram-test", pot: POT, liquid: 13, staked: 0, moves: 3, sent: Date.now(), hold: true };
-  const r = await P.stakeOnce({ ask: office().ask, from: WHO, pot: POT, title: TITLE, n: 1, tried }); assert.equal(r.applied, 1, "ada's stake is made");
-});
-
-test("a clip: what moved is what the page looks for, not what was asked", async () => {
-  const o = office({ liquid: 2, faults: ["lost"] }), p = page(o, 5); await p.press();
-  assert.deepEqual([p.last.title, p.last.applied, o.on], [P.POT_WORDS.found, 0, 2]); assert.match(p.last.body, /exactly 2✦ moved.*can't tell yet if that was on this pot/);
+test("the words say what the ledger shows and what it can't: a match, no change, some other way, a clip", async () => {
+  const say = async (o, happen, n = 3) => { const real = o.ask; let looks = 0; o.ask = async (a) => { if (a.preview && ++looks === 2) happen?.(o); return real(a); }; const p = page(o, n); await p.press(); assert.equal(p.last.applied, 0); assert.ok(p.last.doubt); assert.ok(p.last.body.endsWith(P.POT_WORDS.next)); return p; };
+  let p = await say(office({ faults: ["lost"] })); assert.equal(p.last.title, P.POT_WORDS.found); assert.equal(p.last.kind, "unsure"); assert.match(p.last.body, /exactly 3✦ moved.*doesn't say which pot/); assert.equal(p.last.doubt.liquid, 7);
+  p = await say(office({ faults: ["never"] })); assert.equal(p.last.title, P.POT_WORDS.unsure); assert.match(p.last.body, /haven't changed: 10✦ liquid/);
+  p = await say(office({ faults: ["never"] }), (o) => { o.liquid = 12; }); assert.match(p.last.body, /moved some other way since: 12✦ liquid and 0✦ staked/);
+  p = await say(office({ faults: ["never"] }), (o) => { o.liquid -= 3; }); assert.match(p.last.body, /moved some other way since: 7✦ liquid and 0✦ staked/, "three spent is not three staked");
+  p = await say(office({ liquid: 2, faults: ["lost"] }), null, 5); assert.match(p.last.body, /exactly 2✦ moved/, "what moved is what's looked for, not what was asked"); assert.equal(p.kept.get(WHO).stamps, 2);
+  assert.match(await (async () => { await p.press(); return p.last.body; })(), /^Nothing was sent just now\. ada-test's stake of 2✦ on this pot, just now, may have gone through.*Right now ada-test holds 0✦ liquid, with 2✦ staked on everything.*books show 0✦/);
+  const real = await P.stakeOnce({ ask: office().ask, from: WHO, pot: POT, title: TITLE, n: 1, last: () => ({ from: WHO, pot: POT, stamps: 3, sent: Date.UTC(2026, 11, 29, 5) }) }); assert.match(real.body, /on this pot, [^,]*Dec[^,]*, \d+:\d\d/, "with the day and the time");
 });
 
 test("what an answer is: a yes is `applied` in the office's envelope; a no is its own 4xx; nothing else is either", () => {
@@ -259,27 +243,33 @@ test("BUILT, IN A BROWSER (1440 and 390): a lost stake is found on the ledger, p
         const js = async (expression) => { const r = await S("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "page threw"); return r.result.value; };
         const until = async (e, what) => { for (const t0 = Date.now(); Date.now() - t0 < 15_000;) { try { if (await js(e)) return; } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 60)); } throw new Error(`timed out waiting for ${what}: ${await js(`document.querySelector("[data-stake-receipt]").textContent`)}`); };
         const enter = async (times = 1) => { await js(`(() => { const i = document.querySelector("[data-stake-form] [name=stamps]"); i.value = "3"; i.focus(); i.scrollIntoView({ block: "center" }); return true; })()`); for (let k = 0; k < times; k++) for (const type of ["keyDown", "keyUp"]) await S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+        const key = async (k) => { for (const type of ["keyDown", "keyUp"]) await S("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: { Tab: 9, Enter: 13 }[k], ...(type === "keyDown" && k === "Enter" ? { text: "\r" } : {}) }); };
         const shot = async (name) => { if (!SHOTS) return; const m = await S("Page.getLayoutMetrics"), z = m.cssContentSize; const { data } = await S("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(z.width), height: Math.ceil(z.height), scale: 1 } }); writeFileSync(join(SHOTS, `${name}-${width}.png`), Buffer.from(data, "base64")); };
-        return { js, until, enter, shot, reload: () => S("Page.reload"), close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+        return { js, until, enter, key, shot, reload: () => S("Page.reload"), close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
       };
       const SAID = `document.querySelector("[data-stake-receipt]").textContent`, DONE = `!document.querySelector("[data-stake-receipt]").hidden && !document.querySelector("[data-stake-receipt]").classList.contains("pending")`, READY = `!document.querySelector("[data-stake-form]").hidden && document.querySelector("[data-stake-from]").options.length === 1`, HAVE = `document.querySelector("[data-stake-have]").textContent`;
       // the answer is lost after the stake landed
       let o = office({ faults: ["lost"] }), p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.until(READY, "the form"); const chip0 = Number(await p.js(`document.querySelector("[data-staked]").textContent`));
       await p.enter(); await p.until(DONE, "an answer");
-      assert.match(await p.js(SAID), /^it looks like your stake landed.*this page asked the ledger: exactly 3✦ moved/); assert.equal(o.on, 3); assert.equal(Number(await p.js(`document.querySelector("[data-staked]").textContent`)), chip0, "not counted: the ledger check can't name the pot");
+      assert.match(await p.js(SAID), /^it looks like your stake landed.*On the live ledger, exactly 3✦ moved/); assert.equal(o.on, 3); assert.equal(Number(await p.js(`document.querySelector("[data-staked]").textContent`)), chip0, "not counted: the ledger check can't name the pot");
       assert.equal(await p.js(HAVE), "7✦ liquid · this pot's part isn't clear yet");
       assert.equal(await p.js(`document.activeElement.name`), "stamps", "the keyboard stays where it was"); assert.equal(await p.js(`document.documentElement.scrollWidth <= innerWidth`), true);
       await p.shot("stake-lost-it-landed"); await p.close();
       // it hasn't landed yet: not sure; pressed again after it has: said, not sent
       o = office({ faults: ["late"] }); p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.until(READY, "the form"); await p.enter(); await p.until(DONE, "an answer");
-      assert.match(await p.js(SAID), /^not sure your stake went through/); await p.shot("stake-not-sure"); o.land(); await p.enter(); await p.until(`${SAID}.includes("Since your last try, exactly 3✦ moved")`, "the last try, found"); assert.equal(o.on, 3); assert.equal(o.sends.length, 1); await p.close();
-      // the office running today, which has no if_liquid: the page holds, through a reload too, and finds it when it lands
-      o = office({ guard: false, faults: ["late"] }); p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.until(READY, "the form"); await p.enter(); await p.until(DONE, "an answer");
-      assert.match(await p.js(SAID), /^not sure your stake went through.*won't send another for five minutes/); await p.shot("stake-holding"); await p.enter(); await p.until(`${SAID}.includes("Nothing was sent just now")`, "the hold"); await p.shot("stake-held");
-      assert.equal(await p.js(`document.activeElement.name`), "stamps"); assert.equal(await p.js(`document.documentElement.scrollWidth <= innerWidth`), true);
-      await p.js(`window.__old = 1; true`); await p.reload(); await p.until(`!window.__old && ${READY}`, "the page again"); await p.enter(); await p.until(`${SAID}.includes("Nothing was sent just now")`, "the hold, after a reload"); assert.equal(o.sends.length, 1);
-      o.land(); await p.enter(); await p.until(`${SAID}.includes("Since your last try, exactly 3✦ moved")`, "the stake, found"); assert.equal(o.on, 3); assert.equal(o.sends.length, 1); await p.shot("stake-found-not-placed");
-      o.tick(); await p.enter(); await p.until(`${SAID}.includes("your last try is there")`, "the books, caught up"); await p.shot("stake-placed"); assert.equal(o.sends.length, 1); assert.match(await p.js(HAVE), /3✦ already on this pot/); assert.equal(await p.js(`localStorage.getItem("pm.stake.keeping-ec2.${WHO}")`), null); await p.close();
+      assert.match(await p.js(SAID), /^not sure your stake went through/); await p.shot("stake-not-sure"); o.land(); await p.enter(); await p.until(`${SAID}.startsWith("your last stake here never got a clear answer")`, "the last one, still open"); assert.equal(o.on, 3); assert.equal(o.sends.length, 1); await p.close();
+      // the office running today, which has no if_liquid: a press sends nothing more, through a reload too, until the reader says to
+      o = office({ guard: false, faults: ["late"] }); p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.until(READY, "the form"); const AGAIN = `document.querySelector("[data-stake-again]")`, OPEN = `${SAID}.startsWith("your last stake here never got a clear answer") && !${AGAIN}.hidden`;
+      assert.equal(await p.js(`${AGAIN}.hidden && getComputedStyle(${AGAIN}).display`), "none"); await p.enter(); await p.until(DONE, "an answer"); assert.match(await p.js(SAID), /^not sure your stake went through/); assert.equal(await p.js(`${AGAIN}.hidden`), true, "not offered beside the first answer");
+      await p.enter(); await p.until(OPEN, "the choice"); assert.equal(await p.js(HAVE), "10✦ liquid · this pot's part isn't clear yet"); await p.shot("stake-open"); assert.equal(o.sends.length, 1); await p.js(`document.querySelector("[data-stake-from]").dispatchEvent(new Event("change")); true`); assert.equal(await p.js(`${AGAIN}.hidden`), true, "the offer was the last resident's"); await p.enter(); await p.until(OPEN, "the choice, asked for again"); assert.equal(o.sends.length, 1); assert.equal(await p.js(`document.activeElement.name`), "stamps"); assert.equal(await p.js(`document.documentElement.scrollWidth <= innerWidth`), true);
+      const size = await p.js(`(() => { const b = ${AGAIN}.getBoundingClientRect(); return [b.width, b.height]; })()`); assert.ok(size[0] >= 24 && size[1] >= 24, `the button is ${size}`); assert.equal(await p.js(`${AGAIN}.textContent`), `send another from ${WHO} anyway`);
+      await p.js(`window.__old = 1; true`); await p.reload(); await p.until(`!window.__old && ${READY}`, "the page again"); await p.enter(); await p.until(OPEN, "the choice, after a reload"); assert.equal(o.sends.length, 1);
+      o.land(); o.tick(); await p.enter(); await p.until(`${SAID}.includes("books show 3✦")`, "the books, caught up"); await p.until(OPEN, "still the reader's choice"); await p.shot("stake-open-books"); assert.equal(o.sends.length, 1); assert.match(await p.js(HAVE), /^7✦ liquid · 3✦ already on this pot$/);
+      // …by keyboard: Tab from the form reaches it, Enter sends one, and the keyboard goes back to the form
+      await p.js(`document.querySelector("[data-stake-form] button[type=submit]").focus(); true`); await p.key("Tab"); assert.equal(await p.js(`document.activeElement === ${AGAIN}`), true, "next after the stake button"); await p.shot("stake-again-focus");
+      await p.key("Enter"); await p.until(`${SAID}.startsWith("staked — your escrow")`, "the one that was meant"); assert.equal(o.sends.length, 2); assert.equal(await p.js(`document.activeElement.name`), "stamps"); assert.equal(await p.js(`${AGAIN}.hidden`), true); assert.equal(await p.js(`localStorage.getItem("pm.stake.keeping-ec2.${WHO}")`), null); await p.close();
+      // a browser that reads its storage and won't write it: the page itself still knows
+      o = office({ guard: false, faults: ["late"] }); p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.js(`Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; true`); await p.until(READY, "the form"); await p.enter(); await p.until(`${SAID}.includes("won't let this page keep a note")`, "the warning"); await p.enter(); await p.until(OPEN, "the choice"); o.land(); assert.deepEqual([o.sends.length, o.on], [1, 3]); await p.close();
       // a clear yes is still counted, and clears what was remembered
       o = office({ guard: false }); p = await open(o); await p.js(`localStorage.removeItem("pm.stake.keeping-ec2.${WHO}"); true`); await p.until(READY, "the form"); await p.enter(); await p.until(DONE, "an answer"); assert.match(await p.js(SAID), /^staked — your escrow is on the ledger/); assert.equal(Number(await p.js(`document.querySelector("[data-staked]").textContent`)), chip0 + 3); assert.equal(await p.js(HAVE), "7✦ liquid · 3✦ already on this pot"); assert.equal(await p.js(`localStorage.getItem("pm.stake.keeping-ec2.${WHO}")`), null); await p.close();
       // two Enters
