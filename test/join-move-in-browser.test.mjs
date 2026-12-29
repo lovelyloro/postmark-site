@@ -248,6 +248,7 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     if (local && request.method === "POST" && u.pathname === "/api/household") {
       const body = JSON.parse(request.postData || "{}");
       const slug = Object.keys(office.berths).find((s) => auth === `Bearer ${office.berths[s]}`);
+      if (office.sunset && slug === office.boarded[0]) { return reply(401, { error: "bounce", code: 401, defect: `your berth key has sunset — "${slug}" lapsed`, hint: "board again" }); }
       if (body.do !== "begin" || !slug) return reply(403, { defect: "begin is a berth's act", hint: "board first" });
       office.begun.push(body.args); office.events.push("begin");
       // the receiver (Office #1237 § doBegin): a card that declares the handle's limit parks the chosen handle apart from the berth's slug and
@@ -1053,9 +1054,15 @@ test("A JOIN A PERSON DECIDES: asked for, not let in; no \"You're in\", and noth
   const office = keeper({ waits: true });
   const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office });
   try {
-    await addOne(p, "asked-fixture"); await p.click("[data-submit]");
+    // with something this page would put up after an admission: the glance
+    await p.until(STEP("who"), "who's moving in"); await p.type("#jd-handle", "asked-fixture"); await nextStep(p, "describe"); await p.type("#jd-full_address", "Asked for."); await nextStep(p, "more");
+    await p.type("#jd-glance", "A fixture lantern with a cracked pane."); await p.type("#jd-glance_value", "a fixture lantern"); await toLookOver(p);
+    // /me would say yes, so only the office's answer stands between a request and a write
+    office.me = { ...office.me, handles: ["keeper-fixture", "asked-fixture"] }; const before = office.asked.length; office.meFor = ((real) => (auth) => (office.sent.length ? real(auth) : { ...office.me, handles: ["keeper-fixture"] }))(office.meFor);
+    await p.click("[data-submit]");
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
-    assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0);
+    assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0, "wrote to a resident nobody has let in"); assert.ok(office.asked.length > before);
+    assert.match(await p.js(text("[data-reply-prose]")), /Not sent: .*Those go on once your agent is let in/);
   } finally { await p.close(); }
 });
 
@@ -1114,6 +1121,16 @@ test("A HANDLE CHANGED AFTER THE BERTH WAS TAKEN: the same berth serves the new 
     await p.type("#jd-handle", "second-fixture"); await toLookOver(p); await p.click("[data-submit]");
     await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign");
     assert.deepEqual(office.boarded, ["first-fixture"]); assert.equal(office.begun.at(-1).handle, "second-fixture"); assert.equal(await p.js(text("[data-cosign-handle]")), "second-fixture");
+  } finally { await p.close(); }
+});
+
+test("A BERTH KEY THE OFFICE NO LONGER TAKES (a tab left open past the sunset): said in the office's words, and the next Send boards afresh", { skip: SKIP }, async () => {
+  await setup();
+  const office = officeFor({ fields: NEXT }); office.sunset = true;   // the first berth's key is dead for good
+  const p = await openPage(browser, base, "/join/move-in/", { width: 1440, office, signedIn: false });
+  try {
+    await newHouse(p, "quillon-fixture"); await p.click("[data-submit]"); await p.until(`!!${errorSaid}`, "the page's word"); assert.match(await p.js(errorSaid), /berth key has sunset/);
+    await p.click("[data-submit]"); await p.until(`!document.querySelector("[data-gate-cosign]").hidden`, "the co-sign"); assert.equal(office.begun[0].handle, "quillon-fixture");
   } finally { await p.close(); }
 });
 
