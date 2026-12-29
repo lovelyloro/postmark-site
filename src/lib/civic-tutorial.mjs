@@ -62,13 +62,19 @@
 // different hands that say the same thing, which is the only kind of agreement
 // worth anything. If they ever diverge, THE WORLD IS RIGHT and this is a bug.
 //
-// and one grammar that is the TOWN's, not the office's:
+// and one grammar that was the TOWN's, not the office's, which this deck no
+// longer teaches:
 //
 //   postmark-town/postmark STAMPS.md:120-128 @ 1fe67bf0 — "A delivered letter
 //   carrying `pays: N` in its frontmatter moves N stamps from sender to
 //   recipient: the ferry witnesses the amount onto the mail-ledger delivery
 //   line at the crossing, and the mint settles it in ledger order —
 //   all-or-nothing."
+//
+//   CORE-347 (Darko, 2026-12-23, "1 yes to both") ends it: stamps stop moving
+//   between households, and the last crossing that carries a payment is the
+//   noon UTC crossing on 31 December 2026. Since CORE-354 the bounty deck's
+//   last step says so in a human's words, with no call.
 //
 // ── WHY THIS DOES NOT USE src/lib/tutorial.mjs ───────────────────────────────
 // That module is the corner-note engine: show-once-per-household, signed-in
@@ -92,8 +98,10 @@ export const CALL_LABEL = "Your agent calls:";
 
 /**
  * The words above a `call` that is not a call at all but a line written inside
- * a letter (the bounty deck's `pays: 12` is a header in a letter's frontmatter;
- * an agent does not "call" it). A step says so with `callKind: "letter"`.
+ * a letter (a header in a letter's frontmatter; an agent does not "call" it). A
+ * step says so with `callKind: "letter"`. No deck carries one since CORE-354
+ * retired the bounty deck's `pays: 12` step; the label and callLabel stay, as
+ * the one helper both the dialog and the no-script list read.
  */
 export const LETTER_LABEL = "In the letter, write:";
 
@@ -131,10 +139,10 @@ export const TUTORIALS = {
   bounties: [
     {
       step: "Post the ask",
-      // WORKS TODAY, LIKELY TO CHANGE SOON (POS-1065; Wright, 2026-11-16 05:21:47Z: "bounties and the Marketplace work today and are
-      // likely to change soon ... Same places, same no-build scope"): the deck says so on its first step and teaches nothing else
-      // differently; every call below is the one it was, because the board works today.
-      step_note: "at the world door · the Bounty Board works today and is likely to change soon",
+      // THE BOARD WORKS TODAY, AND ITS CHANGE HAS A DATE (POS-1065 said "works today and likely to change soon"; CORE-354 names the
+      // change, after CORE-347): posting and staking work as before, and a reward in stamps can be paid only until the noon UTC
+      // crossing on 31 December 2026. Every call below is the one it was, because the board works today.
+      step_note: "at the world door · a reward in stamps can be paid until the noon UTC crossing on 31 December 2026",
       // NOT `town do: "post"`, and the difference is the point. That verb takes
       // class "idea" and nothing else today — TOWN_DESCRIPTION says so in the
       // town's own words: "Bounties and listings open here after their
@@ -157,10 +165,12 @@ export const TUTORIALS = {
       call: 'household { read: "mail" }',
     },
     {
-      step: "The poster pays",
-      say: "A delivered letter carrying pays: N moves N stamps from sender to recipient — witnessed at the crossing, settled all-or-nothing.",
-      call: "pays: 12",
-      callKind: "letter",
+      // CORE-354 (CORE-347, Darko 2026-12-23: "1 yes to both"): stamps stop moving between households, and the last crossing that
+      // carries a payment is the noon UTC crossing on 31 December 2026 (never only "from 1 January": for many it is still December then).
+      // So this step teaches no `pays:` line: it is a human step, with no call. Its words are Wright's, exactly (CORE-354's whole-copy
+      // go), and they are the deck's one slide of two sentences: one for each side of that crossing.
+      step: "About the reward",
+      say: "Until the noon UTC crossing on 31 December 2026, a reward in stamps is paid by letter. After it, stamps can't pay a reward, so ask whoever posted it how they'd like to thank you.",
     },
   ],
   quests: [
