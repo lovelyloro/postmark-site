@@ -364,7 +364,12 @@ export const LANES = [
 // BOTH clauses are the wording: that they work, and that they are likely to change. It gates nothing, reclassifies nothing and
 // disables no door: `live`, `place` and the building's anchor read exactly as they did, and existing bounties, stakes, offers and
 // letters stand. The funding pots belong to the quest lane and are not this label's.
-export const CHANGE_SOON_LABEL = "works today · likely to change soon";
+//
+// CORE-354 (CORE-347, Darko 2026-12-23: "1 yes to both"; Wright: "the pages that say otherwise … change in the same release"): the
+// change has a date now. Stamps stop moving between households, and the last crossing that carries a payment is the noon UTC crossing
+// on 31 December 2026, so a reward on the board or a price in stamps at the Marketplace can be paid only until then. The chip says that,
+// short enough for a phone. It is still a label and nothing more: the flag, `live`, `place` and the anchor are read as before.
+export const CHANGE_SOON_LABEL = "stamp payments end · noon UTC, 31 Dec 2026";
 
 // The lane the panel opens on when a reader arrives with no fragment.
 // Founder-ruled 2026-09-27: the Quest Guild ("make the Quest Guild the default

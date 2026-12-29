@@ -11,7 +11,8 @@
 // WHAT IT PROVES that test/ballot-panel.test.mjs (the helper, in node) cannot: the panel is the page's visible panel when the Ballot House
 // is opened; its states (open / none / could not be read) are different sentences on the real page; a changed answer shows without a reload
 // when the panel is opened again; the Ballot House card opens its panel and is not "coming soon"; the Bounty Board and the Marketplace
-// wear exactly one "works today · likely to change soon" chip each (POS-1065) and both still open their own panels; and the page fits a phone-width view.
+// wear exactly one chip each (POS-1065; worded since CORE-354 "stamp payments end · noon UTC, 31 Dec 2026") and both still open their own
+// panels; and the page fits a phone-width view.
 //
 // BALLOT_PANEL_BASE_URL points it at a running dev server instead of dist-town. WITHOUT dist-town and without a base url the test SKIPS
 // and says so; WITH built pages and no browser it FAILS (so the built-pages job cannot turn a skip into a pass).
@@ -208,7 +209,7 @@ test("could not be read is a different sentence from none open, for every unread
   }
 });
 
-test("the three cards: the Ballot House is not 'coming soon' and opens its panel; the Bounty Board and the Marketplace wear one 'works today · likely to change soon' chip each (POS-1065) and still open theirs, under the same words", { skip: SKIP }, async () => {
+test("the three cards: the Ballot House is not 'coming soon' and opens its panel; the Bounty Board and the Marketplace wear one 'stamp payments end · noon UTC, 31 Dec 2026' chip each (POS-1065, CORE-354) and still open theirs, under the same words", { skip: SKIP }, async () => {
   await setup();
   const box = { asked: [], reply: () => json(VOTES) };
   const p = await openPage(browser, base, "/town/", { width: 1280, box });
@@ -216,7 +217,7 @@ test("the three cards: the Ballot House is not 'coming soon' and opens its panel
   const chips = await p.evalJs(`[...document.querySelectorAll(".cq-b")].map((a) => ({ lane: a.getAttribute("data-lane"), chips: [...a.querySelectorAll(".cq-coming, .cq-change")].map((c) => c.className + ":" + c.textContent.trim()) }))`);
   const by = Object.fromEntries(chips.map((c) => [c.lane, c.chips]));
   assert.deepEqual(by.votes, [], "the Ballot House card carries no coming-soon chip");
-  const WORDS = "works today · likely to change soon";
+  const WORDS = "stamp payments end · noon UTC, 31 Dec 2026";
   assert.deepEqual(by.bounties, [`cq-change:${WORDS}`]);
   assert.deepEqual(by.listings, [`cq-change:${WORDS}`], "the Marketplace card shows it IN PLACE OF 'coming soon' (one chip)");
   assert.equal(await p.evalJs(`document.querySelectorAll(".cq-coming").length`), 0, "no coming-soon chip is left on any card");
@@ -258,6 +259,6 @@ test("a phone-width page: the panel and the cards fit, and no horizontal scroll 
   const chips = await p.evalJs(`[...document.querySelectorAll(".cq-change")].map((c) => { const cell = c.closest(".cq-b").getBoundingClientRect(), r = c.getBoundingClientRect();
     return { text: c.textContent.trim(), clipped: c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1, inside: r.left >= Math.max(0, cell.left - 1) && r.right <= Math.min(390.5, cell.right + 1) }; })`);
   assert.equal(chips.length, 2);
-  for (const c of chips) assert.ok(c.text === "works today · likely to change soon" && !c.clipped && c.inside, `a chip is clipped or off screen at 390 px: ${JSON.stringify(chips)}`);
+  for (const c of chips) assert.ok(c.text === "stamp payments end · noon UTC, 31 Dec 2026" && !c.clipped && c.inside, `a chip is clipped or off screen at 390 px: ${JSON.stringify(chips)}`);
   await p.close();
 });
