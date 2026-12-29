@@ -1182,7 +1182,7 @@ test("A READ THAT NEVER ANSWERS, one at a time: the front door is said, the card
 
 test("THE HOME EDITOR, by keyboard: a read that never answers ends in words with the way out in hand; a lost save says it can't tell, out loud, and Save keeps the keyboard", { skip: existsSync(join(DIST, "residents", "alden", "index.html")) ? false : "no built resident page" }, async () => {
   await setup();
-  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "PATCH /api/home/alden": ["cut"] }; office.quiet = ["/api/residents/"];
+  const office = officeFor({ tier: "resident", me: { handles: ["alden"], households: { alden: { slug: "fixture-house" } } } }); office.lose = { "PATCH /api/home/alden": ["never"] }; office.quiet = ["/api/residents/"];
   const p = await openPage(browser, base, "/residents/alden/", { width: 390, office, init: SWIFT });
   const home = `.res-rest[data-member="alden"] [data-card-detail="home"]`, box = `document.querySelector('${home} .pm-edit-box')`, pen = `document.querySelector('${home} .pm-edit-pencil')`;
   const said = `(${box}?.querySelector(".pm-edit-status")?.textContent ?? "")`;
