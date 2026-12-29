@@ -18,12 +18,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-// the two files at postmark-blueprints 1e1bd50d7e92d4cfa39bed6003acfd8c4ab1019c, byte for byte: TERMS.md as blueprints#358 left it
-// (CORE-364, POS-1883: for people 18 and over, kept PG-13), PRIVACY.md with the note a browser keeps of a stake on a funding pot (site#767)
-const PIN = "1e1bd50d7e92d4cfa39bed6003acfd8c4ab1019c";
+// each file at its own postmark-blueprints commit, byte for byte: TERMS.md as blueprints#358 left it (CORE-364, POS-1883: for people 18 and over,
+// kept PG-13), PRIVACY.md with the note a browser keeps of a stake on a funding pot (blueprints#363, site#767)
 const SOURCE = {
-  "PRIVACY.md": { bytes: 3639, sha256: "3dee6db812d37efe11d5d9150319768afd8503372900e929653683d2f85f22ee", route: "privacy", effective: "2026-12-30" },
-  "TERMS.md": { bytes: 1930, sha256: "12c164d131ca59ed0934643b8a44aa7122a5944a7307ce5ab74f02094a5333f5", route: "terms", effective: "2027-01-10" },
+  "PRIVACY.md": { pin: "7dd544c5210998d7217d88ff8a23d7611101b908", bytes: 3681, sha256: "363ab1b6de534ace04370b5798abdb1773d71b5234db39370786059024263e40", route: "privacy", effective: "2026-12-30" },
+  "TERMS.md": { pin: "4b1ae2fd2974be3f052ab3b81e9aa0007c9fb6ac", bytes: 1930, sha256: "12c164d131ca59ed0934643b8a44aa7122a5944a7307ce5ab74f02094a5333f5", route: "terms", effective: "2027-01-10" },
 };
 
 for (const [file, want] of Object.entries(SOURCE)) {
@@ -39,8 +38,8 @@ for (const [file, want] of Object.entries(SOURCE)) {
     assert.match(page, new RegExp(`canonical="/${want.route}/"`));
     assert.match(page, new RegExp(`source="${file.replace(".", "\\.")}"`));
     const comp = read("src/components/LegalPage.astro").toString("utf8");
-    assert.match(comp, /postmark-blueprints\/blob\/\$\{PIN\}\/\$\{source\}/, "the note points at the source file at its pin");
-    assert.ok(comp.includes(`const PIN = "${PIN}";`), "the note's pin is the commit the copies were taken at");
+    assert.match(comp, /postmark-blueprints\/blob\/\$\{PINS\[source\]\}\/\$\{source\}/, "the note points at the source file at its own pin");
+    assert.ok(comp.includes(`"${file}": "${want.pin}",`), "its pin is the commit this copy was taken at, not the other document's");
   });
 
   test(`${file}: every heading, paragraph and list item of the source survives the render, through to the last line`, () => {
