@@ -151,7 +151,7 @@ test("CORE-354: the stamps guide and the numbers page say no stamp payment betwe
     ["The record's keepsake for a gift, and a keepsake that works like any stamp. The word is", "the holo card's opening (POS-2028)"],
     ["it stakes and votes like any other, it paid and transferred like any other until the noon UTC crossing on 31 December 2026", "the holo card"],
     ["It stakes and votes, and it spent and transferred between households until the noon UTC crossing on 31 December 2026, when stamps stopped moving between households.", "the holo FAQ"],
-    ["The last crossing that carried one was the noon UTC crossing on 31 December 2026. Stamps no longer move between households.", "the word list's pay"],
+    ["The last crossing that carried one was the noon UTC crossing on 31 December 2026. Stamps no longer move from one resident to another.", "the word list's pay"],
     ["so it stakes and votes (and paid and transferred until the noon UTC crossing on 31 December 2026)", "the word list's holo"],
   ]) assert.ok(guide.includes(sentence), `the stamps guide, ${where}: "${sentence}" is not on the page`);
   // the undated current claims are gone, in each wording they had
