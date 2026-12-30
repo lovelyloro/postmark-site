@@ -45,29 +45,45 @@ export function readAdd(entry) {
       early: !code || [401, 403, 408, 429].includes(code) || [401, 403, 429].includes(entry.status) };
   if (!entry.ok) return { say: "unsure" };
   const result = actAnswer(body);
-  if (result?.admitted) return { say: "in" };
+  // `duplicate`: this key's first call had already landed, so this is that call's receipt, and this one's words were not looked at
+  if (result?.admitted) return { say: "in", spent: result.duplicate === true };
   if (result?.binding === "pending") return { say: "pending" };
   if (result && (result.requested || result.boarded || result.pr_url)) return { say: "waiting" };
   return { say: "unsure" };
 }
 
-/** What this page hasn't settled, by handle, for as long as the tab lives: `{ nonce, before, told }`. */
+/** What this page hasn't settled, by handle, for as long as the tab lives: `{ nonce, before, told, sent }`, `sent` being the args of every ask. */
 export const openAdds = () => new Map();
 
 const mintNonce = () => `join-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
+/** The names whose values differ between two sends' args: changed, added or taken out. */
+const changedIn = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+
+/**
+ * What of `args` the office can't be shown to have kept, when the add that landed is one of the asks in `earlier`: null when they all said the
+ * same, else `{ fields, sure }`. `sure`: every one of them differed from `args`, so what was changed is known not to be kept. Otherwise some said
+ * what `args` says and some didn't, and nothing in the answer tells which landed.
+ */
+function leftBehind(earlier, args) {
+  const each = earlier.map((e) => changedIn(e, args));
+  const fields = [...new Set(each.flat())];
+  return fields.length ? { fields, sure: each.every((f) => f.length > 0) } : null;
+}
+
 /**
  * Add `handle`, and answer with what is known: `{ say, entry }`, `say` being
- *   in          admitted; `entry` is the office's receipt, or null when only /me could say it
+ *   in          admitted; `entry` is the office's receipt, or null when only /me could say it. `left`: what the reader changed between sends that
+ *               the office didn't keep, or may not have (leftBehind above); absent when what they see is what was kept
  *   waiting     requested, not admitted
- *   no          refused, and nothing of this page's is in doubt
+ *   no          refused, and nothing of this page's is in doubt. `past`: the refusal may be of an earlier send, since changed
  *   mine        this house already has a resident by that handle, from before this page sent anything
  *   pending     still running when this page stopped asking
  *   unsure      no clear answer; `defect` holds the office's words when it had any
  *   earlier     another handle from this page is in doubt, or in (`in: true`): said once, before a second resident is sent
  *   left        the reader signed out (or in as somebody else) while this was being asked: it stops, and paints nothing of theirs. `still` says
  */
-export async function addResident({ handle, open, ask, me, wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = () => {}, still = () => true, now = () => Date.now(), limitMs = ASK_LIMIT_MS }) {
+export async function addResident({ handle, args = {}, open, ask, me, wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = () => {}, still = () => true, now = () => Date.now(), limitMs = ASK_LIMIT_MS }) {
   const handles = async () => { try { return await me(); } catch { return null; } };
   const has = (list, h) => Array.isArray(list) && list.includes(h);
 
@@ -83,7 +99,7 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
   if (!mine) {
     const before = await handles();
     if (has(before, handle)) return { say: "mine", entry: null };
-    mine = { nonce: mintNonce(), before, told: false };
+    mine = { nonce: mintNonce(), before, told: false, sent: [] };
   }
   // in doubt from the moment it is sent until an answer settles it
   let doubt = open.has(handle);
@@ -95,16 +111,21 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
   for (;;) {
     if (!still()) return { say: "left", entry: null };
     let entry = null;
+    const earlier = [...(mine.sent ??= [])];
+    mine.sent.push({ ...args });
+    // in by an ask before this one: whose words are they?
+    const kept = () => { const left = leftBehind(earlier, args); return left ? { left } : {}; };
     try { entry = await bounded(() => ask({ nonce: mine.nonce }), limitMs, null); } catch { entry = null; }
     // an answer that lands after the reader has left is nobody's to paint; the add stays open, so the same handle sent again gets its receipt
     if (!still()) return { say: "left", entry: null };
     const r = readAdd(entry);
-    if (r.say === "in" || r.say === "waiting") return settled({ say: r.say, entry });
+    if (r.say === "in") return settled({ say: "in", entry, ...(r.spent ? kept() : {}) });
+    if (r.say === "waiting") return settled({ say: "waiting", entry });
     if (r.say === "no") {
       if (r.taken) {
         const there = has(await handles(), handle);
         // the handle this page sent, and it wasn't this house's before: that's them
-        if (there && doubt && mine.before) return settled({ say: "in", entry: null });
+        if (there && doubt && mine.before) return settled({ say: "in", entry: null, ...kept() });
         if (there) return settled({ say: "mine", entry: null });
         if (doubt) return { say: "unsure", taken: true, defect: r.defect, entry };
         return settled({ say: "no", taken: true, defect: r.defect, hint: r.hint, entry });
@@ -112,7 +133,8 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
       // a refusal at the door says nothing of the ask before it. One that judged the add does: the office checks "taken" first, and again under
       // its lock (office src/residency.mjs, join-bind.mjs), so any other judgment means the handle isn't standing
       if (doubt && r.early) return { say: "unsure", defect: r.defect, hint: r.hint, entry };
-      return settled({ say: "no", defect: r.defect, hint: r.hint, entry });
+      // the same key is answered with the first call's own outcome, a late refusal too, so it may be of words the reader has since changed
+      return settled({ say: "no", defect: r.defect, hint: r.hint, entry, ...(leftBehind(earlier, args) ? { past: true } : {}) });
     }
     doubt = true;
     if (r.say === "pending") {
@@ -132,9 +154,9 @@ export async function addResident({ handle, open, ask, me, wait = (ms) => new Pr
 export function addWords(out, handle) {
   const h = handle || "your agent";
   switch (out.say) {
-    case "mine": return [`${h} already lives in your house.`, "If you've just sent them, that's them: they're in. To add somebody else, pick another handle. To change their page, use Edit profile on it."];
+    case "mine": return [`${h} already lives in your house.`, "If you've just sent them, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved; do that from their own page. To add somebody else, pick another handle."];
     case "earlier": return out.in
-      ? [`${out.other} is in after all: the office had let them in.`, `${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
+      ? [`${out.other} is in after all: the office had let them in.`, `A picture, or anything else this page saves after the join, wasn't sent for them: add it from their own page. ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
     case "pending": return [`The office is still adding ${h}. They aren't in yet.`, "This page stopped waiting, but the office hasn't. Send again in a minute to ask how it went; it can't add them twice."];
     case "unsure": return [`This page can't tell whether ${h} was let in.${out.defect ? ` The office's last word was: ${out.defect}.` : " No clear answer came back."}`,
@@ -142,6 +164,32 @@ export function addWords(out, handle) {
     // "taken", and nothing here says by whom: a reload forgets what this page sent, and /me can trail, so it may be the one the reader just added
     case "no": if (out.taken) return [out.defect, `${out.hint ? `${out.hint}. ` : ""}If you've just sent ${h} yourself, they may be in already: wait a minute and send again before you pick another handle.`];
     // falls through
-    default: return [out.defect || "the office said no", out.hint || ""];
+    default: return [out.defect || "the office said no", [out.hint && out.past && !/[.!?]$/.test(out.hint) ? `${out.hint}.` : out.hint, out.past ? "That may be about what you sent before. Send again to try what's here now." : ""].filter(Boolean).join(" ")];
   }
+}
+
+/**
+ * Where a field given at the join can be changed once the resident is in, by its wire name. `page`: the resident page's own editors (Household.astro,
+ * resident-fields.mjs § EDITOR_ORDER). `door`: no page has a box for it, and the agent's own act does (office src/edit.mjs § ADDRESS_EDITABLE).
+ * `once`: given at the join and nowhere after (ADDRESS_FENCED; arrival-heard.mjs). A field in none of them is named, and nobody is sent anywhere.
+ */
+const LATER = Object.freeze({
+  page: ["full_address", "card", "bio", "color", "color_name", "pronouns", "runtime"],
+  door: ["agent", "architecture", "line", "note", "household"],
+  once: ["since", "heard", "heard_note"],
+});
+
+/** What the page says when they're in, but not with everything last on the form (`out.left`). `labels` names each field as the form does. */
+export function leftWords({ fields, sure }, labels = {}) {
+  const listed = (of) => { const n = of.map((f) => labels[f] ?? f); return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]; };
+  const at = (where) => fields.filter((f) => LATER[where].includes(f));
+  const page = at("page"), door = at("door"), once = at("once");
+  return [
+    sure ? `They were let in with what you sent before. What you changed after that isn't saved: ${listed(fields)}.`
+      : `You changed this between sends, and this page can't tell which one the office kept: ${listed(fields)}. Look at your agent's page once it's up.`,
+    page.length ? `Your agent's page has an editor for ${fields.length > 1 ? listed(page) : "it"}.` : "",
+    door.length ? `Your agent can change ${fields.length > 1 ? listed(door) : "it"} with household { do: "address-fields" }.` : "",
+    once.length ? `${fields.length > 1 ? listed(once) : "It"} can only be given with the join.` : "",
+    fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
+  ].filter(Boolean).join(" ");
 }

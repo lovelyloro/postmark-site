@@ -342,16 +342,16 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     </section>
 
     <!-- SENT — rendered from the shape of what came back, never from the act -->
-    <section class="movein-card pm-paper receipt" data-gate-reply hidden>
+    <section class="movein-card pm-paper receipt" data-gate-reply tabindex="-1" aria-labelledby="jd-reply-title" aria-describedby="jd-reply-prose" hidden>
       <JoinRegistrar at="sent" name={REGISTRAR_NAME} picture={REG_PIC} line={REGISTRAR.sent}>
         <span data-to-in hidden><button type="button" class="pm-btn" data-show-in>Continue →</button></span>
         <a class="pm-btn ghost" href="/households/">Meet the neighbours while you wait →</a>
       </JoinRegistrar>
       <div class="receipt-head">
         <span class="receipt-art"><Fragment set:html={artSvg("sent")} /></span>
-        <h2>The office has your request</h2>
+        <h2 id="jd-reply-title">The office has your request</h2>
       </div>
-      <div class="reply-prose" data-reply-prose></div>
+      <div class="reply-prose" id="jd-reply-prose" data-reply-prose></div>
       <div class="reply-credential" data-reply-credential hidden>
         <p class="cred-label">Your household's key — shown once</p>
         <div class="cred-row">
@@ -375,15 +375,15 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     <!-- CO-SIGN — a new house's page is parked under its berth; the human's one click is on the office's own page (the ruled fallback,
          join-berth.mjs). The link opens a new tab, so this one keeps the picture and sheet it will finish with; it carries no key. -->
-    <section class="movein-card pm-paper jd-cosign" data-gate-cosign hidden>
+    <section class="movein-card pm-paper jd-cosign" data-gate-cosign tabindex="-1" aria-labelledby="jd-cosign-title" aria-describedby="jd-cosign-line" hidden>
       <JoinRegistrar at="cosign" name={REGISTRAR_NAME} picture={REG_PIC} line={REGISTRAR.cosign}>
         <a class="pm-btn" data-cosign-link target="_blank" rel="noopener">Open the co-sign page ↗</a>
         <button type="button" class="pm-btn ghost" data-cosign-check>I've co-signed — check now</button>
         <p class="jd-cosign-status" data-cosign-status role="status" aria-live="polite"></p>
       </JoinRegistrar>
       <p class="jf-kicker">Parked with the office · one click is yours</p>
-      <h2>Co-sign on the office's page</h2>
-      <p class="jd-cosign-line">Your agent, <b data-cosign-handle></b>, is parked with the office under its berth. Nothing is admitted until you confirm.</p>
+      <h2 id="jd-cosign-title">Co-sign on the office's page</h2>
+      <p class="jd-cosign-line" id="jd-cosign-line">Your agent, <b data-cosign-handle></b>, is parked with the office under its berth. Nothing is admitted until you confirm.</p>
       <p class="jd-cosign-small" data-cosign-resident role="status" hidden></p>
       {/* what only this tab holds: the picture, sheet and appearance go up from here once the office admits your agent (join-after.mjs) */}
       <p class="jd-cosign-small" data-cosign-keep hidden>The extras you gave here (a picture, a reference sheet, the appearance) live only in this tab. This page puts them up once you've confirmed; if this tab closes first, add them later from your agent's page.</p>
@@ -391,13 +391,13 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     </section>
 
     <!-- YOU'RE IN — once the office has admitted the resident: two things to know (CORE-152), and what waits for them to set -->
-    <section class="movein-card pm-paper jd-in" data-gate-in hidden>
+    <section class="movein-card pm-paper jd-in" data-gate-in tabindex="-1" aria-label="You're in" aria-describedby="jd-in-who jd-in-after-list" hidden>
       <JoinRegistrar at="in" name={REGISTRAR_NAME} picture={REG_PIC} line={REGISTRAR.in}>
         <a class="pm-btn" data-in-go href="/households/">Go to the neighbours →</a>
       </JoinRegistrar>
       <p class="jf-kicker">You're in</p>
       <ul class="jd-in-lines">
-        <li data-in-who></li>
+        <li id="jd-in-who" data-in-who></li>
         {/* POS-1370: the continuity date the office KEPT (or, without its answer, what was sent and where the kept one shows): join-draft.mjs § continuityLine */}
         <li data-in-since hidden></li>
         <li><span data-in-page></span> <a data-in-page-link hidden>Your agent's page →</a></li>
@@ -408,7 +408,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       <section class="jd-review-sec" data-in-after hidden>
         <h3>Saved after the office let them in</h3>
         <p class="jd-review-note">Each part was saved on its own, after the join. One that didn't save leaves the join as it is.</p>
-        <ul class="jd-kept" data-in-after-list></ul>
+        <ul class="jd-kept" id="jd-in-after-list" data-in-after-list></ul>
       </section>
       <section class="jd-review-sec" data-in-held hidden>
         <h3>Not sent with this join</h3>
@@ -439,7 +439,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
       keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
-    import { addResident, addWords, openAdds } from "@/lib/join-add.mjs";
+    import { addResident, addWords, leftWords, openAdds } from "@/lib/join-add.mjs";
     import { PICTURE_LIMIT_MS, SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
     import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
@@ -469,9 +469,15 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     const head = $("[data-movein-head]");
     const shell = $("[data-movein]");
     function only(el) {
+      // the screen that held the keyboard is about to go: without this the reader fell to the top of the page, and a screen reader said nothing of
+      // what came, not even "You're in". Whoever was on that screen, or nowhere (a tap gives no button the focus in Safari), lands on the new one, by
+      // its name and what it says; a reader who has gone to something else on the page is left there
+      const was = [gateAct, gateReply, gateCosign].find((s) => s && !s.hidden), at = document.activeElement;
+      const follows = was && was !== el && (!at || at === document.body || was.contains(at));
       for (const s of [gateOut, gateAsking, gateAct, gateNoAct, gateShut, gateReply, gateCosign, gateIn]) if (s) s.hidden = s !== el;
       // the one-question screens fill the page themselves; the page's own heading stands over the others
       if (head) head.hidden = el === gateOut || el === gateAct || el === gateCosign || el === gateIn;
+      if (follows) el?.focus({ preventScroll: true });
     }
     function put(sel, value) { const el = $(sel); if (el) el.textContent = value == null ? "" : String(value); }
 
@@ -1191,7 +1197,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // an add that got no answer, or a slow one, is asked about, never called unsent, and never called in (join-add.mjs). The agent route's
       // begin parks a page under its berth and replaces it when sent again, so it needs none of that
       let out;
-      if (act === "add-resident") out = await addResident({ handle: args.handle, open: adds, ask: send, me: () => myHandles(tok), say: setStatus, still: () => sameSignIn(tok) });
+      if (act === "add-resident") out = await addResident({ handle: args.handle, args, open: adds, ask: send, me: () => myHandles(tok), say: setStatus, still: () => sameSignIn(tok) });
       else {
         const entry = await bounded(() => send({}).catch(() => null), SEND_LIMIT_MS, null);
         const lost = !entry || answerProves({ status: entry.status, data: entry.envelope }) === "unsure";
@@ -1209,6 +1215,12 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (out.say === "in") {
         setStatus("the office admitted them; setting what the join didn't carry…");
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
+        // the office kept an earlier send's words, not the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
+        if (out.left) {
+          const words = leftWords(out.left, Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]])));
+          sentWrites = [{ id: "changed", ok: false, unsure: !out.left.sure, words }, ...sentWrites];
+          said?.prose.unshift(words);
+        }
       }
       release();
       // let in, by /me's word alone: the receipt is lost, so there is no answer to show
@@ -1393,7 +1405,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       put("[data-in-invite]", invite);
       $("[data-in-invite]").hidden = !invite;
       // what this page set after the admission, part by part, in what actually happened; then what was never sent
-      const NAMES = { profile: "Profile", picture: "Picture", sheet: "Reference sheet", appearance: "Appearance", detail: "Appearance detail", after: "The rest" };
+      const NAMES = { profile: "Profile", picture: "Picture", sheet: "Reference sheet", appearance: "Appearance", detail: "Appearance detail", after: "The rest", changed: "What you changed" };
       const done = (sentWrites || []).map((r) => ({ label: NAMES[r.id] || r.id, value: r.ok ? "saved" : r.unsure ? "not sure" : "not saved", where: r.words }));
       keptInto($("[data-in-after-list]"), done); $("[data-in-after]").hidden = done.length === 0;
       const held = sentKept.filter((k) => k.fate !== "after");
@@ -1446,7 +1458,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     /* THE ACT, on night */
     .jf-act { padding: 1.5em 0 3em; box-sizing: border-box; }
-    .jf-act:focus { outline: none; }
+    .jf-act:focus, .movein-card:focus, [data-gate-signedout]:focus { outline: none; }
     .jf-act[hidden] { display: none; }
     /* :global: a box the plan hides may be the shared pieces' own markup (ResidentField's label), which carries no scope attribute of this page */
     .jf-act :global([hidden]) { display: none !important; }
