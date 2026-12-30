@@ -294,7 +294,7 @@ export function stage(pkg, dest, projectRoot, env = process.env) {
   // the replay's frames: derived from the package's own STATE record, same as the
   // faces above — written, not copied, because the jsonl is an engine-internal
   // format and staging it verbatim would freeze it into a public contract
-  for (const file of replayFiles(pkg)) {
+  for (const file of replayFiles(pkg, { env, say: (line) => console.warn(`[world-engine-island] replay: ${line}`) })) {
     const output = join(dest, ...file.publicPath.slice(1).split("/"));
     mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, file.body);
