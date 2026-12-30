@@ -133,6 +133,7 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
                above and takes you back up. -->
           <section class="r-feed" aria-label="what happened, newest first" data-feed-box>
             <h2 class="r-col-h">Said and moved<span data-convo></span></h2>
+            <p class="r-feed-words" data-words hidden>This copy of the page leaves out the words people spoke. Who spoke, when and where still shows.</p>
             <button type="button" class="r-feed-new" data-feed-new hidden></button>
             <ol class="r-feed-list" data-feed aria-live="off"></ol>
             <script type="application/json" data-resident-pages set:html={JSON.stringify(residentPages).replace(/</g, "\\u003c")}></script>
@@ -500,6 +501,7 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
     const spanEl = document.querySelector("[data-span]");
     const feedEl = document.querySelector("[data-feed]");
     const feedNewBtn = document.querySelector("[data-feed-new]");
+    const wordsEl = document.querySelector("[data-words]");
     const feedFoot = document.querySelector("[data-feed-foot]");
     const railTrack = document.querySelector("[data-rail-track]");
     const coverageEl = document.querySelector("[data-coverage]");
@@ -597,7 +599,8 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
     const frames = new Map();
     async function getFrame(n, meta) {
       if (frames.has(n)) return frames.get(n);
-      const frame = await fetch(`/world-engine/replay/${n}.json`).then((r) => (r.ok ? r.json() : null));
+      // no-cache: a frame keeps its name when a word in it is covered, so a browser asks whether its copy still stands
+      const frame = await fetch(`/world-engine/replay/${n}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null));
       if (frame && meta && meta.complete) frames.set(n, frame);
       return frame;
     }
@@ -713,6 +716,7 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
       untimed = frame.voices.length + frame.moves.length - line.length;
       feedEl.textContent = "";
       feedPending = 0;
+      wordsEl.hidden = !frame.words_left_out;
 
       provenanceEl.textContent = frame.as_of_world
         ? `Drawn from the world record as it stood at commit ${frame.as_of_world.slice(0, 8)} — the fold this crossing was computed against.`
@@ -870,7 +874,9 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
         }
         head.appendChild(el("span", "r-at", time(v.at) + " UTC"));
         li.appendChild(head);
-        li.appendChild(el("p", "r-said", v.said));   // textContent, always
+        const spoken = lib.spokenRow(v);
+        if (spoken.words !== null) li.appendChild(el("p", "r-said", spoken.words));   // textContent, always
+        if (spoken.note) li.appendChild(el("p", "r-said-note", spoken.note));
         return li;
       }
       const m = entry.row;
@@ -1743,6 +1749,8 @@ const residentPages = { pages: residents.map((r) => r.handle), renames };
       font-size: 0.8rem;
     }
     .replay .r-said { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+    .replay .r-said-note { margin: 0.2em 0 0; font-size: 0.76rem; font-style: italic; color: #b9ad93; }
+    .replay .r-feed-words { flex: none; margin: 0 0 0.6em; font-size: 0.76rem; font-style: italic; color: #b9ad93; }
     .replay .r-move {
       display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.6em;
       padding-top: 0.55em; border-top: 1px solid rgba(232, 196, 139, 0.1); font-size: 0.88rem;
