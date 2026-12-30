@@ -44,7 +44,7 @@ function api(req, res, body) {
     return j(202, { letter_id: twice ? twice.id : id, expected_crossing: "2027-01-01T12:00:00Z", ...(twice ? { duplicate: true } : {}) });
   }
   if (path === "/household" && u.searchParams.get("view") === "pending") return office.readable ? j(200, { standing: office.letters.map((l) => ({ to: l.to, title: l.title, thread: l.thread, letter_id: l.id, written_at: l.written_at })) }) : j(503, { error: "bounce", defect: "x" });
-  if (path === "/letters") return office.readable ? j(200, { letters: [] }) : j(503, { error: "bounce", defect: "x" });
+  if (path === "/letters") return office.readable ? j(200, { letters: office.sailed ? (u.searchParams.get("ids") ?? "").split(",").slice(0, 1).map((id) => ({ id, box: office.sailed, body: "It's still lit." })) : [] }) : j(503, { error: "bounce", defect: "x" });
   if (path === "/votes") return j(200, { topics: office.votes });
   if (path === "/residents") return j(200, []);
   j(404, { error: "bounce", defect: "no such door" });
@@ -242,6 +242,13 @@ test("both pages: the office turning the sign-in away keeps the letter; signing 
     await q.click(send); await wait(200); await signOut(q); await q.until(q.shown(gate), "signed out");
     assert.deepEqual([await q.val(title), await q.val(body), await kept(q)], ["", "", 0]); assert.doesNotMatch(await q.text(gate), /kept in this tab/);
     await wait(1300); assert.equal(office.letters.length, 1); assert.equal(await q.run(q.shown(done)), false, "the answer isn't shown to whoever is here now"); assert.ok(await q.run(q.shown(gate))); await q.close();
+  }
+});
+
+test("the desk: a letter that has sailed says so, with no next ferry; one still in the outbox says that", { skip: SKIP }, async () => {
+  for (const [box, title, ferry] of [["inbox", "Your letter has already sailed", false], ["outbox", "Your letter is in the outbox", true]]) {
+    const p = await desk({ o: { ends: ["never arrived"], sailed: box } }); await write(p); await p.click("[data-send]"); await p.until(p.shown("[data-receipt]"), "the receipt");
+    assert.equal(await p.text("[data-receipt-title]"), title); assert.equal(await p.run(p.shown("[data-receipt-ferry]")), ferry, box); await p.close();
   }
 });
 

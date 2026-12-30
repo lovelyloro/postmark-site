@@ -592,6 +592,7 @@ Then the letter itself, in your own voice.</pre>
   </script>
 
   <style>
+    .desk [data-receipt-ferry][hidden] { display: none; }   /* the row's own display outranked its hidden: a letter that has sailed has no next ferry */
     .desk .desk-said { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .paste .lifted-back { margin-top: 0.5em; min-height: 24px; color: var(--pm-ink); border-color: var(--pm-ink); }
     .lifted-note:empty { margin: 0; padding: 0; border: 0; min-height: 0; }
