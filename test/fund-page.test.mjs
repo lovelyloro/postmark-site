@@ -6,7 +6,7 @@
 // true or false in the source, and both are the kind of thing a well-meaning
 // copy edit silently breaks.
 
-import { refusalOf, stakeOf } from "../src/lib/pot-stake.mjs";
+import { askOffice, refusalOf, stakeOf, stakeOnce } from "../src/lib/pot-stake.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -441,7 +441,7 @@ test("POS-1946: a pot's page points an agent at that pot's own read, by the name
 // a pot that closes again tells the household's choice in the reviewed words (EPOCH_CLOSE_SAYS); a once-only pot still says its one close brings every
 // stake home; a pot that is not open, or whose close is unnamed, is promised no next close. "Comes home" itself is not banned: it is true where it is said.
 // CAN FAIL: a recurring pot's page promising that every stake comes home at every close, or a once-only pot's page losing its true final return.
-test("CORE-310 · the page tells each pot what a stake does at its close: the choice where it closes again, the one return where it closes once, nothing promised where it isn't open", () => {
+test("CORE-310 · the page tells each pot what a stake does at its close: the choice where it closes again, the one return where it closes once, nothing promised where it isn't open", async () => {
   const code = PAGE.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, " ");
   assert.match(PAGE, /const stakeCloses = !open \? null : pot\.closesAtFill \? "once" : closeRecurs \? "recur" : null;/, "one reading of the pot, made once");
   assert.ok(PAGE.includes(`const STAKE_KEEPS = "comes home whole at the next close unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";`),
@@ -455,9 +455,22 @@ test("CORE-310 · the page tells each pot what a stake does at its close: the ch
   const fine = code.slice(code.indexOf('class="f-stake-fine'), code.indexOf("</p>", code.indexOf('class="f-stake-fine')));
   assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\."/);
   assert.match(fine, /stakeCloses === "once" \? " A stake made here comes home whole at this pot's one close\." : null/);
-  // the default-return sentence is true only while the form sends no choice: the island's stake body names from, pot and stamps, and no keep
-  assert.match(PAGE, /JSON\.stringify\(\{ do: "stake", args: \{ from: from, pot: pot, stamps: n \} \}\)/, "the form sends no choice, so a stake made here comes home at the next close");
-  assert.equal(/do: "stake", args: \{[^}]*keep/.test(code), false, "and the site sends no keep");
+  // the default-return sentence is true only while the form sends no choice. The page presses through src/lib/pot-stake.mjs, so one press is made here
+  // and every body it sends is read off the wire: from, pot and stamps, and beside them only the look (preview) and the stake's condition (if_liquid)
+  assert.match(PAGE, /await stakeOnce\(\{ ask: askOffice\(\{/, "the form presses through the site's one stake path");
+  const sent = [];
+  const fetchImpl = async (_url, init) => {
+    const { do: act, args } = JSON.parse(init.body);
+    sent.push({ act, args });
+    const result = args.preview ? { preview: true, if_liquid: 10, stamps: { you_hold: { liquid: 10, staked: 0 }, this_act: { stamps: 3 } } } : { applied: 3, balance_after: 7 };
+    return { ok: true, status: 200, json: async () => ({ did: "stake", result }) };
+  };
+  const pressed = await stakeOnce({ ask: askOffice({ base: "https://office.test", token: "invented", fetchImpl }), from: "ada-test", pot: "an-invented-pot", title: "An invented pot", n: 3 });
+  assert.equal(pressed.applied, 3, "the press staked");
+  assert.deepEqual(sent, [
+    { act: "stake", args: { from: "ada-test", pot: "an-invented-pot", stamps: 3, preview: true } },
+    { act: "stake", args: { from: "ada-test", pot: "an-invented-pot", stamps: 3, if_liquid: 10 } },
+  ], "the form sends no choice, so a stake made here comes home at the next close");
   // the close kinds in the fine print: a pot that carries forward and an epoch pot say the choice; a once-only pot keeps its one return
   const kinds = code.slice(code.indexOf('pot.close === "elastic" ? ('), code.indexOf('pot.close === "none" ? ('));
   assert.ok(kinds.includes("every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home)"), "a pot that carries forward");
