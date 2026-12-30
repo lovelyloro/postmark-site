@@ -137,7 +137,7 @@ export function buildFrame(pkg, n, cover = readCover(), say = () => {}) {
   const moves = events.filter((e) => e.type === "departure").map(moveFromDeparture);
   const spoken = events.filter((e) => e.type === "emission").map(voiceFromEmission);
   const { voices, leftOut } = coverVoices(spoken, { from: meta.covers_from, to: meta.covers_to }, cover);
-  if (leftOut && cover.words) say(`crossing ${n}: ${leftOut}, so its spoken words are left out`);
+  if (leftOut && cover) say(`crossing ${n}: an entry of the list falls in it and its line is not there, so its spoken words are left out`);
   // The schema carries a third type. It has never once occurred, so the page is
   // built to show it rather than to assume it away.
   const attachments = events.filter((e) => e.type === "attachment");
@@ -192,7 +192,7 @@ export function replayFiles(pkg, { env = process.env, say = () => {} } = {}) {
   const numbers = crossingNumbers(pkg);
   if (!numbers.length) return [];
   const cover = readCover(env);
-  if (!cover.words) say(`every spoken word is left out: ${cover.why}`);
+  if (!cover) say("every spoken word is left out: this build was given no list (COVERED_WORDS_FILE)");
   const files = [{ publicPath: `${REPLAY_DIR}/index.json`, body: JSON.stringify(buildIndex(pkg, numbers)) }];
   for (const n of numbers) {
     const frame = buildFrame(pkg, n, cover, say);

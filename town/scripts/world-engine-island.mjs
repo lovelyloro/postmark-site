@@ -21,6 +21,7 @@ import { plateName } from "../../src/lib/houses.mjs";
 import { homePicturesOf } from "../../src/lib/home-face.mjs";
 import { profilePicture } from "../../src/lib/profile-picture.mjs";
 import { REPLAY_DIR, replayFiles } from "./replay-record.mjs";
+import { readCover } from "./covered-lines.mjs";
 import { recordsToStage, stagingComplaints, stagingFailure } from "../../tools/lib/world-staging.mjs";
 import {
   importClosure, moduleEntryPaths, noEntryFailure, preloadTags,
@@ -384,6 +385,8 @@ export default function worldEngineIsland() {
     hooks: {
       "astro:config:setup": ({ config, command, updateConfig }) => {
         projectRoot = fileURLToPath(config.root);
+        // a list of words to hide that can't be used stops the build here, before a page is drawn
+        if (command === "build") readCover();
         // Windows cannot emit sibling /world and /WORLD directories. Astro's
         // static preview also matches URL case strictly, so proxy the public
         // uppercase record URL once to its on-disk page-directory neighbor.

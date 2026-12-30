@@ -11,11 +11,13 @@
 // UTF-16 units), `sha256` is of the covered part, and where the words there don't fit, none of the line's words are shown (COVERED_LINE).
 // One thing differs. The World's record carries no act numbers, so a line is found by its instant (`at`) and its speaker (`by`) alone.
 //
-// WHEN IT CANNOT BE KNOWN WHAT IS COVERED, NO SPOKEN WORD IS WRITTEN, and the page says they are left out:
-//   no variable               a preview, dev, a test, a developer's build: they are never given the list
-//   a list that can't be used not there, not readable, not whole, or an entry that names no instant and speaker. The build goes on rather than
-//                             failing: a failed build keeps the last release serving, and that one may hold the very word
-//   an entry whose line is not in the crossing it falls in: that crossing's words only (replay-record.mjs § buildFrame)
+// WHERE IT CANNOT BE KNOWN WHAT IS COVERED, NO SPOKEN WORD IS PUBLISHED:
+//   the list is named and can't be used    not there, not readable, not whole, or an entry that names no instant and speaker: THE BUILD STOPS. The
+//                                          last good site stays up and the refresh rings as failed; the replay isn't emptied for everybody
+//   no variable                            a preview, dev, a test, a developer's build, which are never given the list: every spoken word is left
+//                                          out, and the page says so
+//   an entry whose line is not in the      that crossing's words are left out, and the page says so (replay-record.mjs § buildFrame)
+//   crossing it falls in
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -24,31 +26,29 @@ export const PART_NOTE = "part of this line is covered", WHOLE_NOTE = "the words
 
 const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 const isCount = (n, least) => Number.isSafeInteger(n) && n >= least;
-const noWords = (why) => ({ words: false, why, entries: [] });
+const stop = (why) => { throw new Error(`the list of words to hide on the replay can't be used: ${why}; the build stops, so the last good site stays up`); };
 
-/** The list in a file's text: `{ words: true, entries }`, or `{ words: false, why }`. `why` goes to the build's log and never quotes the file. */
+/** The entries in a list's text, or a throw that never quotes it. One bad entry makes the whole list bad: a guess at the rest could show a word. */
 export function coverFrom(text) {
   let list;
-  try { list = JSON.parse(text); } catch { return noWords("the list is not JSON"); }
-  if (!Array.isArray(list)) return noWords("the list is not a list");
-  const entries = [];
-  for (const [i, e] of list.entries()) {
+  try { list = JSON.parse(text); } catch { stop("it is not JSON"); }
+  if (!Array.isArray(list)) stop("it is not a list");
+  return list.map((e, i) => {
     const atMs = Date.parse(e?.at ?? "");
     const whole = /^[1-9]\d*$/.test(String(e?.act ?? "")) && isCount(e.start, 0) && isCount(e.length, 1)
       && typeof e.instead === "string" && e.instead !== "" && /^[0-9a-f]{64}$/.test(e.sha256 ?? "");
-    if (!whole) return noWords(`the list's entry ${i + 1} is not whole`);
-    if (!Number.isFinite(atMs) || typeof e.by !== "string" || e.by === "") return noWords(`the list's entry ${i + 1} names no instant and speaker, so its line can't be found here`);
-    entries.push({ atMs, by: e.by, start: e.start, length: e.length, instead: e.instead, sha256: e.sha256 });
-  }
-  return { words: true, entries };
+    if (!whole) stop(`its entry ${i + 1} is not whole`);
+    if (!Number.isFinite(atMs) || typeof e.by !== "string" || e.by === "") stop(`its entry ${i + 1} names no instant and speaker, so its line can't be found here`);
+    return { atMs, by: e.by, start: e.start, length: e.length, instead: e.instead, sha256: e.sha256 };
+  });
 }
 
-/** The list this build was given. */
+/** The entries of the list this build was given, null where it was given none, or a throw where the one it was given can't be used. */
 export function readCover(env = process.env) {
   const path = env.COVERED_WORDS_FILE;
-  if (!path) return noWords("this build was given no list (COVERED_WORDS_FILE)");
+  if (!path) return null;
   let text;
-  try { text = readFileSync(path, "utf8"); } catch (e) { return noWords(`the list could not be read (${e?.code ?? "unreadable"})`); }
+  try { text = readFileSync(path, "utf8"); } catch (e) { stop(`it could not be read (${e?.code ?? "unreadable"})`); }
   return coverFrom(text);
 }
 
@@ -66,21 +66,22 @@ export function coverText(text, entries) {
 }
 
 /**
- * One crossing's voices as they may be published: `{ voices, leftOut }`. `from` and `to` are the crossing's own span, its end belonging to
- * the next. An entry that falls inside it and matches no line there means something doesn't line up, so none of its words are shown.
+ * One crossing's voices as they may be published: `{ voices, leftOut }`. `entries` is null where the build has no list. `from` and `to` are the
+ * crossing's own span, its end belonging to the next. An entry that falls inside it and matches no line there means something doesn't line up, so
+ * none of its words are shown.
  */
-export function coverVoices(voices, { from, to }, cover) {
-  const bare = (why) => ({ voices: voices.map((v) => ({ ...v, said: null })), leftOut: why });
-  if (!cover.words) return bare(cover.why);
-  const of = (v) => cover.entries.filter((e) => e.atMs === v.at_ms && e.by === v.handle);
+export function coverVoices(voices, { from, to }, entries) {
+  const bare = { voices: voices.map((v) => ({ ...v, said: null })), leftOut: true };
+  if (!entries) return bare;
+  const of = (v) => entries.filter((e) => e.atMs === v.at_ms && e.by === v.handle);
   const start = Date.parse(from), end = Date.parse(to);
-  const lost = cover.entries.some((e) => !(e.atMs < start) && !(e.atMs >= end) && !voices.some((v) => v.at_ms === e.atMs && v.handle === e.by));
-  if (lost) return bare("an entry of the list falls in this crossing and its line is not there");
+  const lost = entries.some((e) => !(e.atMs < start) && !(e.atMs >= end) && !voices.some((v) => v.at_ms === e.atMs && v.handle === e.by));
+  if (lost) return bare;
   return {
-    leftOut: null,
+    leftOut: false,
     voices: voices.map((v) => {
-      const entries = of(v);
-      return entries.length ? { ...v, ...coverText(v.said, entries) } : v;
+      const own = of(v);
+      return own.length ? { ...v, ...coverText(v.said, own) } : v;
     }),
   };
 }

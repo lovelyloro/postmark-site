@@ -9,8 +9,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { COVERED_LINE, PART_NOTE, WHOLE_NOTE, coverFrom, readCover } from "../town/scripts/covered-lines.mjs";
+import { COVERED_LINE, PART_NOTE, WHOLE_NOTE, coverFrom } from "../town/scripts/covered-lines.mjs";
 import { buildFrame, replayFiles } from "../town/scripts/replay-record.mjs";
+import worldEngineIsland from "../town/scripts/world-engine-island.mjs";
 import { spokenRow } from "../src/lib/replay-scrub.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,13 @@ function published(env) {
   const log = [];
   const files = replayFiles(PKG, { env, say: (line) => log.push(line) });
   return { log: log.join("\n"), all: files.map((f) => f.body).join("\n"), frames: files.slice(1).map((f) => JSON.parse(f.body)) };
+}
+// with the process's own COVERED_WORDS_FILE set to `file`, or taken away
+function withFile(file, fn) {
+  const was = process.env.COVERED_WORDS_FILE;
+  const put = (v) => { if (v === undefined) delete process.env.COVERED_WORDS_FILE; else process.env.COVERED_WORDS_FILE = v; };
+  put(file);
+  try { fn(); } finally { put(was); }
 }
 const noWords = (out, why) => {
   for (const f of out.frames) {
@@ -100,47 +108,59 @@ test("an empty list covers nothing", () => {
   assert.equal(said(frame([]), "birch").said, "🚢🚢 the kettle is plum coloured today");
 });
 
-test("without the list no spoken word is published: no variable, no file, a broken file, a folder", () => {
+test("a build that was given no list publishes no spoken word", () => {
   noWords(published({}), "no variable");
   noWords(published({ COVERED_WORDS_FILE: "" }), "an empty variable");
-  noWords(published({ COVERED_WORDS_FILE: join(FIX, "not-there.json") }), "no file");
-  noWords(published({ COVERED_WORDS_FILE: join(FIX, "broken-list.json") }), "a broken file");
-  noWords(published({ COVERED_WORDS_FILE: FIX }), "a folder");
+  assert.match(published({}).log, /COVERED_WORDS_FILE/, "the log says why");
 });
 
-test("one entry that is not whole, or that names no instant and speaker, leaves out every word", () => {
+test("a list that is named and can't be used stops the build: no file, a broken file, a folder", () => {
+  for (const [why, file, says] of [["no file", "not-there.json", /ENOENT/], ["a broken file", "broken-list.json", /not JSON/], ["a folder", "", /EISDIR|EACCES|EPERM/]]) {
+    assert.throws(() => published({ COVERED_WORDS_FILE: join(FIX, file) }), (e) => {
+      assert.match(e.message, says, why);
+      assert.match(e.message, /the build stops/, why);
+      assert.doesNotMatch(`${e.stack}${e.cause ?? ""}`, /"act"|\[\{/, "the parser's own message quotes the text it read");
+      return true;
+    }, why);
+  }
+});
+
+test("the build looks at the list before it draws a page, and only a build does", () => {
+  const setup = worldEngineIsland().hooks["astro:config:setup"];
+  const run = (command) => setup({ config: { root: new URL("../", import.meta.url), server: { port: 4321 } }, command, updateConfig() {} });
+  withFile(join(FIX, "not-there.json"), () => {
+    assert.throws(() => run("build"), /the build stops/);
+    assert.doesNotThrow(() => run("preview"));
+  });
+  withFile(join(FIX, "list.json"), () => assert.doesNotThrow(() => run("build")));
+  withFile(undefined, () => assert.doesNotThrow(() => run("build")));
+});
+
+test("one entry that is not whole, or that names no instant and speaker, makes the whole list bad", () => {
   for (const [why, bad] of [
     ["no act", { act: null }], ["no hash", { sha256: "" }], ["nothing instead", { instead: "" }], ["no length", { length: 0 }],
     ["a start below zero", { start: -1 }], ["an instant that is no instant", { at: "soon" }],
     ["only an instant", { by: undefined }], ["only a speaker", { at: undefined }], ["neither", { at: undefined, by: undefined }],
   ]) {
-    const cover = coverFrom(JSON.stringify([entry({ at: "2000-01-01T03:00:00.000Z", by: "human-of-birches", start: 7 }), entry(bad)]));
-    assert.equal(cover.words, false, why);
-    for (const n of [1, 2]) assert.ok(buildFrame(PKG, n, cover).voices.every((v) => v.said === null), why);
+    assert.throws(() => coverFrom(JSON.stringify([entry(), entry(bad)])), (e) => /entry 2/.test(e.message) && !/birch|2000|plum/.test(e.message), why);
   }
-  for (const text of ["{}", "null", "\"\""]) assert.equal(coverFrom(text).words, false, text);
+  // JSON.parse's own message quotes the text it read
+  assert.throws(() => coverFrom('[{"by": plum}]'), (e) => /not JSON/.test(e.message) && !/plum/.test(`${e.stack}${e.cause ?? ""}`));
+  for (const text of ["{}", "null", "\"\""]) assert.throws(() => coverFrom(text), /not a list/, text);
 });
 
-test("the build says why it left words out, and never quotes the list", () => {
-  assert.match(published({}).log, /COVERED_WORDS_FILE/);
-  const broken = published({ COVERED_WORDS_FILE: join(FIX, "broken-list.json") }).log;
-  assert.match(broken, /left out/);
-  assert.doesNotMatch(broken, /"act"|\[\{/, "the parser's own message quotes the text it read");
-  const cover = coverFrom(JSON.stringify([entry({ by: "nobody" })]));
+test("the log names a crossing whose words are left out, and nothing of the list", () => {
   const log = [];
-  buildFrame(PKG, 1, cover, (line) => log.push(line));
+  buildFrame(PKG, 1, coverFrom(JSON.stringify([entry({ by: "nobody" })])), (line) => log.push(line));
   assert.match(log.join(""), /crossing 1\b/);
   assert.doesNotMatch(log.join(""), /nobody|plum|2000/);
 });
 
-test("a build that forgets to hand the list over still asks for it", () => {
-  const was = process.env.COVERED_WORDS_FILE;
-  delete process.env.COVERED_WORDS_FILE;
-  try {
-    assert.equal(readCover().words, false);
+test("a caller that forgets to hand the list over still asks for it", () => {
+  withFile(undefined, () => {
     assert.ok(buildFrame(PKG, 1).voices.every((v) => v.said === null));
     assert.ok(JSON.parse(replayFiles(PKG)[1].body).voices.every((v) => v.said === null));
-  } finally { if (was !== undefined) process.env.COVERED_WORDS_FILE = was; }
+  });
 });
 
 test("the page says so beside a covered line, and once where the words are left out", () => {
