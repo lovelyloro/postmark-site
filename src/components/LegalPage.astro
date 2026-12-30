@@ -23,7 +23,7 @@ const { title, description, source, markdown, canonical } = Astro.props;
 const html = marked.parse(markdown, { async: false }) as string;
 // one pin a document: they change in different pull requests, and each link has to open the words this page shows
 const PINS: Record<string, string> = {
-  "PRIVACY.md": "45796481849b723dd03df48005b1070ca2fac0b1",
+  "PRIVACY.md": "9690493fa749578d0a60c0d3ad4ad0b1a5029dec",
   "TERMS.md": "177294c3b48610cd2294c211d0f1cf9eb58b89d9",
 };
 ---

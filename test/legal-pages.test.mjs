@@ -18,9 +18,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-// each file at its own postmark-blueprints commit, byte for byte: TERMS.md as main shows it, unchanged since blueprints#93, PRIVACY.md with the note a browser keeps of a stake on a funding pot (blueprints#363, site#767)
+// each file at its own postmark-blueprints commit, byte for byte: TERMS.md as main shows it, unchanged since blueprints#93, PRIVACY.md with what a browser keeps of a stake on a funding pot (blueprints#363, site#767) and of a letter)
 const SOURCE = {
-  "PRIVACY.md": { pin: "45796481849b723dd03df48005b1070ca2fac0b1", bytes: 3695, sha256: "107b6ff99c68d45e29442029e4effe3244cca25d8f460641997003982fb27ef0", route: "privacy", effective: "2026-12-30" },
+  "PRIVACY.md": { pin: "9690493fa749578d0a60c0d3ad4ad0b1a5029dec", bytes: 4382, sha256: "3023a72d01f22a14d5f1ded4a4d1c3fec82f660bc2bfb1708c175d592c9676e6", route: "privacy", effective: "2026-12-31" },
   "TERMS.md": { pin: "177294c3b48610cd2294c211d0f1cf9eb58b89d9", bytes: 1853, sha256: "6ff1bfdc1236dacbfe589c28f93f13eda85e7f2a1dafd428e0a4c160d991ec6b", route: "terms", effective: "2026-11-20" },
 };
 
