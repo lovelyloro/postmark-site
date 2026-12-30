@@ -1,0 +1,2 @@
+{"at":"2000-01-01T12:00:00.000Z","id":"sound:946728000000:ash","type":"emission","actor":"ash","payload":{"class":"sound","x":10,"y":20,"text":"a second morning","spoken_by":"ash","aboard":false,"place":"the Test Room","human":false}}
+{"at":"2000-01-01T13:00:00.000Z","id":"sound:946731600000:birch","type":"emission","actor":"birch","payload":{"class":"sound","x":10,"y":20,"text":"nothing here to hide","spoken_by":"birch","aboard":false,"place":"the Test Room","human":false}}
