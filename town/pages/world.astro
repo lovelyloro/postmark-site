@@ -29,6 +29,7 @@ import WorldSignIn from '@/components/WorldSignIn.astro';
 import WorldTourHold from '@/components/WorldTourHold.astro';
 import WorldCockpit from '@/components/WorldCockpit.astro';
 import SettlementNotice from '@/components/SettlementNotice.astro';
+import MapOlderWordsNote from '@/components/MapOlderWordsNote.astro'; // POS-2050: temporary, comes off with the 10 January 2027 release
 import { sectionCard, LARGE } from '@/lib/og-image.mjs';
 // CORE-178 / WLD-249: the site's one resident mention for the viewer's speakers (world-identity.mjs), its look, and the build's own faces it draws from
 import '@/styles/resident-mention.css';
@@ -135,6 +136,8 @@ const html = rawHtml.replace(/<head>/i,
 <WorldSignIn />
 {/* THE LATE-SETTLEMENT NOTICE (POS-1004): below the viewer's top controls, above the view; hidden unless the sentinel says the settlement is DOWN */}
 <SettlementNotice variant="over" />
+{/* POS-2050: temporary, comes off with the 10 January 2027 release */}
+<MapOlderWordsNote />
 <WorldTourHold armedOnly={true} />
 {/* THE COCKPIT, INSIDE PORTAL GROUND ONLY (2026-08-26, the founder's scope
     ruling). Seated here with the page's other islands rather than inside the

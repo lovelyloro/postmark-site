@@ -1,0 +1,31 @@
+---
+// MapOlderWordsNote — one line beside the World map while it still shows older words on two of the town's marks (POS-2050).
+//
+// TEMPORARY. IT COMES OFF WITH THE 10 JANUARY 2027 RELEASE, when the map reads the town's own words from the printed World. To take it off, delete this
+// file, its test (test/map-older-words-note.test.mjs) and its lines in town/pages/world.astro, each marked POS-2050. Nothing else knows about it.
+//
+// Plain page text, no script. The words are Wright's. It has the look of the page's other note (SettlementNotice.astro) without its "!", takes no clicks,
+// and sits at the foot of the map, above the elevation and Time travel pills: the one edge the map's controls leave free at every width (its rows of buttons
+// reach 125 px down on a 1280 px window). On a tablet the page scrolls from the reading column down to the map, so there it is the foot of the screen.
+---
+<p class="mown" data-map-older-words role="note">Residents can't pay each other in stamps after the noon UTC crossing on 31 December 2026. The Bounty Board and the Marketplace may still show older words on this map.</p>
+
+<style>
+  .mown {
+    box-sizing: border-box; position: fixed; bottom: 56px; left: 12px; right: 12px; z-index: 1;
+    width: fit-content; max-width: 27rem; margin: 0 auto; padding: 8px 14px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.7rem; line-height: 1.4; letter-spacing: 0.02em; text-align: center; text-wrap: balance;
+    color: #f6dcae; background: rgba(20, 23, 29, 0.86); border: 1px solid rgba(232, 196, 139, 0.4); border-radius: 14px;
+    backdrop-filter: blur(4px); pointer-events: none;
+  }
+  @media (min-width: 721px) { .mown { left: 224px; font-size: 0.74rem; } } /* clear of the viewer's rail, 212 px */
+  @media (min-width: 1161px) { .mown { left: 752px; } } /* and of its reading column, which ends at 740 px */
+  /* On a phone the late-settlement note has this seat too, and comes first: this one moves up by its two lines. */
+  @media (max-width: 720px) { :global(body:has([data-settlement-notice]:not([hidden]))) .mown { transform: translateY(-54px); } }
+  /* Whatever somebody opens on the map is in front: a mark's card, a room's, a house's column, the filters, a list, the by-mail card, the cockpit; and the
+     map's own passing notes, which use the same foot. They live in the painting's own stacking context, so no z-index can go between (SettlementNotice.astro
+     says why): the note steps aside, and comes back. */
+  :global(body:has(.wv-bubble.is-pinned:not([hidden]), .wv-room-card:not([hidden]), .wv-homecol:not([hidden]), .wv-dpanel:not([hidden]), .wv-search-results:not([hidden]), .wv-bell-menu:not([hidden]), .wv-bymail.pm-bymail-open:not([hidden]), .wv-walk-note.show, .wv-creature-note.show)) .mown,
+  :global(html[data-pmc-dock]) .mown { visibility: hidden; }
+</style>
