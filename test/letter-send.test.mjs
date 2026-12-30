@@ -191,6 +191,14 @@ test("the wait after a boat has an end, for a letter that never arrived, and a c
   assert.equal((await p2.press(LETTER, "clear")).kind, "sent");
 });
 
+test("just after a boat, a letter of that title in other words is an answer, not a wait", async () => {
+  const o = town(at("2026-12-29T01:00:00Z")), p = page(o); o.index = 0;
+  await p.press({ ...LETTER, body: "The first one." }, "clear");
+  o.pass(HOUR); assert.equal((await p.press(LETTER, "lost")).kind, "unsure");   // refused, and the refusal was lost
+  o.pass(10 * HOUR + 60_000);
+  assert.match((await p.press(LETTER, "clear")).body, /not word for word this one/);
+});
+
 test("which boats a try could be on: the next one, and the one after when it may have landed late", () => {
   const t = (s) => ({ sent: at(s) });
   assert.equal(sortingLeft(t("2026-12-29T01:00:00Z"), at("2026-12-29T11:54:00Z")), 0);

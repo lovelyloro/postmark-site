@@ -21,7 +21,7 @@ const [A, B] = (pair ?? "a--b").split("--");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".png": "image/png" };
 let server, origin, browser, office;
 
-const newOffice = (o = {}) => ({ ends: [], readable: true, me: 200, handles: [A], letters: [], posts: 0, ...o });
+const newOffice = (o = {}) => ({ ends: [], readable: true, me: 200, handles: [A], letters: [], votes: [], posts: 0, ...o });
 function api(req, res, body) {
   const j = (code, v) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(v)); }, u = new URL(req.url, origin), path = u.pathname.replace(/^\/api/, "");
   if (path === "/me") return j(office.me, { household: "an-invented-house", handles: office.handles, visitor: false });
@@ -45,6 +45,7 @@ function api(req, res, body) {
   }
   if (path === "/household" && u.searchParams.get("view") === "pending") return office.readable ? j(200, { standing: office.letters.map((l) => ({ to: l.to, title: l.title, thread: l.thread, letter_id: l.id, written_at: l.written_at })) }) : j(503, { error: "bounce", defect: "x" });
   if (path === "/letters") return office.readable ? j(200, { letters: [] }) : j(503, { error: "bounce", defect: "x" });
+  if (path === "/votes") return j(200, { topics: office.votes });
   if (path === "/residents") return j(200, []);
   j(404, { error: "bounce", defect: "no such door" });
 }
@@ -149,6 +150,15 @@ test("the desk: what a header says that goes into no box is named, and one press
     await p.enterOn("[data-lifted-back]"); assert.deepEqual([await p.val("[data-to]"), await p.val("[data-body]")], ["", letter]);
     await p.close();
   }
+});
+
+test("the desk: a letter addressed to a friend, pasted over a vote, says where the vote goes instead", { skip: SKIP }, async () => {
+  const p = await desk({ o: { votes: [{ topic: "a-name", status: "staking", candidates: [{ candidate: "Iris" }] }] } });
+  await p.until(p.shown("[data-stake]"), "the vote"); await p.click(".stake-summary");
+  await p.run(`(() => { const e = document.querySelector("[data-stake-candidate]"); e.value = "Iris"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await p.paste("---\nto: finn\ntitle: My vote\n---\n\nHello.");
+  assert.equal(await p.val("[data-to]"), "postmaster"); assert.match(await p.text("[data-lifted-note]"), /it says it's to finn, and a vote goes to postmaster/);
+  await p.close();
 });
 
 for (const width of [1440, 390]) test(`the desk at ${width}: a letter in neither place just after a boat is waited for, and never sent twice`, { skip: SKIP }, async () => {

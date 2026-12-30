@@ -58,7 +58,7 @@ export const guarded = (t, now) => now + EDGE_MS < boatAfter(t.sent) || (townDay
 
 /** Minutes left while the boat this try would be on is still being sorted, or 0. A try that landed late may be on the boat after. */
 export const sortingLeft = (t, now) => Math.max(0, ...[t.sent, t.sent + LANDING_MS].map(boatAfter)
-  .filter((boat) => now + EDGE_MS >= boat && now < boat + SORTING_MS).map((boat) => Math.ceil((boat + SORTING_MS - now) / 60_000)));
+  .filter((boat) => now + EDGE_MS >= boat).map((boat) => Math.ceil((boat + SORTING_MS - now) / 60_000)));
 
 // ── the office's answer ─────────────────────────────────────────────────────
 
