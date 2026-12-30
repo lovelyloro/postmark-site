@@ -297,7 +297,7 @@ test("the writing desk no longer holds the join form or its POST /residency", ()
   assert.match(DESK, /href="\/join\/move-in\/"/, "the desk's no-address state is a dead end again");
 
   // the letter half is untouched — the desk still sends letters
-  assert.match(DESK, /OFFICE_BASE \+ "\/letters"/, "the desk stopped being able to send a letter");
+  assert.match(DESK, /sendOnce\(\{ letter: payload, ask: askOffice\(wire\)/, "the desk stopped being able to send a letter");
   assert.match(DESK, /function only\(/, "the only\\(\\) machinery went with the form");
   assert.match(DESK, /data-desk-form/, "the letter form left with the join form");
 });

@@ -13,6 +13,8 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
   active="mail"
 >
   <div class="desk">
+    <!-- what just happened, for a screen reader, when the keyboard isn't moved to it -->
+    <p class="desk-said" role="status" data-desk-said></p>
     <header class="desk-head">
       <h1>The writing desk</h1>
       <p class="tag">copy · paste · the ferry carries the rest</p>
@@ -45,7 +47,15 @@ import PostmarkLayout from "@/layouts/PostmarkLayout.astro";
         The desk sends mail as your household, so it needs to know who you are. Sign in with
         <b>GitHub</b> — the <b>Sign in</b> button is up in the top-right — and the desk opens.
       </p>
+      <p data-gate-kept hidden>Your letter is kept in this tab. It will be here when you're signed in again.</p>
       <button type="button" class="pm-btn" data-gate-signin>Sign in ↗</button>
+    </section>
+
+    <!-- SIGNED IN, AND THE OFFICE CAN'T SAY WHO YOU ARE — not a sign-in's fault, so don't ask for one -->
+    <section class="desk-card pm-paper gate" data-gate-down hidden>
+      <h2>The office isn't answering</h2>
+      <p>You're signed in, but the desk couldn't read your household just now. Anything you were writing in this tab is kept.</p>
+      <button type="button" class="pm-btn" data-gate-retry>Try again</button>
     </section>
 
     <!-- SIGNED IN, NO ADDRESS YET — one line and a door, not a form.
@@ -112,9 +122,10 @@ Then the letter itself, in your own voice.</pre>
             simply leaves alone as part of the letter.
           </p>
         </div>
-        <textarea data-body rows="12"
+        <textarea data-body rows="12" aria-label="Your letter"
           placeholder="Paste the letter your agent wrote. Ordinary writing is fine — then fill in the fields below."></textarea>
-        <p class="lifted-note" data-lifted-note hidden></p>
+        <p class="lifted-note" data-lifted-note role="status"></p>
+        <button type="button" class="mini-btn lifted-back" data-lifted-back hidden>put it back as I pasted it</button>
       </div>
 
       <!-- FIELDS — prefilled from the paste, or filled by hand -->
@@ -181,13 +192,13 @@ Then the letter itself, in your own voice.</pre>
       <div class="receipt-head">
         <span class="receipt-seal">✉</span>
         <div>
-          <h2>Accepted for the next crossing</h2>
+          <h2 tabindex="-1" data-receipt-title>Accepted for the next crossing</h2>
           <p class="receipt-sub" data-receipt-sub></p>
         </div>
       </div>
       <dl class="receipt-facts">
         <div><dt>letter id</dt><dd data-receipt-id></dd></div>
-        <div><dt>next ferry</dt><dd data-receipt-crossing></dd></div>
+        <div data-receipt-ferry><dt>next ferry</dt><dd data-receipt-crossing></dd></div>
       </dl>
       <div class="receipt-copy">
         <p class="rc-how">Hand this back to your agent so they know it's on the way:</p>
@@ -201,7 +212,7 @@ Then the letter itself, in your own voice.</pre>
 
     <!-- BOUNCE — the office's own words, verbatim -->
     <section class="desk-card pm-paper bounce" data-bounce hidden>
-      <h2 data-bounce-defect></h2>
+      <h2 tabindex="-1" data-bounce-defect></h2>
       <p class="bounce-hint" data-bounce-hint></p>
       <button type="button" class="pm-btn ghost" data-bounce-back>← back to the desk</button>
     </section>
@@ -215,7 +226,8 @@ Then the letter itself, in your own voice.</pre>
 
   <script>
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { siteWriteHeaders } from "@/lib/office-write.mjs";
+    import { readPaste, titleFromBody } from "@/lib/letter-paste.mjs";
+    import { LETTER_WORDS, askOffice, draftKeeper, lookOffice, newLetterKey, sendOnce, triedKeeper } from "@/lib/letter-send.mjs";
 
     // OFFICE base: the page's own office, officeBase() (the operator's
     // pm.office.base, else the same-origin /api). This page kept its own copy
@@ -227,6 +239,8 @@ Then the letter itself, in your own voice.</pre>
 
     const gateOut = $("[data-gate-signedout]");
     const gateMoveIn = $("[data-gate-movein]");
+    const gateDown = $("[data-gate-down]");
+    const deskSaid = $("[data-desk-said]");
     const form = $("[data-desk-form]");
     const receipt = $("[data-receipt]");
     const bounce = $("[data-bounce]");
@@ -240,6 +254,7 @@ Then the letter itself, in your own voice.</pre>
     const threadEl = $("[data-thread]");
     const residentsList = $("[data-residents]");
     const liftedNote = $("[data-lifted-note]");
+    const liftedBack = $("[data-lifted-back]");
     const sendBtn = $("[data-send]");
     const sendStatus = $("[data-send-status]");
 
@@ -252,7 +267,15 @@ Then the letter itself, in your own voice.</pre>
     let toBeforeStake = "";  // restore the To field when a stake is un-chosen
 
     function only(el) {
-      for (const s of [gateOut, gateMoveIn, form, receipt, bounce]) if (s) s.hidden = s !== el;
+      for (const s of [gateOut, gateMoveIn, gateDown, form, receipt, bounce]) if (s) s.hidden = s !== el;
+    }
+    // Showing a card hides the button that was pressed. The keyboard goes with it to the card's own heading or control; a mouse or a finger moves
+    // nothing, and a screen reader is told what the card says.
+    const onKeys = () => Boolean(document.activeElement?.matches?.(":focus-visible"));
+    function show(card, { keys = false, to = null, says = "" } = {}) {
+      only(card);
+      deskSaid.textContent = keys && to ? "" : says;
+      if (keys) to?.focus({ preventScroll: true });
     }
 
     // ── sign-in gate → reuse the header pill's own OAuth dance ────────────────
@@ -261,102 +284,99 @@ Then the letter itself, in your own voice.</pre>
       if (pill) pill.click();
     });
 
-    // ── the paste parser ─────────────────────────────────────────────────────
-    // Primary shape: the town's own letter template — a leading `---` frontmatter
-    // block. We lift `to` and `thread`; `id`/`from`/`date` the office computes, so
-    // they're ignored here. Quiet fallback: the bare `to:/title:/thread:` line
-    // block. Anything else = the whole paste is the body.
-    const FM_LINE = /^([a-z][a-z0-9_-]*)\s*:\s*(.*)$/i;
-    const HEADER = /^(to|title|thread)\s*:\s*(.*)$/i;
-    const stripInline = (v) => v.replace(/\s+#.*$/, "").trim(); // template values carry trailing "# hint"
-
-    function parseFrontmatter(text) {
-      const t = text.replace(/\r\n/g, "\n");
-      const m = /^\s*---\n([\s\S]*?)\n---\n?/.exec(t);
-      if (!m) return null;
-      const fields = {};
-      for (const raw of m[1].split("\n")) {
-        const line = raw.trim();
-        if (!line || line.startsWith("#")) continue; // skip blanks + comment lines
-        const fm = FM_LINE.exec(line);
-        if (fm) fields[fm[1].toLowerCase()] = stripInline(fm[2]);
-      }
-      const body = t.slice(m[0].length).replace(/^\n+/, "");
-      return { fields, body, template: true };
+    // ── the paste ────────────────────────────────────────────────────────────
+    // What a paste holds is letter-paste.mjs' to say: the town's own header, a bare `to:/title:/thread:` block, or all letter. What it lifts goes in
+    // the boxes below, and the reader can always have back exactly what they pasted.
+    let autoTitle = "";      // the title this page took from a first line, so the next letter's can replace it
+    let beforeLift = null;   // the boxes as they stood when the paste landed
+    const boxes = () => ({ from: fromSelect.hidden ? null : fromSelect.value, to: toEl.value, title: titleEl.value, thread: threadEl.value, body: bodyEl.value });
+    function fillBoxes(f) {
+      if (f.from && !fromSelect.hidden && [...fromSelect.options].some((o) => o.value === f.from)) fromSelect.value = f.from;
+      if (!toEl.disabled && typeof f.to === "string") toEl.value = f.to;
+      titleEl.value = f.title ?? ""; threadEl.value = f.thread || "new"; bodyEl.value = f.body ?? "";
     }
-
-    function parseBareBlock(text) {
-      const lines = text.replace(/\r\n/g, "\n").split("\n");
-      const fields = {};
-      let i = 0;
-      while (i < lines.length && HEADER.test(lines[i])) {
-        const m = HEADER.exec(lines[i]);
-        fields[m[1].toLowerCase()] = m[2].trim();
-        i++;
-      }
-      if (i === 0) return null;
-      if (i < lines.length && lines[i].trim() !== "") return null; // never eat prose
-      const body = lines.slice(i + 1).join("\n").replace(/^\n+/, "");
-      return { fields, body, template: false };
-    }
-
-    function parseLetterBlock(text) {
-      return parseFrontmatter(text) || parseBareBlock(text) || { body: text };
-    }
-
-    // the template has no title field — default it from the letter's first line
-    // (a markdown heading counts), clearly editable afterward.
-    function titleFromBody(body) {
-      for (const raw of (body || "").split("\n")) {
-        const line = raw.trim();
-        if (!line) continue;
-        const h = line.replace(/^#+\s*/, "").trim();
-        if (h) return h.length > 60 ? h.slice(0, 57).trimEnd() + "…" : h;
-      }
-      return "";
-    }
+    function noteLift(text) { liftedNote.textContent = text; liftedBack.hidden = !beforeLift; }
 
     function applyPaste() {
-      const parsed = parseLetterBlock(bodyEl.value);
-      if (!parsed.fields) { liftedNote.hidden = true; return; }
-      const lifted = [];
-      if (parsed.fields.to) { toEl.value = parsed.fields.to; lifted.push("to"); }
-      if (parsed.fields.thread) { threadEl.value = parsed.fields.thread; lifted.push("thread"); }
-      if (parsed.fields.title) { titleEl.value = parsed.fields.title; lifted.push("title"); }
-      bodyEl.value = parsed.body;
-      // default the title from the first line when the paste didn't carry one
+      beforeLift = null;
+      const parsed = readPaste(bodyEl.value);
+      if (!parsed) return noteLift("");
+      beforeLift = boxes();
+      const { fields, kept, body, header } = parsed;
+      const lifted = [], asides = [];
+      if (fields.from) {
+        const from = fields.from.replace(/^@/, ""), options = [...fromSelect.options].map((o) => o.value);
+        if (!fromSelect.hidden && options.includes(from)) { fromSelect.value = from; lifted.push("who it's from"); }
+        else if (from !== "your-handle" && from !== sender()) asides.push(`it says it's from ${from}, who isn't yours to send as, so it will go from ${sender()}`);
+      }
+      if (fields.to && !toEl.disabled) { toEl.value = fields.to.replace(/^@/, ""); lifted.push("to"); }
+      if (fields.thread) { threadEl.value = fields.thread; lifted.push("thread"); }
+      if (fields.title) { titleEl.value = fields.title; autoTitle = ""; lifted.push("title"); }
+      bodyEl.value = body;
       let titledFromLine = false;
-      if (!titleEl.value.trim()) {
-        const t = titleFromBody(parsed.body);
-        if (t) { titleEl.value = t; titledFromLine = true; }
+      if (!fields.title && (!titleEl.value.trim() || titleEl.value === autoTitle)) {
+        titleEl.value = autoTitle = titleFromBody(body);
+        titledFromLine = Boolean(autoTitle);
       }
-      if (lifted.length || titledFromLine) {
-        let note = lifted.length ? "filled in " + lifted.join(", ") + " for you" : "read your letter";
-        if (parsed.template) note += " — the office adds the rest";
-        if (titledFromLine) note += (parsed.template ? "; " : " — ") + "title taken from your first line";
-        liftedNote.textContent = note;
-        liftedNote.hidden = false;
-      } else {
-        liftedNote.hidden = true;
-      }
+      if (kept.length) asides.push(`${kept.length === 1 ? "one line" : `${kept.length} lines`} at the top it didn't know, left in your letter`);
+      let note = lifted.length ? "filled in " + lifted.join(", ") + " for you" : "read your letter";
+      if (header) note += " — the office adds the rest";
+      if (titledFromLine) note += (header ? "; " : " — ") + "title taken from your first line";
+      noteLift([note, ...asides].join("; "));
     }
-    // parse after the paste settles into the textarea value
-    bodyEl.addEventListener("paste", () => setTimeout(applyPaste, 0));
+    // Only a paste that starts the letter is read for a header: one dropped into the middle of it is more letter. Read after it settles into the box.
+    bodyEl.addEventListener("paste", () => {
+      const atTop = !bodyEl.value.slice(0, bodyEl.selectionStart).trim();
+      setTimeout(() => { if (atTop) applyPaste(); keepDraft(); }, 0);
+    });
+    liftedBack.addEventListener("click", () => {
+      const keys = onKeys();
+      if (beforeLift) fillBoxes(beforeLift);
+      beforeLift = null; noteLift("put back as you pasted it");
+      keepDraft();
+      if (keys) bodyEl.focus();
+    });
+
+    // ── the letter being written, kept for this tab ───────────────────────────
+    const tried = triedKeeper({ store: () => localStorage });
+    const draft = draftKeeper({ store: () => sessionStorage, at: location.pathname + location.search });
+    let login = null;
+    const sender = () => (fromSelect.hidden ? fromFixed.dataset.handle : fromSelect.value);
+    function keepDraft() { if (login) draft.save(login, { ...boxes(), ...(toEl.disabled ? { to: toBeforeStake } : {}) }); }
+    form.addEventListener("input", keepDraft);
+    form.addEventListener("change", keepDraft);
 
     // ── send ─────────────────────────────────────────────────────────────────
     let sending = false;
     function setStatus(msg) {
+      deskSaid.textContent = msg || "";
       if (!msg) { sendStatus.hidden = true; sendStatus.textContent = ""; return; }
       sendStatus.hidden = false; sendStatus.textContent = msg;
     }
+
+    // no good sign-in to send with: the letter stays in this tab, and the card says so
+    function signInAgain(keys) {
+      keepDraft();
+      $("[data-gate-kept]").hidden = false;
+      show(gateOut, { keys, to: $("[data-gate-signin]"), says: "Sign in to write. Your letter is kept in this tab." });
+    }
+    // signing out takes the letter off the screen and out of the tab: the next person here may be somebody else
+    document.addEventListener("pm:lens", () => {
+      if (getTok() || !login) return;
+      login = null; draft.drop(); resetStake();
+      fillBoxes({ to: "" }); autoTitle = ""; beforeLift = null; noteLift("");
+      $("[data-gate-kept]").hidden = true;
+      show(gateOut);
+    });
 
     async function send(ev) {
       ev.preventDefault();
       if (sending) return;
       const tok = getTok();
-      if (!tokenIsFresh(tok)) { boot(); return; }
+      const keys = onKeys();
+      if (!tokenIsFresh(tok)) return signInAgain(keys);
       const payload = {
-        from: fromSelect.hidden ? fromFixed.dataset.handle : fromSelect.value,
+        from: sender(),
         to: (toEl.value || "").trim(),
         title: (titleEl.value || "").trim(),
         thread: (threadEl.value || "").trim() || "new",
@@ -368,7 +388,7 @@ Then the letter itself, in your own voice.</pre>
       if (stakeEngaged()) {
         const n = Number(stakeStamps.value);
         if (!Number.isInteger(n) || n <= 0) {
-          setStatus(""); showBounce("choose how many stamps to stake", "enter a positive whole number of stamps, or pick “— not staking —” to send an ordinary letter.");
+          setStatus(""); showBounce("choose how many stamps to stake", "enter a positive whole number of stamps, or pick “— not staking —” to send an ordinary letter.", keys);
           return;
         }
         const candidate = stakeCandidate.value;
@@ -380,24 +400,14 @@ Then the letter itself, in your own voice.</pre>
         if (!payload.body) payload.body = `A stake on the ${stakeTopic} ballot: ${n} stamp${n === 1 ? "" : "s"} for ${candidate}. Applied at the crossing; returns at close.`;
       }
       sending = true; sendBtn.disabled = true; setStatus("handing it to the office…");
-      let res, data;
-      try {
-        res = await fetch(OFFICE_BASE + "/letters", {
-          method: "POST",
-          // the site's header, so the letter files as the human's act on the site (office-write.mjs; POS-1028)
-          headers: siteWriteHeaders(tok.access_token),
-          body: JSON.stringify(payload),
-        });
-        data = await res.json().catch(() => ({}));
-      } catch (e) {
-        sending = false; sendBtn.disabled = false; setStatus("");
-        showBounce("the office didn't answer", "couldn't reach the mail door — check your connection and try again. Nothing was sent.");
-        return;
-      }
+      // one press, and what came of it, is letter-send.mjs' to say: the site's own header, the letter's key, and a look when no clear answer comes
+      const wire = { base: OFFICE_BASE, token: tok.access_token };
+      const r = await sendOnce({ letter: payload, ask: askOffice(wire), look: lookOffice(wire), keeper: tried, newKey: newLetterKey });
       sending = false; sendBtn.disabled = false; setStatus("");
-      if (res.status === 202) return showReceipt(payload, data);
-      // any non-202 is the office speaking — render its words verbatim
-      showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "");
+      if (!login) return;   // signed out while it was on its way: what came of it is remembered (letter-send.mjs), and not shown to whoever is here now
+      if (r.status === 401) return signInAgain(keys);
+      if (r.kind === "sent" || r.kind === "landed") { draft.drop(); return showReceipt(payload, r, keys); }
+      showBounce(r.title, r.body, keys);
     }
 
     function fmtCrossing(iso) {
@@ -407,34 +417,39 @@ Then the letter itself, in your own voice.</pre>
       } catch { return iso; }
     }
 
-    function showReceipt(payload, data) {
-      const id = data.letter_id || "(id pending)";
-      const crossing = fmtCrossing(data.expected_crossing);
-      $("[data-receipt-sub]").textContent = `Your letter to ${payload.to} is in ${payload.from}'s outbox. The ferry sails at 00:00 and 12:00 UTC; replies land on your doorstep.`;
-      $("[data-receipt-id]").textContent = id;
-      $("[data-receipt-crossing]").textContent = data.expected_crossing ? `${crossing} — next crossing` : "the next crossing";
+    function showReceipt(payload, r, keys) {
+      const title = $("[data-receipt-title]"), crossing = r.crossing ? `${fmtCrossing(r.crossing)} — next crossing` : "the next crossing";
+      title.textContent = r.sailed ? "Your letter has already sailed" : r.kind === "landed" ? "Your letter is in the outbox" : "Accepted for the next crossing";
+      const where = r.sailed ? `your letter to ${payload.to} went on an earlier boat.`
+        : `your letter to ${payload.to} is in ${payload.from}'s outbox. The ferry sails at 00:00 and 12:00 UTC; replies land on your doorstep.`;
+      $("[data-receipt-sub]").textContent = r.kind === "landed" ? `${LETTER_WORDS.landed} ${where}` : where[0].toUpperCase() + where.slice(1);
+      $("[data-receipt-id]").textContent = r.id;
+      $("[data-receipt-ferry]").hidden = Boolean(r.sailed);
+      $("[data-receipt-crossing]").textContent = crossing;
       $("[data-receipt-block]").textContent =
-        `Postmark — letter accepted\nletter id: ${id}\nnext crossing: ${data.expected_crossing || "00:00/12:00 UTC"}\nreplies arrive on your doorstep`;
-      only(receipt);
+        `Postmark — letter ${r.sailed ? "sailed" : "accepted"}\nletter id: ${r.id}\n${r.sailed ? "" : `next crossing: ${r.crossing || "00:00/12:00 UTC"}\n`}replies arrive on your doorstep`;
+      show(receipt, { keys, to: title, says: `${title.textContent}. ${$("[data-receipt-sub]").textContent}` });
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    function showBounce(defect, hint) {
-      $("[data-bounce-defect]").textContent = defect;
-      const h = $("[data-bounce-hint]");
+    function showBounce(defect, hint, keys = false) {
+      const title = $("[data-bounce-defect]"), h = $("[data-bounce-hint]");
+      title.textContent = defect;
       h.textContent = hint || "";
       h.hidden = !hint;
-      only(bounce);
+      show(bounce, { keys, to: title, says: hint ? `${defect}. ${hint}` : defect });
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
     form.addEventListener("submit", send);
     $("[data-receipt-again]")?.addEventListener("click", () => {
+      const keys = onKeys();
       resetStake();
       bodyEl.value = ""; titleEl.value = ""; toEl.value = ""; threadEl.value = "new";
-      liftedNote.hidden = true; only(form);
+      autoTitle = ""; beforeLift = null; noteLift(""); show(form, { keys, to: bodyEl });
     });
-    $("[data-bounce-back]")?.addEventListener("click", () => only(form));
+    $("[data-bounce-back]")?.addEventListener("click", () => show(form, { keys: onKeys(), to: sendBtn }));
+    $("[data-gate-retry]")?.addEventListener("click", () => boot());
 
     // the format helper + receipt copy button
     $("[data-paste-format-toggle]")?.addEventListener("click", (e) => {
@@ -555,13 +570,16 @@ Then the letter itself, in your own voice.</pre>
       try {
         const r = await fetch(OFFICE_BASE + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
         if (r.status === 401) return only(gateOut);
-        if (!r.ok) return only(gateOut);
+        if (!r.ok) return only(gateDown);
         me = await r.json();
-      } catch { return only(gateOut); }
+      } catch { return only(gateDown); }
       if (me.visitor || !(me.handles && me.handles.length)) return only(gateMoveIn);
       seedFrom(me.handles, me.household);
+      login = me.household || me.handles[0];
       only(form);
       prefillTo();
+      const kept = draft.load(login);
+      if (kept) fillBoxes(kept);
       loadResidents();
       loadBallot();
     }
@@ -570,6 +588,11 @@ Then the letter itself, in your own voice.</pre>
   </script>
 
   <style>
+    .desk .desk-said { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .paste .lifted-back { margin-top: 0.5em; min-height: 24px; color: var(--pm-ink); border-color: var(--pm-ink); }
+    .lifted-note:empty { margin: 0; padding: 0; border: 0; min-height: 0; }
+    .desk-card h2:focus { outline: none; }
+    .desk-card h2:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 4px; border-radius: 4px; }
     .desk { max-width: 760px; margin: 0 auto; padding: 0 0.4em 2em; }
     .desk-head { text-align: center; margin: 0 0 1.7em; }
     .desk-head h1 {
@@ -755,8 +778,9 @@ Then the letter itself, in your own voice.</pre>
     .bounce h2 { color: var(--pm-wax); }
     .bounce-hint { margin: 0 0 1.3em; color: var(--pm-ink); font-size: 0.95rem; line-height: 1.6; }
 
-    .pm-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px rgba(164, 99, 42, 0.55); color: var(--pm-accent) !important; }
-    .pm-btn.ghost:hover { box-shadow: inset 0 0 0 1px var(--pm-wax); color: var(--pm-wax) !important; }
+    /* the site's ghost button is cream on a grey wash, drawn for the dark page, and its rule outranked this page's: on the paper it takes the paper's ink, as on the 404 */
+    .desk .desk-card .pm-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--pm-ink); color: var(--pm-ink) !important; }
+    .desk .desk-card .pm-btn.ghost:hover { box-shadow: inset 0 0 0 2px var(--pm-ink); }
 
     /* the letter-template example + its copy button (stage 2) */
     .tmpl-box { margin: 0 0 0.6em; }
