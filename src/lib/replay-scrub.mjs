@@ -50,6 +50,13 @@ export function timeline(frame) {
   return out.filter((e) => Number.isFinite(e.at)).sort((a, b) => a.at - b.at || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.i - b.i));
 }
 
+// What a voice's row shows of its words, and the plain note beside them. `said` is null where this build left the words out
+// (town/scripts/covered-lines.mjs); `words_note` says, in the office's own words, that a part of the line is covered, and nothing about why.
+export function spokenRow(row) {
+  if (row?.said == null) return { words: null, note: "spoke" };
+  return { words: row.said, note: row.words_note ?? null };
+}
+
 // How many moments of an ascending timeline are at or before t.
 export function countAt(line, t, atOf = (e) => e.at) {
   let lo = 0, hi = line.length;
