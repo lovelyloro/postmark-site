@@ -69,6 +69,8 @@ import { closeAt } from "@/lib/fund-close.mjs";
 import PotSprite from "@/components/PotSprite.astro";
 import OneTimeSticker from "@/components/OneTimeSticker.astro";
 import ResidentMention from "@/components/ResidentMention.astro";
+import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
+import residents from "@/data/postmark/residents.json";
 import { sectionCard } from "@/lib/og-image.mjs";
 import { PAYPAL_PAUSED, PAUSED_LINE, offeredClientId } from "@/lib/paypal.mjs";
 
@@ -231,6 +233,10 @@ const stakersTotal = (stakers ?? []).reduce((n, s) => n + s.staked, 0);
 // gates the ceremony, never the door. A targetless, floorless pot gets no bar
 // at all. An epoch pot measures against its posted target.
 const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
+
+// Any resident may stake here, and the stake box names them in its own words: the build's public faces, for the site's one mention (CORE-178), as an
+// event's page carries them.
+const stakeFaces = JSON.stringify(publicFaces(residents.map((r) => r.handle)));
 ---
 <PostmarkLayout
   door={{ mcp: 'household { read: "fund" }' }}
@@ -555,7 +561,8 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           <strong>comes home whole</strong> (<a href="/docs/stamps/#staking">the teaching</a>).
         </p>
       </div>
-      <div class="f-stake-box" data-stake data-pot={pot.pot} data-title={pot.title ?? pot.pot}>
+      <div class="f-stake-box" data-stake data-pot={pot.pot} data-title={pot.title ?? pot.pot}
+        data-faces={stakeFaces} data-aliases={JSON.stringify(mentionAliases)}>
         <div class="f-stake-signin" data-stake-out>
           <button type="button" class="f-stake-btn" data-stake-signin>Sign in with GitHub to stake</button>
           <p class="f-dim">
@@ -578,6 +585,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
           </p>
         </form>
         <div class="f-out" data-stake-receipt hidden aria-live="polite"></div>
+        <button type="button" class="f-stake-btn f-stake-again" data-stake-again hidden></button>
       </div>
     </section>
     </div>
@@ -829,7 +837,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     // VERBATIM, and verbatim text from a server is not markup to be executed.
     var speak = function (out, kind, title, body, coda) {
       out.hidden = false;
-      out.className = out.className.replace(/\b(pending|refused|verified)\b/g, "").trim() + " " + kind;
+      out.className = out.className.replace(/\b(pending|refused|verified|unsure)\b/g, "").trim() + " " + kind;
       out.innerHTML = "";
       var h = document.createElement("p"); h.className = "f-out-title"; h.textContent = title; out.appendChild(h);
       var p = document.createElement("p"); p.className = "f-out-body"; p.textContent = body; out.appendChild(p);
@@ -840,17 +848,30 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     var out = document.getElementById("pm-fund-out");
     if (form && out) {
       var say = function (kind, title, body, coda) { speak(out, kind, title, body, coda); };
+      var checking = false;
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         var fd = new FormData(form);
         // POS-317: the household the "for" row minted (g<id>), never a typed handle
         var body = { txhash: (fd.get("txhash") || "").trim(), household: (fd.get("household") || "").trim(), pot: fd.get("pot") };
-        say("pending", "reading Base…", "checking the transaction, the recipient, the amount, and how deep it is buried.");
-        fetch(API + "/fund/verify", {
-          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        if (!checking) say("pending", "reading Base…", "checking the transaction, the recipient, the amount, and how deep it is buried.");
+        // AN ANSWER THAT ISN'T CLEAR IS NEITHER A YES NOR A NO (the Double-Dipping Damselfly): lost, given up on after a minute, a gateway's page, a 5xx.
+        // The payment may be on the ledger, so the page says so and sends the payer to check again, which is safe: a transaction is recorded once.
+        // This script can't import; the words and the limit are src/lib/pot-stake.mjs § VERIFY_UNSURE, and test/pot-stake.test.mjs holds them equal.
+        var unsure = function () {
+          say("unsure", "not sure your payment was recorded", "No clear answer came back from the town. Your payment is on the chain either way. Check it again in a moment: a payment is only ever recorded once, so if the town says it already has it, it's done.");
+        };
+        if (checking) return;
+        checking = true;
+        var ctl = typeof AbortController === "function" ? new AbortController() : null, timer = null;
+        var limit = new Promise(function (_, no) { timer = setTimeout(function () { no(new Error("slow")); if (ctl) ctl.abort(); }, 60000); });
+        var ask = fetch(API + "/fund/verify", {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined,
+        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); });
+        Promise.race([ask, limit])
           .then(function (res) {
             var j = res.j || {};
+            if (res.status >= 500 || !(j.defect || j.error || (res.ok && typeof j.usd_recorded === "number"))) return unsure();
             if (!res.ok || j.error) {
               // the refusal, VERBATIM — the patron is owed the town's own words
               say("refused", j.defect || "refused", j.hint || "");
@@ -865,148 +886,166 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
             var coda = j.what_this_buys ? j.what_this_buys.charAt(0).toUpperCase() + j.what_this_buys.slice(1) + "." : "";
             say("verified", "witnessed — your receipt is in the ledger", line, coda);
           })
-          .catch(function () {
-            say("refused", "the town could not be reached", "nothing was recorded. Your payment is on the chain either way — try again shortly, or write to the postmaster with the hash.");
-          });
+          .catch(unsure)
+          .then(function () { clearTimeout(timer); checking = false; });
       });
     }
+  })();
+</script>
 
-    // ── the stake control ───────────────────────────────────────────────────
-    // The token is the layout's (pm.oauth.token, the GitHub PKCE sign-in); this
-    // island never runs the dance itself — its sign-in button presses the
-    // layout's, which returns to this page. The estate read and the stake write
-    // are the office's household door, called with that Bearer, and every
-    // answer is shown in the door's own words.
-    var box = document.querySelector("[data-stake]");
-    if (!box) return;
-    var pot = box.getAttribute("data-pot");
-    var title = box.getAttribute("data-title") || pot;
-    var signinWrap = box.querySelector("[data-stake-out]");
-    var signinBtn = box.querySelector("[data-stake-signin]");
-    var sform = box.querySelector("[data-stake-form]");
-    var sel = box.querySelector("[data-stake-from]");
-    var have = box.querySelector("[data-stake-have]");
-    var receipt = box.querySelector("[data-stake-receipt]");
-    var chip = document.querySelector("[data-staked]");
-    var tell = function (kind, t, b, c) { speak(receipt, kind, t, b, c); };
-    var getTok = function () { try { return JSON.parse(localStorage.getItem("pm.oauth.token") || "null"); } catch (e) { return null; } };
-    var fresh = function (t) {
-      if (!t || !t.access_token) return false;
-      if (!t.obtained || !t.expires_in) return true;
-      return Date.now() < t.obtained + t.expires_in * 1000;
-    };
-    // the site's header on every office call from this page, so the pot stake files as the human's act on the site (POS-1028). This script is
-    // is:inline and cannot import src/lib/office-write.mjs, so it names the header itself; test/office-write.test.mjs holds it to that file.
-    var headers = function (t) { return { accept: "application/json", "content-type": "application/json", "x-postmark-channel": "web", authorization: "Bearer " + t.access_token }; };
-    var estate = null;
+<script>
+  // THE STAKE CONTROL. The token is the layout's (pm.oauth.token, the GitHub PKCE sign-in); this island never runs the dance itself: its sign-in
+  // button presses the layout's, which returns to this page. The estate read and the stake are the office's household door, called with that
+  // Bearer, and every answer is shown in the door's own words, or, when it wasn't clear, in what the ledger says (src/lib/pot-stake.mjs).
+  // textContent throughout, never innerHTML.
+  import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
+  import { siteWriteHeaders } from "@/lib/office-write.mjs";
+  import { askBooks, askOffice, onPotOf, stakeOnce, triedKeeper } from "@/lib/pot-stake.mjs";
+  import { identityProvider } from "@/lib/resident-identity.mjs";
 
-    signinBtn.addEventListener("click", function () {
-      var b = document.querySelector("[data-auth-signin]");
+  const box = document.querySelector("[data-stake]");
+  if (box) {
+    const pot = box.dataset.pot, title = box.dataset.title || pot;
+    const signinWrap = box.querySelector("[data-stake-out]"), sform = box.querySelector("[data-stake-form]"), sel = box.querySelector("[data-stake-from]");
+    const have = box.querySelector("[data-stake-have]"), receipt = box.querySelector("[data-stake-receipt]"), anyway = box.querySelector("[data-stake-again]"), chip = document.querySelector("[data-staked]");
+    const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
+    const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+    // a resident named in the page's own words is the site's one mention (CORE-178), as a span, from the build's faces; without a face, the plain handle
+    const readJson = (attr) => { try { return JSON.parse(box.getAttribute(attr) || "null"); } catch { return null; } };
+    const faces = readJson("data-faces"), aliases = readJson("data-aliases");
+    const residentOf = identityProvider(document, () => faces, { toFace: (f) => f, aliases });
+    const mention = (h) => { try { return residentOf(h, { link: false }) || h; } catch { return h; } };
+    const named = (parts, h) => parts.flatMap((t, i) => (i ? [mention(h), t] : [t]));
+
+    // THE OFFER to send another belongs to one resident, one amount and one sign-in: the ones the answer above it is about. Changing any of them takes
+    // it away, an answer that lands after a change never brings it, and the press sends what the offer says, never what the form says now (Facet's
+    // review of site #767: a choice about one resident could stake from another)
+    let offer = null;
+    const amount = () => Math.floor(Number(new FormData(sform).get("stamps")));
+    const stands = (o) => sel.value === o.from && amount() === o.n && getTok()?.access_token === o.token && !sform.hidden;
+    const withdraw = () => { offer = null; anyway.hidden = true; };
+    const keepOrWithdraw = () => { if (offer && !stands(offer)) withdraw(); };
+    function tell(kind, head, body, coda) {
+      receipt.hidden = false;
+      withdraw();   // offered only under the answer that asks for it
+      receipt.className = "f-out " + kind;
+      receipt.replaceChildren(para("f-out-title", head), said(body), ...(coda ? [para("f-out-coda", coda)] : []));
+    }
+    /** The words of an answer: text, or its parts with the resident between them. */
+    function said(body) { const p = para("f-out-body", ""); p.replaceChildren(...(Array.isArray(body) ? body : [body])); return p; }
+    let estate = null, loading = false, sending = false;
+    const kept = triedKeeper({ pot, store: () => localStorage });   // stakes nobody could settle, by resident
+
+    box.querySelector("[data-stake-signin]").addEventListener("click", () => {
+      const b = document.querySelector("[data-auth-signin]");
       if (b) b.click();
       else tell("refused", "sign-in unavailable", "the page's sign-in did not load — reload and try again, or sign in from the top of any town page and come back.");
     });
 
-    function residentLine(r) {
-      var liq = r.tenses && r.tenses.liquid != null ? r.tenses.liquid : null;
-      var onPot = 0;
-      var byPot = r.escrow && r.escrow.by_pot;
-      if (Array.isArray(byPot)) byPot.forEach(function (x) { if (x && x.pot === pot) onPot += Number(x.staked || 0); });
-      return { liq: liq, onPot: onPot };
-    }
+    const rowOf = (handle) => (estate?.residents || []).find((r) => r.handle === handle);
+    const lineOf = (r) => ({ liquid: r.tenses?.liquid ?? null, doubt: r.doubt, onPot: (r.escrow?.by_pot || []).filter((x) => x?.pot === pot).reduce((n, x) => n + Number(x.staked || 0), 0) });
     function paintHave() {
-      if (!estate) return;
-      var who = sel.value;
-      var r = (estate.residents || []).filter(function (x) { return x.handle === who; })[0];
+      const r = rowOf(sel.value);
       if (!r) { have.textContent = ""; return; }
-      var l = residentLine(r);
-      have.textContent = (l.liq == null ? "liquid not read" : l.liq + "✦ liquid") + (l.onPot ? " · " + l.onPot + "✦ already on this pot" : " · nothing on this pot yet");
-      var input = sform.querySelector("[name=stamps]");
-      if (l.liq != null) input.max = String(l.liq);
+      const l = lineOf(r);
+      have.textContent = (l.liquid == null ? "liquid not read" : l.liquid + "✦ liquid") + (l.doubt ? " · this pot's part isn't clear yet" : l.onPot ? " · " + l.onPot + "✦ already on this pot" : " · nothing on this pot yet");
+      if (l.liquid != null) sform.querySelector("[name=stamps]").max = String(l.liquid);
     }
     function paintEstate(e) {
       estate = e;
-      var keep = sel.value;
-      sel.textContent = "";
-      (e.residents || []).forEach(function (r) {
-        var o = document.createElement("option");
+      const keep = sel.value;
+      sel.replaceChildren(...(e.residents || []).map((r) => {
+        const o = document.createElement("option"), l = lineOf(r);
         o.value = r.handle;
-        var l = residentLine(r);
-        o.textContent = r.handle + (l.liq == null ? "" : " — " + l.liq + "✦ liquid");
-        sel.appendChild(o);
-      });
-      if (keep && [].some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
+        o.textContent = r.handle + (l.liquid == null ? "" : " — " + l.liquid + "✦ liquid");
+        return o;
+      }));
+      if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
       paintHave();
     }
-    sel.addEventListener("change", paintHave);
+    // A stake that landed moves this page's own copy of the books. It isn't read again: the estate is the town index's copy, and right after a stake
+    // it can still say "nothing on this pot yet", which is how a stake gets made twice.
+    function moveInBooks(handle, n) {
+      const r = rowOf(handle);
+      if (!r) return;
+      if (r.tenses?.liquid != null) r.tenses.liquid -= n;
+      r.escrow = { ...(r.escrow || {}), by_pot: [...(r.escrow?.by_pot || []), { pot, staked: n }] };
+      paintEstate(estate);
+    }
+    // Stamps that moved, nobody here can say onto which pot: the books show what's left, and say this pot's part isn't clear.
+    function doubtInBooks(handle, held) {
+      const r = rowOf(handle);
+      if (!r) return;
+      r.tenses = { ...(r.tenses || {}), liquid: held.liquid };
+      r.doubt = true;
+      paintEstate(estate);
+    }
+    sel.addEventListener("change", () => { withdraw(); paintHave(); });
+    sform.addEventListener("input", keepOrWithdraw);
 
-    var loading = false;
-    function load() {
-      var t = getTok();
-      if (!fresh(t)) { signinWrap.hidden = false; sform.hidden = true; return; }
-      // SIGNED IN IS SIGNED IN (Wright's visual review of #213): with a fresh
-      // token the sign-in button never shows, even when the estate read fails —
-      // a failure is said in the receipt below, not by offering a sign-in the
-      // payer has already done.
+    async function load() {
+      const t = getTok();
+      if (!tokenIsFresh(t)) { signinWrap.hidden = false; sform.hidden = true; withdraw(); return; }
+      // SIGNED IN IS SIGNED IN (Wright's visual review of #213): with a fresh token the sign-in button never shows, even when the estate read fails;
+      // a failure is said in the receipt below, not by offering a sign-in the payer has already done.
       signinWrap.hidden = true;
       if (loading) return;
       loading = true;
-      fetch(API + "/household?read=stamps", { headers: headers(t) })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
-        .then(function (res) {
-          var j = res.j || {};
-          if (res.status === 401) { signinWrap.hidden = false; sform.hidden = true; return; }
-          if (!res.ok || j.error) { signinWrap.hidden = true; sform.hidden = true; tell("refused", j.defect || "the estate could not be read", j.hint || ""); return; }
-          signinWrap.hidden = true; sform.hidden = false;
-          paintEstate(j);
-        })
-        .catch(function () { tell("refused", "the town could not be reached", "nothing was read — try again shortly."); })
-        .then(function () { loading = false; });
+      try {
+        const res = await fetch(officeBase() + "/household?read=stamps", { headers: siteWriteHeaders(t.access_token) });
+        const j = (await res.json()) || {};
+        if (res.status === 401) { signinWrap.hidden = false; sform.hidden = true; }
+        else if (!res.ok || j.error) { sform.hidden = true; tell("refused", j.defect || "the estate could not be read", j.hint || ""); }
+        else { sform.hidden = false; if (!sending) paintEstate(j); }
+      } catch { tell("refused", "the town could not be reached", "nothing was read — try again shortly."); }
+      loading = false;
+      keepOrWithdraw();
     }
 
-    sform.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      var t = getTok();
-      if (!fresh(t)) return load();
-      var fd = new FormData(sform);
-      var n = Math.floor(Number(fd.get("stamps")));
-      var from = String(fd.get("from") || "");
-      if (!from || !(n > 0)) { tell("refused", "name a resident and a whole number of stamps", "one or more ✦, from a resident on your key."); return; }
-      tell("pending", "staking…", "asking the office to escrow " + n + "✦ from " + from + " on " + title + ".");
-      fetch(API + "/household", { method: "POST", headers: headers(t), body: JSON.stringify({ do: "stake", args: { from: from, pot: pot, stamps: n } }) })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-        .then(function (res) {
-          var j = res.j || {};
-          if (!res.ok || j.error) {
-            // the refusal, VERBATIM — the staker is owed the town's own words
-            tell("refused", j.defect || "refused", j.hint || "");
-            return;
-          }
-          // THE DOOR'S ENVELOPE (postmark-town/postmark#2880). The household
-          // apex answers a successful act as { did, dispatched_to, card?, result }
-          // with the exec's own answer — applied, balance_after, reason, mode —
-          // INSIDE result; a bounce comes back flat and is judged above. The
-          // first cut of this island read the success fields at the top level,
-          // printed "nothing staked" over a stake that had landed, and the
-          // founder staked twice. Read the act's answer where the door puts it.
-          var a = j.result && typeof j.result === "object" ? j.result : j;
-          var applied = Number(a.applied || 0);
-          var line = applied + "✦ staked from " + from + " on " + title + ".";
-          if (applied !== n && a.reason) line += " " + a.reason + ".";
-          if (a.balance_after !== null && a.balance_after !== undefined) line += " " + a.balance_after + "✦ liquid left.";
-          // the consent words are the door's own, quoted from the world's stake
-          // marks — shown verbatim, never paraphrased
-          var coda = a.mode && a.mode.says ? a.mode.says : "";
-          tell(applied > 0 ? "verified" : "refused", applied > 0 ? "staked — your escrow is on the ledger" : "nothing staked", line, coda);
-          if (applied > 0 && chip) chip.textContent = String(Number(chip.textContent || "0") + applied);
-          load();
-        })
-        .catch(function () { tell("refused", "the town could not be reached", "nothing was staked — try again shortly."); });
+    sform.addEventListener("submit", (ev) => { ev.preventDefault(); press(null); });
+    // the reader's own word that another stake may go out beside one nobody could settle; a keyboard on it goes back to the form it belongs to
+    anyway.addEventListener("click", () => {
+      const o = offer;
+      if (sending || !o) return;
+      if (anyway.matches(":focus-visible")) sform.querySelector("[name=stamps]").focus();
+      if (!stands(o)) return withdraw();
+      press(o);
     });
+    /** One press: the form's, or, with `o`, the offer's own resident and amount. */
+    async function press(o) {
+      if (sending) return;   // one press at a time: a second Enter while the first is out is not a second stake
+      const t = getTok();
+      if (!tokenIsFresh(t)) {
+        // the sign-in lapsed: the form goes away, so a keyboard that was in it goes to Sign in, not the top of the page
+        const on = document.activeElement, byKey = sform.contains(on) && on.matches(":focus-visible");
+        load();
+        if (byKey) box.querySelector("[data-stake-signin]").focus();
+        return;
+      }
+      const fd = new FormData(sform), again = o !== null, from = again ? o.from : String(fd.get("from") || ""), n = again ? o.n : amount();
+      if (!from || !(n > 0)) { tell("refused", "name a resident and a whole number of stamps", "one or more ✦, from a resident on your key."); return; }
+      sending = true;
+      tell("pending", "staking…", ["asking the office to escrow " + n + "✦ from ", mention(from), " on " + title + "."]);
+      let fresh = null;   // the books, when the press had to read them again
+      const books = async (h) => { fresh = await askBooks({ base: officeBase(), token: t.access_token }); return onPotOf(fresh, h, pot); };
+      const r = await stakeOnce({ ask: askOffice({ base: officeBase(), token: t.access_token }), from, pot, title, n, again, last: () => kept.get(from), books, onSend: (x) => kept.set(from, x) });
+      sending = false;
+      kept.set(from, r.tried);
+      if (r.applied > 0 && chip) chip.textContent = String(Number(chip.textContent || "0") + r.applied);
+      if (getTok()?.access_token !== t.access_token) { receipt.hidden = true; withdraw(); receipt.replaceChildren(); return load(); }   // signed out, or somebody else now: the answer isn't theirs to read
+      if (fresh) paintEstate(fresh);
+      if (r.applied > 0) moveInBooks(from, r.applied);
+      if (r.doubt) doubtInBooks(from, r.doubt);
+      tell(r.kind, r.title, named(r.parts, from), r.coda);
+      const next = { from, n, token: t.access_token };
+      if (r.ask && stands(next)) { offer = next; anyway.replaceChildren("send another " + n + "✦ from ", mention(from), " anyway"); anyway.hidden = false; }
+    }
 
     document.addEventListener("pm:lens", load);
     load();
-  })();
+  }
 </script>
+
 
 <style>
   .f-past-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
@@ -1157,6 +1196,7 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
   .f-out { margin-top: 1rem; padding: .85rem 1rem; border-radius: 10px; border: 1px solid rgba(128,128,128,.35); }
   .f-out[hidden] { display: none; }
   .f-out.verified { border-color: rgba(232, 196, 139, .55); background: rgba(232, 196, 139, .08); }
+  .f-out.unsure { border-color: rgba(232, 196, 139, .55); background: rgba(232, 196, 139, .06); }
   .f-out.refused { border-color: rgba(226, 122, 122, .5); background: rgba(226, 122, 122, .07); }
   /* the receipt's lines are created by script, so they carry no scope
      attribute — :global() is how a scoped sheet reaches them */
@@ -1189,12 +1229,15 @@ const floorBar = pot.close === "elastic" && pot.minCloseUsd != null;
     box-shadow: 0 10px 30px -14px rgba(var(--pm-stamp-rgb), .9);
     transition: transform .15s ease, filter .15s ease;
   }
+  /* the second, quieter choice: it can make one stake two, so it never looks like the way forward */
+  .f-stake-again { margin-top: .7rem; background: none; box-shadow: none; color: inherit; border: 1px solid rgba(232, 196, 139, .55); font-weight: 400; }
+  .f-stake-btn[hidden] { display: none; }
   .f-stake-btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
   .f-stake-signin p { font-size: .8rem; line-height: 1.55; margin: .7rem 0 0; }
   /* a display rule beats the UA's [hidden], so the hidden states say so themselves */
-  .f-stake-form { display: grid; gap: .7rem; }
+  .f-stake-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }   /* never wider than its card: a long resident or pot name pushed it out on a small phone */
   .f-stake-form[hidden], .f-stake-signin[hidden] { display: none; }
-  .f-stake-form label { display: grid; gap: .3rem; font-size: .78rem; opacity: .85; }
+  .f-stake-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; font-size: .78rem; opacity: .85; }
   .f-stake-form select, .f-stake-form input {
     font-family: var(--pm-mono); font-size: .88rem; padding: .55rem .6rem; border-radius: .35rem;
     border: 1px solid rgba(var(--pm-stamp-rgb), .35); background: rgba(28, 44, 79, .45); color: inherit;

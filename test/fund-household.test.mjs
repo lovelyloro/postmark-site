@@ -298,9 +298,9 @@ test("4 · nothing on the fund page asks the payer to type a handle; the stale c
 test("signed in is signed in: with a fresh token the stake island hides its sign-in before it reads, so a failed read never offers a sign-in already done", () => {
   // Wright's visual review of #213: the signed-in shot showed "Sign in with GitHub to stake" beside
   // the header's signed-in state, because the island only hid its sign-in on a SUCCESSFUL estate read.
-  const load = PAGE.slice(PAGE.indexOf("function load() {"), PAGE.indexOf("sform.addEventListener(\"submit\""));
-  const freshGate = load.indexOf("if (!fresh(t)) { signinWrap.hidden = false; sform.hidden = true; return; }");
+  const load = PAGE.slice(PAGE.indexOf("async function load() {"), PAGE.indexOf("sform.addEventListener(\"submit\""));
+  const freshGate = load.indexOf("if (!tokenIsFresh(t)) { signinWrap.hidden = false; sform.hidden = true; withdraw(); return; }");
   const hidden = load.indexOf("signinWrap.hidden = true;", freshGate);
-  const fetchAt = load.indexOf("fetch(API + \"/household?read=stamps\"");
+  const fetchAt = load.indexOf("fetch(officeBase() + \"/household?read=stamps\"");
   assert.ok(freshGate > 0 && hidden > freshGate && hidden < fetchAt, "the sign-in is hidden once the token is fresh, before the read");
 });
