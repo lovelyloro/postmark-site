@@ -21,6 +21,7 @@ import { plateName } from "../../src/lib/houses.mjs";
 import { homePicturesOf } from "../../src/lib/home-face.mjs";
 import { profilePicture } from "../../src/lib/profile-picture.mjs";
 import { REPLAY_DIR, replayFiles } from "./replay-record.mjs";
+import { readCover } from "./covered-lines.mjs";
 import { recordsToStage, stagingComplaints, stagingFailure } from "../../tools/lib/world-staging.mjs";
 import {
   importClosure, moduleEntryPaths, noEntryFailure, preloadTags,
@@ -294,7 +295,7 @@ export function stage(pkg, dest, projectRoot, env = process.env) {
   // the replay's frames: derived from the package's own STATE record, same as the
   // faces above — written, not copied, because the jsonl is an engine-internal
   // format and staging it verbatim would freeze it into a public contract
-  for (const file of replayFiles(pkg)) {
+  for (const file of replayFiles(pkg, { env, say: (line) => console.warn(`[world-engine-island] replay: ${line}`) })) {
     const output = join(dest, ...file.publicPath.slice(1).split("/"));
     mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, file.body);
@@ -384,6 +385,8 @@ export default function worldEngineIsland() {
     hooks: {
       "astro:config:setup": ({ config, command, updateConfig }) => {
         projectRoot = fileURLToPath(config.root);
+        // a list of words to hide that can't be used stops the build here, before a page is drawn
+        if (command === "build") readCover();
         // Windows cannot emit sibling /world and /WORLD directories. Astro's
         // static preview also matches URL case strictly, so proxy the public
         // uppercase record URL once to its on-disk page-directory neighbor.

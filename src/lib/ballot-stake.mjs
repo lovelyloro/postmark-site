@@ -24,7 +24,10 @@
 // stake may or may not have landed, so the page never retries it and never offers the
 // confirm again until the human has read what stands now ("check what
 // landed": the ballot's own read, your household's headroom on the choice)
-// and previewed afresh. There is no idempotency system here, by ruling.
+// and previewed afresh. So is an answer that isn't the office's at all (a
+// gateway's page or JSON, whatever its status; a 200 that names no `applied`)
+// and one given up on: a no needs the office's own words, and "nothing moved"
+// needs the office's own zero (the Double-Dipping Damselfly). There is no idempotency system here, by ruling.
 //
 // ── THE HOST CONTRACT (the host is /votes/, town/pages/votes/index.astro; POS-984's household-page band that once hosted it is gone) ──
 //
@@ -81,6 +84,7 @@ export const landedUnrecorded = (a) => !!a && typeof a === "object" && a.recorde
  */
 export function answerOf({ ok, status, json }, { as, candidate, preview = false, names = null } = {}) {
   const j = json && typeof json === "object" ? json : {};
+  const words = [j.defect, j.error].some((w) => typeof w === "string" && w.trim());
   if (!ok || j.error || j.refused === true) {
     const code = Number(j.code ?? status);
     const said = [j.defect ? `The office said: ${j.defect}` : "", j.hint ? String(j.hint) : ""].filter(Boolean);
@@ -91,17 +95,20 @@ export function answerOf({ ok, status, json }, { as, candidate, preview = false,
     // ballot's state, the stamps): a definite refusal. A 5xx (or no code at all) is not that: the office's
     // stake can trip after the stake has landed (votes.mjs § stakeViaOffice, "the stake pass tripped"), so
     // the outcome is UNCONFIRMED and goes to the same check as an unanswered confirm (POS-502 lead review).
-    if (Number.isInteger(code) && code >= 400 && code < 500)
+    if (words && Number.isInteger(code) && code >= 400 && code < 500)
       return { kind: "refused", title: String(j.defect || `the office refused this (${code})`), lines: [...(j.hint ? [String(j.hint)] : []), "Nothing was staked."] };
     return { ...UNCONFIRMED, lines: [...said, ...UNCONFIRMED.lines] };
   }
   const a = j.result && typeof j.result === "object" ? j.result : j;
+  const namesApplied = Number.isInteger(a.applied) && a.applied >= 0;
   const applied = Number(a.applied) || 0;
   const requested = Number(a.requested) || 0;
   const who = String(a.handle ?? as ?? "your resident");
   // CORE-126: the site's own words name a Hearth design by its caption ("<title>, by <household>") when the host knows one; the id is never changed
   const on = nameFor(names, String(a.candidate ?? candidate ?? "this choice"));
   const lines = [];
+  if (preview && !(a.preview === true && namesApplied))
+    return { kind: "refused", title: "the office's answer could not be read", lines: ["Nothing is staked by a preview. Preview again shortly."] };
   if (a.preview === true) {
     if (applied <= 0) return { kind: "zero", title: `nothing would apply: ${a.reason ?? "no stamps can move"}`, lines: ["Nothing has been staked."], preview: true };
     lines.push(a.clipped
@@ -126,6 +133,8 @@ export function answerOf({ ok, status, json }, { as, candidate, preview = false,
       lines: [...(a.note ? [String(a.note)] : []), ...moved, "Do not stake it again: the town's ledger already holds it.",
         ...(commit ? [`The ledger line is in the town's record (commit ${String(commit).slice(0, 8)}).`] : [])] };
   }
+  // an answer that names no `applied` is not the office's zero: nobody has said that nothing moved
+  if (!namesApplied) return { ...UNREADABLE };
   if (applied <= 0) return { kind: "zero", title: `no stamps applied: ${a.reason ?? "no stamps could move"}`, lines: ["Nothing left your balance."] };
   lines.push(a.clipped
     ? `The rest clipped: your household had ${a.household_headroom_before} left on ${on}. The unapplied stamps never left ${who}'s balance.`
@@ -155,6 +164,16 @@ export const UNCONFIRMED = Object.freeze({
   lines: CHECK_LINES,
 });
 
+/** The words for a confirm whose answer came back and wasn't one the office gives. */
+export const UNREADABLE = Object.freeze({
+  kind: "ambiguous",
+  title: "an answer came back that could not be read, so this stake may or may not have landed",
+  lines: CHECK_LINES,
+});
+
+/** How long the page waits for an answer and its body (the stake waits its turn at the town's lock). Giving up says nothing of the stake. */
+export const STAKE_LIMIT_MS = 45_000;
+
 /** After a confirm: whether the confirm is held until the human checks what landed and previews again. */
 export const holdsConfirm = (a) => a?.kind === "unreachable" || a?.kind === "ambiguous";
 
@@ -164,20 +183,23 @@ export const holdsConfirm = (a) => a?.kind === "unreachable" || a?.kind === "amb
  * (never a lock; the office records the site and `via: web` from it). Answers
  * `answerOf(...)`, or `{ kind: "unreachable" }` when no answer came back.
  */
-export async function postStake({ base = officeBase(), token, body, fetchImpl = globalThis.fetch, names = null }) {
-  let res;
-  try {
-    res = await fetchImpl(`${base}/household`, {
+export async function postStake({ base = officeBase(), token, body, fetchImpl = globalThis.fetch, names = null, limitMs = STAKE_LIMIT_MS }) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const ask = (async () => {
+    const res = await fetchImpl(`${base}/household`, {
       method: "POST",
       headers: siteWriteHeaders(token),
       body: JSON.stringify(body),
+      ...(ctl ? { signal: ctl.signal } : {}),
     });
-  } catch {
-    return { kind: "unreachable" };
-  }
-  let json = null;
-  try { json = await res.json(); } catch { return { kind: "unreachable" }; }
-  return answerOf({ ok: res.ok, status: res.status, json }, { as: body?.args?.from, candidate: body?.args?.candidate, preview: body?.args?.preview === true, names });
+    return { ok: res.ok, status: res.status, json: await res.json() };
+  })().catch(() => null);
+  const limit = new Promise((done) => { timer = setTimeout(() => { done(null); ctl?.abort(); }, limitMs); });
+  let r;
+  try { r = await Promise.race([ask, limit]); } finally { clearTimeout(timer); }
+  if (!r) return { kind: "unreachable" };
+  return answerOf(r, { as: body?.args?.from, candidate: body?.args?.candidate, preview: body?.args?.preview === true, names });
 }
 
 /** Read what stands: the ballot's own read, with your household's headroom on each choice (GET /votes/{topic}). */
