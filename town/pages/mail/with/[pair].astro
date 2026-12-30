@@ -394,6 +394,7 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
       const onKeys = () => Boolean(document.activeElement?.matches?.(":focus-visible"));
       // the letter being written, kept for this tab, and the ones nobody heard back about (letter-send.mjs)
       const tried = triedKeeper({ store: () => localStorage });
+      tried.sweep();
       const draft = draftKeeper({ store: () => sessionStorage, at: location.pathname });
       const keepDraft = () => { if (login) draft.save(login, { to: toEl.value, thread: threadEl.value, title: titleEl.value, body: bodyEl.value }); };
       const pick = (el, v) => { if ([...el.options].some((o) => o.value === v)) el.value = v; };

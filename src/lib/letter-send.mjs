@@ -93,7 +93,7 @@ export const LETTER_WORDS = Object.freeze({
 
 /** The unsettled letters from one resident to another, newest last: kept across a reload, another tab and a new sign-in. `store()` may throw; then it's this page's memory. */
 export function triedKeeper({ store, now = Date.now }) {
-  const mem = new Map(), key = (p) => `pm.letter.tried.${p.from}.${p.to}`;
+  const TRIED = "pm.letter.tried.", mem = new Map(), key = (p) => `${TRIED}${p.from}.${p.to}`;
   const good = (t) => obj(t) && [t.key, t.sum, t.words, t.title, t.thread, t.from, t.to].every((v) => typeof v === "string") && Number.isFinite(t.sent) && Math.abs(now() - t.sent) < KEEP_MS;
   const get = (p) => {
     let l = mem.get(key(p)) ?? [];
@@ -109,6 +109,18 @@ export function triedKeeper({ store, now = Date.now }) {
     get,
     set: (p, t) => put(p, [...get(p).filter((x) => x.key !== t.key), t]),
     drop: (p, t) => put(p, get(p).filter((x) => x.key !== t.key)),
+    /** Takes out every note past its time, whoever it was to: the page calls it as it opens, so three days is how long they are kept (the privacy page says so). */
+    sweep() {
+      try {
+        const s = store();
+        for (const k of Array.from({ length: s.length }, (_, i) => s.key(i)).filter((x) => x?.startsWith(TRIED))) {
+          let l = null;
+          try { l = JSON.parse(s.getItem(k)); } catch { /* not ours to read, then: out */ }
+          const kept = Array.isArray(l) ? l.filter(good) : [];
+          if (!kept.length) s.removeItem(k); else if (kept.length !== l.length) s.setItem(k, JSON.stringify(kept));
+        }
+      } catch { /* a browser that keeps nothing */ }
+    },
   };
 }
 

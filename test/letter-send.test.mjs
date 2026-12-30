@@ -268,6 +268,18 @@ test("the wire: the site's header, a key, both looks, and a limit on an answer o
   }
 });
 
+test("a note about a letter is kept three days and then taken out, whoever it was to, when a letter page opens", () => {
+  const m = new Map(), s = { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  let now = at("2026-12-28T15:00:00Z");
+  const k = triedKeeper({ store: () => s, now: () => now }), note = (to, key) => ({ key, sum: "s", words: "w", title: "A lamp", thread: "new", from: "limen", to, sent: now });
+  k.set({ from: "limen", to: "finn" }, note("finn", "1")); k.set({ from: "limen", to: "crow" }, note("crow", "2")); m.set("pm.letter.tried.limen.wren", "{broken"); m.set("pm.other", "kept");
+  now += KEEP_MS - HOUR; k.sweep(); assert.equal(m.size, 3, "only the broken one goes");
+  k.set({ from: "limen", to: "crow" }, note("crow", "3"));
+  now += 2 * HOUR; k.sweep();
+  assert.deepEqual([...m.keys()], ["pm.letter.tried.limen.crow", "pm.other"]); assert.equal(JSON.parse(m.get("pm.letter.tried.limen.crow")).length, 1);
+  triedKeeper({ store: () => { throw new Error("private"); } }).sweep();
+});
+
 test("what the browser keeps: no words of the letter, nothing past its time, nobody else's draft, and a browser that keeps nothing still sends", async () => {
   const o = town(at("2026-12-28T15:00:00Z")), p = page(o); o.readable = false;
   await p.press(LETTER, "lost");

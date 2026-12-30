@@ -245,6 +245,14 @@ test("both pages: the office turning the sign-in away keeps the letter; signing 
   }
 });
 
+test("both pages: a note past its three days is gone as soon as the page opens", { skip: SKIP }, async () => {
+  for (const path of [DESK, `/mail/with/${pair}/`]) {
+    const p = await open(path);
+    await p.run(`localStorage["pm.letter.tried.a.b"] = JSON.stringify([{ key: "k", sum: "s", words: "w", title: "t", thread: "new", from: "a", to: "b", sent: Date.now() - 4 * 86400000 }])`);
+    await p.go(); await p.until(`!localStorage["pm.letter.tried.a.b"]`, "the note gone"); await p.close();
+  }
+});
+
 test("an office that can't say who you are isn't a reason to sign in again", { skip: SKIP }, async () => {
   const p = await open(DESK, { o: { me: 503 } }); await p.until(p.shown("[data-gate-down]"), "the office is down"); assert.equal(await p.run(p.shown("[data-gate-signedout]")), false);
   office.me = 200; await p.click("[data-gate-retry]"); await p.until(p.shown("[data-desk-form]"), "the desk"); await p.close();

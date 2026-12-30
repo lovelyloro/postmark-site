@@ -342,6 +342,7 @@ Then the letter itself, in your own voice.</pre>
 
     // ── the letter being written, kept for this tab ───────────────────────────
     const tried = triedKeeper({ store: () => localStorage });
+    tried.sweep();
     const draft = draftKeeper({ store: () => sessionStorage, at: location.pathname + location.search });
     let login = null;
     const sender = () => (fromSelect.hidden ? fromFixed.dataset.handle : fromSelect.value);
