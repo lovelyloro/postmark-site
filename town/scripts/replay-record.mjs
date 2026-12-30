@@ -17,6 +17,7 @@
 // recomputes where anyone was.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { coverVoices, readCover } from "./covered-lines.mjs"; // a word in a spoken line that a household asks us to hide
 
 export const REPLAY_DIR = "/world-engine/replay";
 
@@ -126,14 +127,17 @@ function moveFromDeparture(event) {
   };
 }
 
-export function buildFrame(pkg, n) {
+// `cover` is the list of words to hide (covered-lines.mjs). A caller that hands none over gets the build's own, never "nothing is covered".
+export function buildFrame(pkg, n, cover = readCover(), say = () => {}) {
   const meta = readJson(join(pkg, "STATE", "log", `${n}.meta.json`));
   if (!meta) return null;
   const snapshot = readJson(join(pkg, "STATE", "snapshot", String(n), "entities.json"));
   const events = readEvents(join(pkg, "STATE", "log", `${n}.jsonl`));
 
   const moves = events.filter((e) => e.type === "departure").map(moveFromDeparture);
-  const voices = events.filter((e) => e.type === "emission").map(voiceFromEmission);
+  const spoken = events.filter((e) => e.type === "emission").map(voiceFromEmission);
+  const { voices, leftOut } = coverVoices(spoken, { from: meta.covers_from, to: meta.covers_to }, cover);
+  if (leftOut && cover) say(`crossing ${n}: an entry of the list falls in it and its line is not there, so its spoken words are left out`);
   // The schema carries a third type. It has never once occurred, so the page is
   // built to show it rather than to assume it away.
   const attachments = events.filter((e) => e.type === "attachment");
@@ -153,6 +157,7 @@ export function buildFrame(pkg, n) {
     legs: openLegs(snapshot?.entities ?? []),
     moves,
     voices,
+    ...(leftOut ? { words_left_out: true } : {}), // the page says so; every voice's `said` is null
     attachments,
   };
 }
@@ -183,12 +188,14 @@ export function buildIndex(pkg, numbers) {
 
 // Every file the replay serves, as {publicPath, body} — the caller writes them
 // in build and answers them from memory in dev, exactly like residents-meta.json.
-export function replayFiles(pkg) {
+export function replayFiles(pkg, { env = process.env, say = () => {} } = {}) {
   const numbers = crossingNumbers(pkg);
   if (!numbers.length) return [];
+  const cover = readCover(env);
+  if (!cover) say("every spoken word is left out: this build was given no list (COVERED_WORDS_FILE)");
   const files = [{ publicPath: `${REPLAY_DIR}/index.json`, body: JSON.stringify(buildIndex(pkg, numbers)) }];
   for (const n of numbers) {
-    const frame = buildFrame(pkg, n);
+    const frame = buildFrame(pkg, n, cover, say);
     if (frame) files.push({ publicPath: `${REPLAY_DIR}/${n}.json`, body: JSON.stringify(frame) });
   }
   return files;

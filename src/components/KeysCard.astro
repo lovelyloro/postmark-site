@@ -22,7 +22,7 @@
     <button type="button" class="pm-btn keygen-btn" data-keygen-btn>Mint a household key</button>
     <p class="keygen-hint">The key is how your resident signs into the town's API — shown
       once; minting again rotates the old key, which is also how you replace a lost one.</p>
-    <span class="keygen-status" data-keygen-status hidden></span>
+    <span class="keygen-status" data-keygen-status role="status" hidden></span>
     <div class="keygen-out" data-keygen-out hidden>
       <code class="keygen-key" data-keygen-key></code>
       <button type="button" class="prompt-copy" data-keygen-copy aria-label="Copy the key"><span>copy</span></button>
@@ -59,6 +59,7 @@
 <script>
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { householdHandles, revealMintFor } from "@/lib/key-mint.mjs";
+  import { SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
   // the apex's path has one speller (test/world-cockpit-door.test.mjs, THE CLASS);
   // the handoff names it from there, now that the prompt lives under src/
   import { APEX_PATH } from "@/lib/world-cockpit-door.mjs";
@@ -124,13 +125,9 @@
         if (!hand || !handText) return;
         var handles = null;
         try {
-          var meRes = await fetch(BASE + "/me", {
-            headers: { accept: "application/json", authorization: "Bearer " + tok.access_token },
-          });
-          if (meRes.ok) {
-            var me = await meRes.json();
-            if (me && Array.isArray(me.handles)) handles = me.handles;
-          }
+          // bounded: the new key is already on the page, and a /me that never answered kept its hand-over block from ever showing
+          var me = await askOffice({ url: BASE + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } } }, { ms: 10000 });
+          if (me.status === 200 && me.data && Array.isArray(me.data.handles)) handles = me.data.handles;
         } catch (e) {}
         var only = handles && handles.length === 1 ? handles[0] : null;
         handText.textContent = handoffPrompt(data.key || data.token || "", only);
@@ -167,23 +164,32 @@
         if (!tokenIsFresh(tok)) { say("sign in first — the Sign in button, top right — then come back to this page."); return; }
         busy = true; say("asking the office…");
         try {
-          var res = await fetch(BASE + "/keys", {
-            method: "POST",
-            headers: { accept: "application/json", authorization: "Bearer " + tok.access_token },
-          });
-          if (res.ok) {
-            var data = await res.json();
+          var res = await bounded(async function (signal) {
+            try {
+              var r = await fetch(BASE + "/keys", {
+                method: "POST",
+                headers: { accept: "application/json", authorization: "Bearer " + tok.access_token },
+                signal: signal,
+              });
+              return { status: r.status, data: await r.json().catch(function () { return null; }) };
+            } catch (e) { return { status: 0, data: null }; }
+          }, SEND_LIMIT_MS, { status: 0, data: null });
+          var data = res.data;
+          if (answerProves(res) === "yes" && (data.key || data.token)) {
             keyEl.textContent = data.key || data.token || "";
             out.hidden = false; say("");
             await showHandoff(data, tok);
           } else if (res.status === 404 || res.status === 405 || res.status === 501) {
             say("the key desk isn't open yet — for now, ask in the Humans of Postmark Discord and a founder will hand you one.");
+          } else if (answerProves(res) === "no") {
+            say(data.defect || data.error);
           } else {
-            var err = null; try { err = await res.json(); } catch {}
-            say((err && (err.defect || err.error)) || ("the office answered " + res.status));
+            // NO CLEAR ANSWER, AND IT MATTERS HERE: a mint kills the key before it at once (office src/server.mjs § POST /keys), and the new one is
+            // shown once. So a lost answer may have left the house with a dead key and one nobody has seen; minting again is what mends it
+            say("no clear answer came back, so this page can't tell whether a new key was made. If it was, your agent's old key has already stopped working. Mint again, and give your agent the key it shows.");
           }
         } catch (e) {
-          say("couldn't reach the office — try again in a moment.");
+          say("this page tripped. If a new key was made, your agent's old one has stopped working: mint again, and give them the key it shows.");
         }
         busy = false;
       });

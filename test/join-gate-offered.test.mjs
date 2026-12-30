@@ -104,7 +104,7 @@ test("UI-63: the page's gate asks gateFor, and nothing else about the boot chang
   assert.match(PAGE, /const \{ pass, entry: indexEntry \} = gateFor\(act, offered\);\n\s*if \(!pass\) \{/);
   assert.doesNotMatch(PAGE, /const indexEntry = act \? offered\.find\(\(a\) => a\.action === act\) : null;/, "the old gate is gone");
   // the card read and its fallback are the page's own, unchanged: the act's card first, the index entry (now possibly none) after
-  assert.match(PAGE, /cardEntry = await P\.callTool\("household", \{ read: act \}\); if \(cardEntry\.ok\) cardPayload = doorPayload\(cardEntry\);/);
+  assert.match(PAGE, /cardEntry = await bounded\(\(\) => P\.callTool\("household", \{ read: act \}\), OPEN_LIMIT_MS, null\); if \(cardEntry\?\.ok\) cardPayload = doorPayload\(cardEntry\);/);
   assert.match(PAGE, /const picked = fieldsFor\(cardPayload, indexEntry\);/);
 });
 

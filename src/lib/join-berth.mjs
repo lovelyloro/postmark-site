@@ -32,6 +32,7 @@
 // resident (admittedBy), and residentWords says so if the office answers another name than the one asked for.
 
 import { siteWriteHeaders } from "./office-write.mjs";
+import { answerProves } from "./lost-answer.mjs";
 
 /** The office's berth name rule (Office f22c069a src/oauth.mjs § BERTH_SLUG): 2–31 characters. */
 export const BERTH_SLUG = /^[a-z0-9][a-z0-9-]{1,30}$/;
@@ -81,6 +82,26 @@ export function berthSlugFor(handle) {
   return h.slice(0, BERTH_SLUG_MAX).replace(/-+$/, "");
 }
 
+/**
+ * Another name to board under, when the first is held: its stem and four characters of chance, inside the berth's rule. A berth's key is shown
+ * once, so a board whose answer was lost leaves a live berth nobody holds the key to, and its name stays held for seven days. Where the office
+ * keeps the chosen handle apart (the receiver), the berth's name is only for the way in, so a fresh one costs the reader nothing: the co-sign
+ * still declares the handle they chose, and a held berth's name does not hold a handle (office src/declare.mjs § handleTaken).
+ */
+export function spareBerthSlug(handle, chance = () => Math.random()) {
+  const A = "abcdefghijkmnpqrstuvwxyz23456789";
+  const tail = Array.from({ length: 4 }, () => A[Math.min(A.length - 1, Math.floor(chance() * A.length))]).join("");
+  return `${berthSlugFor(handle).slice(0, BERTH_SLUG_MAX - 5).replace(/-+$/, "")}-${tail}`;
+}
+
+/** What the board's answer proves: `{ say: "yes", berth }`, `{ say: "held" }` (a live berth has the name), `{ say: "no" }` or `{ say: "unsure" }`. */
+export function boardSays(status, data, slug) {
+  const proves = answerProves({ status, data });
+  if (proves === "yes") { const berth = berthOf(data, slug); return berth ? { say: "yes", berth } : { say: "unsure" }; }
+  if (proves === "no" && status === 409 && /\ba live berth\b/.test(data.defect ?? "")) return { say: "held" };
+  return { say: proves };
+}
+
 /** Step 1: board. Keyless: the reader's own sign-in never rides it. */
 export function boardRequest(base, slug) {
   return { url: `${base}/berth`, init: { method: "POST", headers: siteWriteHeaders(null), body: JSON.stringify({ slug: String(slug).trim() }) } };
@@ -98,14 +119,20 @@ export function berthOf(answer, slug) {
  * boarded under the handle's first 31 characters (berthSlugFor), not the handle itself: the office holds a co-signed berth's name for good (Office
  * #1237 src/oauth.mjs § berthTaken), so a held cut name is fixed only by changing something within those 31, never the tail (Truey F1 on 5c7decf9).
  */
-export function boardRefusal(status, data, { cut = false } = {}) {
+export function boardRefusal(status, data, { cut = false, receiver = false } = {}) {
   const told = data && typeof data.defect === "string" ? data.defect + (typeof data.hint === "string" && data.hint ? " — " + data.hint : "") : null;
-  if (status === 0) return "Couldn't reach the office to take a berth. Nothing was sent; try again.";
+  // no clear answer: the berth may have been taken, and its key lost with the answer. Never "nothing was sent"
+  if (status !== 429 && status !== 409 && answerProves({ status, data }) !== "no") {
+    const what = status === 0 ? "Couldn't reach the office" : `No clear answer came back (${status})`;
+    return `${what}, so this page can't tell whether it took a berth. Nobody has been let in. ${receiver
+      ? "Send again: your agent keeps the handle you chose."
+      : "Send again. If the office then says the name is already held, that's most likely the berth this page just took; it frees itself after seven days."}`;
+  }
   // the office's defect, without its "pick another" hint: here the one thing that helps is a change within the first 31
   if (status === 409 && cut) return `${data && typeof data.defect === "string" ? data.defect : "That name is already held"}. Your agent's berth uses the first ${BERTH_SLUG_MAX} characters of the handle, and that name is already in use, so changing anything after them won't help. Change something within the first ${BERTH_SLUG_MAX} characters to go on. Nothing was sent.`;
   if (status === 409) return `${told ?? "That name is already held"}. If it's a berth you took on an earlier try from another tab, it frees itself after seven days; pick another handle to go on now.`;
   if (status === 429) return `${told ?? "The gangplank is busy"}. Wait a few minutes and send again; nothing was sent.`;
-  return told ?? `The office wouldn't give a berth (${status}). Nothing was sent.`;
+  return told ?? `The office wouldn't give a berth (${status}).`;
 }
 
 /**
