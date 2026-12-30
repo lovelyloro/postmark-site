@@ -197,10 +197,12 @@ test("the page binds the co-sign to the office's resident: shown, checked for ad
   assert.match(script, /paintIn\(\{\}, \{ \.\.\.cosign\.v, handle: cosign\.resident \}, inviteLineOf\(me\)\)/, "You're in links the admitted resident's page, and is handed /me's invite");
   assert.doesNotMatch(script, /finishAfter\(cosign\.slug|admittedBy\(me, cosign\.slug/, "a finishing write or the admission still keyed to the berth's slug");
   // the berth boards under its own name: the handle where the office declares none (the 31 rule), its short name where it keeps them apart
-  assert.match(script, /boardRequest\(officeBase\(\), slug\)/);
-  assert.match(script, /const slug = berthNameFor\(v\.handle\);/);
+  // (until the Key-Swallowing Swallowtail this pinned `slug`, one name for every try; a held name is now boarded round where the handle is kept apart)
+  assert.match(script, /boardRequest\(officeBase\(\), name\)/);
+  assert.match(script, /const named = berthNameFor\(v\.handle\);/);
+  assert.match(script, /const slug = berth\.slug;/);
   // a refused board says whether the berth's name was the cut one (Truey F1)
-  assert.match(script, /boardRefusal\(r\.status, r\.data, \{ cut: slug !== \(v\.handle \|\| ""\)\.trim\(\) \}\)/);
+  assert.match(script, /boardRefusal\(r\.status, r\.data, \{ cut: name !== chosen, receiver: apart \}\)/);
   // the keep line names a picture, a sheet and the appearance, so it shows only for those (Truey F3: never for a profile write alone). A text pin:
   // the browser case TODAY'S CARD reads the line shown when a picture and an appearance were given
   assert.match(script, /\$\("\[data-cosign-keep\]"\)\.hidden = !\(w && \(w\.picture \|\| w\.sheet \|\| w\.appearance\?\.root\)\);/);
@@ -220,7 +222,7 @@ test("the page holds the berth key in memory only, mints it on Send, and never p
   const script = page.slice(page.indexOf("<script>"), page.indexOf("</script>", page.indexOf("<script>")));
   assert.match(script, /let berth = null;/);
   const send = script.slice(script.indexOf("async function sendCosign("), script.indexOf("function showCosign("));
-  assert.match(send, /if \(!berth \|\| berth\.slug !== slug\) \{[\s\S]*?boardRequest\(officeBase\(\), slug\)/, "a berth minted again for the same handle in this tab");
+  assert.match(send, /if \(!berth \|\| \(!apart && berth\.for !== chosen\)\) \{[\s\S]*?boardRequest\(officeBase\(\), name\)/, "a berth minted again for the same handle in this tab");
   assert.match(send, /sendAct\(\{ base: officeBase\(\), door: "household", body: beginBody\(args\), token: berth\.key \}\)/, "begin went with something other than the berth key");
   for (const leak of [/localStorage[^;\n]*berth/, /sessionStorage/, /ui\.key\.value = berth/, /textContent = berth\.key/, /console\.\w+\([^)]*berth/])
     assert.doesNotMatch(script, leak, `the berth key could leak: ${leak}`);

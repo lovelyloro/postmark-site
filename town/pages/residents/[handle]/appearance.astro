@@ -153,6 +153,7 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
   import { officeOrigin } from "@/lib/household-dashboard/reads.mjs";
   import { appearanceRows, appearanceUnread, liveLikenessLine, sheetView, sheetWhose, sheetAlt, sheetNameProblem, nameEditIntent, sheetUnreadWords } from "@/lib/appearance.mjs";
   import { KEYS, officeBase } from "@/lib/auth.mjs";
+  import { PICTURE_LIMIT_MS, askOffice, keepPlace } from "@/lib/lost-answer.mjs";
   import { fileProblem, urlProblem, uploadFileRequest, uploadUrlRequest, ownerGate, setSheetFlow, nameSheetFlow } from "@/lib/sheet-upload.mjs";
 
   const root = document.querySelector<HTMLElement>("[data-ap]");
@@ -166,13 +167,9 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
   };
   const base = officeBase();
   const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
-  const send = async (req: { url: string; init: RequestInit }) => {
-    let res: Response;
-    try { res = await fetch(req.url, req.init); } catch { return { status: 0, data: null as any }; }
-    // the edge's own 413 is an HTML page, so a body that isn't JSON is data: null
-    const data = await res.json().catch(() => null);
-    return { status: res.status, data };
-  };
+  // bounded, the answer and its body: a send with no answer used to hold the buttons for good (an upload travels in it, so the limit is long). The
+  // edge's own 413 is an HTML page, so a body that isn't JSON is data: null
+  const send = (req: { url: string; init: RequestInit }) => askOffice(req, { ms: PICTURE_LIMIT_MS });
   // The household's own signed-in human may name each shown sheet, whoever made it (CORE-175). The gate is the same /me proof as the
   // upload's (ownerGate), never the sheet's own/maker flag; the office stays the judge. The boxes are built with the sheets, shown by the gate.
   let owner = false;
@@ -202,6 +199,7 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
     const tell = (text: string, warn = false) => { st.textContent = text; st.classList.toggle("ap-name-status-warn", warn); };
     const act = async (intent: { send: boolean; name?: string; words?: string }) => {
       if (!intent.send) return tell(intent.words ?? "", true);
+      const back = keepPlace();
       save.disabled = clear.disabled = true; tell("Saving…");
       try {
         const out = await nameSheetFlow({ handle, base, tok: getTok(), url: s.url, name: intent.name, send });
@@ -209,7 +207,7 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
         standing = out.name ?? null;
         input.value = standing ?? ""; caption(cap, s, standing); img.alt = sheetAlt(handle, standing); clear.hidden = !standing;
         tell(out.words);
-      } finally { save.disabled = clear.disabled = false; }
+      } finally { save.disabled = clear.disabled = false; back(); }
     };
     form.addEventListener("submit", (ev) => { ev.preventDefault(); act(nameEditIntent(input.value, standing)); });
     clear.addEventListener("click", () => act({ send: true, name: "" }));
@@ -293,13 +291,14 @@ const likeness = likenessWords(house, house?.residents?.length ?? 1);
     const run = async (makeUpload: (tok: string) => { url: string; init: RequestInit }) => {
       // an untouched (or blank) name box sends the bare keep: nothing added, and a re-kept sheet's name stands
       const name = newName.value.trim() || undefined;
+      const back = keepPlace();
       busy(true);
       try {
         const out = await setSheetFlow({ handle, base, tok: getTok(), makeUpload, send, say, name });
         say(out.words, !out.ok || out.named === false);
         // a refusal, or a name the answer doesn't carry, leaves the page (and what was typed) as it is
         if (out.ok && out.named !== false) setTimeout(() => location.reload(), 1200);
-      } finally { busy(false); }
+      } finally { busy(false); back(); }
     };
     // the name is judged first, in the office's measure, so a long one is said before any bytes travel
     const nameOk = () => { const p = sheetNameProblem(newName.value); if (p) say(p, true); return !p; };

@@ -15,6 +15,7 @@
 // A PREVIEW IS NEVER SAVED: nothing here turns `entry` into a write; the only write is saveHearth, called by the picker's green check.
 // After a successful save call whichDesign again with saved = the id saveHearth answered and entry = null. The office, not the picker, decides who may save.
 
+import { SEND_LIMIT_MS, answerProves, askOffice } from "../lost-answer.mjs";
 import { DEFAULT_ENTRY, ENTRY_ID } from "./slots.mjs";
 import { siteWriteHeaders } from "../office-write.mjs";
 
@@ -61,26 +62,23 @@ export const UNCONFIRMED_SAVE = Object.freeze({
  * THE ONLY WRITE: the signed-in human saves `id` (a registered entry's id) or null (back to the default). The office decides who may: a refusal
  * comes back as { ok: false, status, message } in the office's own words. Never called by a preview.
  *
- * AN UNKNOWN OUTCOME IS SAID AS ONE: { ok: false, unconfirmed: true, status, message }. No answer at all (the request may still have landed),
- * or a success whose body cannot be read or does not carry `hearth` (an id, or null for the default): neither is "nothing was saved", and
+ * AN UNKNOWN OUTCOME IS SAID AS ONE: { ok: false, unconfirmed: true, status, message }. No answer at all, or none in time (the request may
+ * still have landed), a gateway's page or its JSON, any 5xx (a fault can come after the write: lost-answer.mjs), or a success whose body cannot be read or does not carry `hearth` (an id, or null for the default): neither is "nothing was saved", and
  * neither is a saved default. The reader is pointed at the public saved choice, which a reload reads. One value is set, so nothing retries.
  */
-export async function saveHearth({ slug, id, token, api, fetchImpl = globalThis.fetch } = {}) {
+export async function saveHearth({ slug, id, token, api, fetchImpl = globalThis.fetch, limitMs = SEND_LIMIT_MS } = {}) {
   if (!token) return { ok: false, status: 401, message: "Sign in to choose this house's Hearth." };
-  try {
-    const r = await fetchImpl(`${api}/households/${encodeURIComponent(slug)}/hearth`, {
-      method: "PATCH",
-      headers: siteWriteHeaders(token),
-      body: JSON.stringify({ hearth: id === null || id === DEFAULT_ENTRY ? null : id }),
-    });
-    const body = await r.json().catch(() => undefined);
-    if (!r.ok) return { ok: false, status: r.status, message: String(body?.hint ?? body?.defect ?? "The office could not keep that.").slice(0, 300) };
-    // a success says what is now saved: an id, or null (the default). Anything else is not a confirmation of either.
-    const said = body && typeof body === "object" && Object.hasOwn(body, "hearth") ? body.hearth : undefined;
-    if (said === null) return { ok: true, status: r.status, hearth: null };
-    if (typeof said === "string" && ENTRY_ID.test(said)) return { ok: true, status: r.status, hearth: said };
-    return { ok: false, unconfirmed: true, status: r.status, message: UNCONFIRMED_SAVE.unreadable };
-  } catch {
-    return { ok: false, unconfirmed: true, status: 0, message: UNCONFIRMED_SAVE.noAnswer };
-  }
+  const r = await askOffice({ url: `${api}/households/${encodeURIComponent(slug)}/hearth`, init: {
+    method: "PATCH",
+    headers: siteWriteHeaders(token),
+    body: JSON.stringify({ hearth: id === null || id === DEFAULT_ENTRY ? null : id }),
+  } }, { ms: limitMs, fetchFn: fetchImpl });
+  const { status, data: body } = r;
+  if (status === 0) return { ok: false, unconfirmed: true, status, message: UNCONFIRMED_SAVE.noAnswer };
+  if (answerProves(r) === "no") return { ok: false, status, message: String(body?.hint ?? body?.defect ?? "The office could not keep that.").slice(0, 300) };
+  // a success says what is now saved: an id, or null (the default). Anything else is not a confirmation of either.
+  const said = answerProves(r) === "yes" && Object.hasOwn(body, "hearth") ? body.hearth : undefined;
+  if (said === null) return { ok: true, status, hearth: null };
+  if (typeof said === "string" && ENTRY_ID.test(said)) return { ok: true, status, hearth: said };
+  return { ok: false, unconfirmed: true, status, message: UNCONFIRMED_SAVE.unreadable };
 }

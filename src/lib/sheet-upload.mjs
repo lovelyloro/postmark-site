@@ -15,6 +15,7 @@
 //
 // Pure: no DOM, no fetch. The page's script calls these; the tests do too.
 
+import { answerProves, bounded } from "./lost-answer.mjs";
 import { atTownMediaDoor } from "./media-door.mjs";
 import { tokenIsFresh } from "./auth.mjs";
 import { CHANNEL_HEADER, CHANNEL_WEB } from "./office-write.mjs";
@@ -134,18 +135,23 @@ export function mediaUrlOf(answer) {
  */
 export function refusalWords(step, status, data) {
   const doing = step === "set" ? "setting the sheet" : step === "name" ? "naming the sheet" : "uploading the image";
-  if (status === 0) return `Couldn't reach the office. Check your connection and try again. Nothing was changed.`;
+  // what a send with no clear answer leaves unknown (lost-answer.mjs). An upload alone never sets a sheet, so that one is known. Both later
+  // steps may have landed, and both are safe to send again: the office keeps one picture once, and the same name writes nothing
+  const left = step === "set" ? "This page can't tell whether the sheet was set. Reload to see, or try again: the same picture is only kept once."
+    : step === "name" ? "This page can't tell whether the name went through. Reload to see, or send it again."
+    : "The sheet hasn't been set. Try again.";
+  if (status === 0) return `Couldn't reach the office, or its answer got lost on the way back. ${left}`;
   if (status === 502 || status === 504)
     // a gateway page from the edge, not an answer from the office: the town is briefly out of reach
-    return `The town is briefly unreachable (${status}). Wait a minute and try again. Nothing was changed.`;
+    return `The town is briefly unreachable (${status}). ${left}`;
   if (status === 401) return "Your sign-in has expired. Sign in again (top-right) and come back to this page.";
   const told = data && typeof data.defect === "string" ? data.defect + (typeof data.hint === "string" && data.hint ? ": " + data.hint : "") : null;
   if (status === 413 && !told)
     // nginx's own page, not the office's JSON: the edge turned it back before the office saw it
     return `The image is too big for the town's front door (${SHEET_MAX_WORDS} at most). Save it smaller and try again.`;
   if (status === 403 && !told) return `The office says this resident isn't yours to change.`;
-  if (told) return `The office said no while ${doing} (${status}): ${told}`;
-  return `The office said no while ${doing} (${status}). Nothing was changed.`;
+  if (told) return `The office ${status >= 500 ? "tripped" : "said no"} while ${doing} (${status}): ${told}${status >= 500 && step !== "upload" ? `. ${left}` : ""}`;
+  return `The office gave no clear answer while ${doing} (${status}). ${left}`;
 }
 
 /**
@@ -154,13 +160,15 @@ export function refusalWords(step, status, data) {
  * a fresh one asks /me once, and the section shows only when ownsResident says so.
  * `fetchFn` is the page's fetch; `calls` is how many times it was used.
  */
-export async function ownerGate({ handle, tok, base, fetchFn, now = Date.now() }) {
+export async function ownerGate({ handle, tok, base, fetchFn, now = Date.now(), gateMs = 15_000 }) {
   if (!tokenIsFresh(tok, now)) return { show: false, calls: 0 };
-  let me = null;
-  try {
-    const res = await fetchFn(base + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-    me = res.ok ? await res.json() : null;
-  } catch { me = null; }
+  // bounded: the join waits on this gate before it saves anything, and a /me that never answered held it there for good
+  const me = await bounded(async (signal) => {
+    try {
+      const res = await fetchFn(base + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token }, signal });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  }, gateMs, null);
   return { show: ownsResident(me, handle), calls: 1 };
 }
 
@@ -182,7 +190,9 @@ export async function setSheetFlow({ handle, base, tok, makeUpload, send, say = 
   say("Setting it as the sheet…");
   // CORE-175: who it shows rides the same keep, only when the household gave one (`name` undefined: the bare call, as before)
   const set = await send(setSheetRequest(base, handle, url, tok.access_token, name === undefined ? {} : { name }));
-  if (!okStatus(set.status)) return { ok: false, words: refusalWords("set", set.status, set.data) };
+  if (!okStatus(set.status)) return { ok: false, unsure: answerProves(set) === "unsure", words: refusalWords("set", set.status, set.data) };
+  // a 2xx that isn't the office's own answer sets nothing this page can vouch for
+  if (answerProves(set) !== "yes") return { ok: false, unsure: true, words: refusalWords("set", set.status, null) };
   const kept = keptNameOf(set.data);
   // the picture is kept either way; a name the answer doesn't carry is never claimed (`named: false`: the page keeps the typed name and doesn't reload)
   if (name !== undefined && String(name).trim() && kept !== String(name).trim())

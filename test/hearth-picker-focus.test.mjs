@@ -69,7 +69,8 @@ test("the x: the buttons hide and focus goes to the dropdown; nothing is said, s
 });
 
 test("a refused save: the buttons stay, focus stays on the check, and the status keeps the office's reason, never Saved", async () => {
-  const p = mounted(answer(403, { hint: "Only this house's own human may choose its Hearth." }));
+  // in the office's own full shape: a refusal always carries its `defect` (office src/server.mjs § bounce), and that is what makes it a no
+  const p = mounted(answer(403, { error: "bounce", code: 403, defect: "not this house's human", hint: "Only this house's own human may choose its Hearth." }));
   const keep = p.parts["[data-hearth-keep]"];
   keep.focus();
   await keep.fire("click");
