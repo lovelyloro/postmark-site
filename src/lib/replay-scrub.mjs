@@ -51,11 +51,10 @@ export function timeline(frame) {
 }
 
 // What a voice's row shows of its words, and the plain note beside them. `said` is null where this build left the words out
-// (town/scripts/covered-lines.mjs); `covered` marks a line with a word a household asks us to hide, and says nothing about why.
+// (town/scripts/covered-lines.mjs); `words_note` says, in the office's own words, that a part of the line is covered, and nothing about why.
 export function spokenRow(row) {
   if (row?.said == null) return { words: null, note: "spoke" };
-  if (!row.covered) return { words: row.said, note: null };
-  return { words: row.said, note: row.said === "[covered]" ? "This line is covered." : "A part of this line is covered." };
+  return { words: row.said, note: row.words_note ?? null };
 }
 
 // How many moments of an ascending timeline are at or before t.

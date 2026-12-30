@@ -12,7 +12,7 @@
 // One thing differs. The World's record carries no act numbers, so a line is found by its instant (`at`) and its speaker (`by`) alone.
 //
 // WHEN IT CANNOT BE KNOWN WHAT IS COVERED, NO SPOKEN WORD IS WRITTEN, and the page says they are left out:
-//   no variable               a preview, a test, a developer's build: public too, and without the list
+//   no variable               a preview, dev, a test, a developer's build: they are never given the list
 //   a list that can't be used not there, not readable, not whole, or an entry that names no instant and speaker. The build goes on rather than
 //                             failing: a failed build keeps the last release serving, and that one may hold the very word
 //   an entry whose line is not in the crossing it falls in: that crossing's words only (replay-record.mjs § buildFrame)
@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export const COVERED_LINE = "[covered]";
+export const PART_NOTE = "part of this line is covered", WHOLE_NOTE = "the words of this line are covered"; // beside a line's words, as the office says it
 
 const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 const isCount = (n, least) => Number.isSafeInteger(n) && n >= least;
@@ -51,17 +52,17 @@ export function readCover(env = process.env) {
   return coverFrom(text);
 }
 
-/** A line's words with `entries` covered. Any entry that doesn't fit the words there covers the whole line. */
+/** What stands for a line's words with `entries` covered: `{ said, words_note }`. Any entry that doesn't fit the words there covers the whole line. */
 export function coverText(text, entries) {
   const chars = Array.from(String(text));
   let shown = "", from = 0;
   for (const e of [...entries].sort((a, b) => a.start - b.start)) {
     const part = chars.slice(e.start, e.start + e.length);
-    if (e.start < from || part.length !== e.length || sha(part.join("")) !== e.sha256) return COVERED_LINE;
+    if (e.start < from || part.length !== e.length || sha(part.join("")) !== e.sha256) return { said: COVERED_LINE, words_note: WHOLE_NOTE };
     shown += chars.slice(from, e.start).join("") + e.instead;
     from = e.start + e.length;
   }
-  return shown + chars.slice(from).join("");
+  return { said: shown + chars.slice(from).join(""), words_note: PART_NOTE };
 }
 
 /**
@@ -79,7 +80,7 @@ export function coverVoices(voices, { from, to }, cover) {
     leftOut: null,
     voices: voices.map((v) => {
       const entries = of(v);
-      return entries.length ? { ...v, said: coverText(v.said, entries), covered: true } : v;
+      return entries.length ? { ...v, ...coverText(v.said, entries) } : v;
     }),
   };
 }

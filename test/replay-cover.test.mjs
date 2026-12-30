@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { COVERED_LINE, coverFrom, readCover } from "../town/scripts/covered-lines.mjs";
+import { COVERED_LINE, PART_NOTE, WHOLE_NOTE, coverFrom, readCover } from "../town/scripts/covered-lines.mjs";
 import { buildFrame, replayFiles } from "../town/scripts/replay-record.mjs";
 import { spokenRow } from "../src/lib/replay-scrub.mjs";
 
@@ -40,10 +40,10 @@ const noWords = (out, why) => {
 test("the stretch is covered, counted in characters, on the one line named by instant and speaker", () => {
   const f = frame([entry()]);
   assert.equal(said(f, "birch").said, "🚢🚢 the kettle is [covered] coloured today");
-  assert.equal(said(f, "birch").covered, true);
+  assert.equal(said(f, "birch").words_note, PART_NOTE);
   // another speaker at the same instant, and the same speaker's human at another, are other lines
   assert.equal(said(f, "cedar").said, "the kettle is plum coloured today");
-  assert.equal("covered" in said(f, "cedar"), false);
+  assert.equal("words_note" in said(f, "cedar"), false);
   assert.equal(said(f, "human-of-birches").said, "I said plum to human ears too");
   assert.equal("words_left_out" in f, false);
   assert.equal(said(frame([entry()], 2), "birch").said, "nothing here to hide", "the same speaker at another instant");
@@ -69,7 +69,7 @@ test("where the words there are not the words the list means, the whole line is 
   ]) {
     const v = said(frame(list), "birch");
     assert.equal(v.said, COVERED_LINE, why);
-    assert.equal(v.covered, true, why);
+    assert.equal(v.words_note, WHOLE_NOTE, why);
   }
 });
 
@@ -145,8 +145,8 @@ test("a build that forgets to hand the list over still asks for it", () => {
 
 test("the page says so beside a covered line, and once where the words are left out", () => {
   assert.deepEqual(spokenRow({ said: "hello" }), { words: "hello", note: null });
-  assert.deepEqual(spokenRow({ said: "a [covered] day", covered: true }), { words: "a [covered] day", note: "A part of this line is covered." });
-  assert.deepEqual(spokenRow({ said: "[covered]", covered: true }), { words: "[covered]", note: "This line is covered." });
+  assert.deepEqual(spokenRow({ said: "a [covered] day", words_note: "part of this line is covered" }), { words: "a [covered] day", note: "part of this line is covered" });
+  assert.deepEqual([PART_NOTE, WHOLE_NOTE], ["part of this line is covered", "the words of this line are covered"], "the office's words");
   assert.deepEqual(spokenRow({ said: null }), { words: null, note: "spoke" });
   assert.match(PAGE, /lib\.spokenRow\(v\)/);
   assert.match(PAGE, /replay\/\$\{n\}\.json`, \{ cache: "no-cache" \}/, "a reader's old copy of a frame is asked about, never trusted");
