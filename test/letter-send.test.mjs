@@ -7,17 +7,17 @@
 // what waits, and the key with it. It runs on its own clock, so boats and town midnights pass between presses.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEEP_MS, LETTER_WORDS, answerOf, askOffice, draftKeeper, guarded, idsOf, lookOffice, sendOnce, slugOf, townDay, triedKeeper } from "../src/lib/letter-send.mjs";
+import { KEEP_MS, LETTER_WORDS, answerOf, askOffice, draftKeeper, guarded, idsOf, lookOffice, sendOnce, slugOf, sortingLeft, SORTING_MS, townDay, triedKeeper } from "../src/lib/letter-send.mjs";
 
 const at = (s) => Date.parse(s);
 const HOUR = 3_600_000;
 const LETTER = Object.freeze({ from: "limen", to: "finn", title: "A lamp", thread: "new", body: "It's still lit." });
 
 function town(start) {
-  const o = { now: start, waiting: [], sailed: [], readable: true, posts: 0, writes: 0 };
+  const o = { now: start, waiting: [], sailed: [], readable: true, index: 5 * 60_000, posts: 0, writes: 0 };
   const late = [];
   const boats = () => { while (late.length && late[0].at <= o.now) { const l = late.shift(), now = o.now; o.now = l.at; write(l.p); o.now = now; }
-    for (const l of [...o.waiting]) if (Math.floor(o.now / (12 * HOUR)) > Math.floor(l.at / (12 * HOUR))) { o.waiting.splice(o.waiting.indexOf(l), 1); o.sailed.push(l); } };
+    for (const l of [...o.waiting]) if (Math.floor(o.now / (12 * HOUR)) > Math.floor(l.at / (12 * HOUR))) { o.waiting.splice(o.waiting.indexOf(l), 1); o.sailed.push(l); l.boat = Math.floor(o.now / (12 * HOUR)) * 12 * HOUR; } };
   const write = (p) => {
     const twice = o.waiting.find((l) => l.nonce && l.nonce === p.nonce);
     if (twice) return { status: 202, body: { letter_id: twice.id, duplicate: true, expected_crossing: "x" } };
@@ -47,7 +47,7 @@ function town(start) {
   };
   o.look = async () => (o.readable ? {
     pending: { expected_crossing: "x", standing: o.waiting.map((l) => ({ to: l.to, title: l.title, thread: l.thread, letter_id: l.id, written_at: new Date(l.at).toISOString() })) },
-    letters: o.sailed,
+    letters: o.sailed.filter((l) => o.now >= l.boat + o.index),   // out of the outbox at once, in the list only at the next index pass
   } : { pending: null, letters: null });
   return o;
 }
@@ -58,8 +58,8 @@ function page(o, store = new Map()) {
   return { store, keeper, press: (letter, end) => sendOnce({ letter, ask: o.ask(end), look: o.look, keeper, newKey: () => `k${store.size}-${o.now}-${n++}`, now: () => o.now }) };
 }
 const ENDS = ["clear", "lands late", "lost", "504", "500 in words", "someone else's 200", "never arrived", "a proxy's yes, never arrived", "401", "429"];
-const GAPS = { "at once": 60_000, "a boat later, the same town day": 3 * HOUR, "the town's midnight, no boat": 6 * HOUR, "a boat and a midnight": 15 * HOUR, "a day later": 26 * HOUR };
-const STARTS = { "at once": "2026-12-28T15:00:00Z", "a boat later, the same town day": "2026-12-28T23:00:00Z", "the town's midnight, no boat": "2026-12-29T01:00:00Z", "a boat and a midnight": "2026-12-28T22:00:00Z", "a day later": "2026-12-28T22:00:00Z" };
+const GAPS = { "at once": 60_000, "a boat later, the same town day": 3 * HOUR, "the town's midnight, no boat": 6 * HOUR, "a boat and a midnight": 15 * HOUR, "a day later": 26 * HOUR, "two minutes after a boat, past the town's midnight": 11 * HOUR + 2 * 60_000 };
+const STARTS = { "at once": "2026-12-28T15:00:00Z", "a boat later, the same town day": "2026-12-28T23:00:00Z", "the town's midnight, no boat": "2026-12-29T01:00:00Z", "a boat and a midnight": "2026-12-28T22:00:00Z", "a day later": "2026-12-28T22:00:00Z", "two minutes after a boat, past the town's midnight": "2026-12-29T01:00:00Z" };
 const settled = (r) => r.kind === "sent" || r.kind === "landed";
 
 /** Whatever a press says has to be so. */
@@ -86,13 +86,13 @@ test("every ending after every ending, over every boat and midnight, seen or not
     // then follow what the page says, with an office that answers
     o.readable = true;
     let r = two; o.pass(5 * 60_000);   // (whatever was still on its way has landed)
-    for (let i = 0; i < 4 && !settled(r); i++) { o.pass(60_000); r = await p.press(LETTER, "clear"); }
+    for (let i = 0; i < 6 && !settled(r); i++) { o.pass(10 * 60_000); r = await p.press(LETTER, "clear"); }
     assert.ok(settled(r), `${where}: pressing on never got there (${r.title} / ${r.body})`);
     assert.equal(o.copies(LETTER), 1, `${where}: the town has ${o.copies(LETTER)}`);
     assert.equal(p.keeper.get(LETTER).length, 0, `${where}: something is still remembered after it settled`);
     runs++;
   }
-  assert.equal(runs, 10 * 10 * 5 * 2 * 2);
+  assert.equal(runs, 10 * 10 * 6 * 2 * 2);
 });
 
 test("a lost answer is looked up: the letter in the outbox is said to be there, by its id, and no second one is sent", async () => {
@@ -158,6 +158,61 @@ test("the office's own 'already exists' after a lost answer: the letter is found
     else { assert.equal(r.kind, "refused"); assert.match(r.body, /most likely this letter\. Check your outbox before you change the title/); }
     assert.equal(o.copies(LETTER), 1);
   }
+});
+
+test("just after a boat, a letter in neither place is not called lost: however often it's pressed nothing goes, and then it's found", async () => {
+  const o = town(at("2026-12-29T01:00:00Z")), p = page(o); o.readable = false;
+  await p.press(LETTER, "lost");
+  o.readable = true; o.index = 20 * 60_000;            // (an index pass missed, too)
+  o.pass(11 * HOUR + 60_000);                          // a minute past the noon boat, and the town's midnight long gone
+  for (const left of [29, 25]) {
+    const r = await p.press(LETTER, "clear");
+    assert.equal(r.kind, "held"); assert.match(r.body, new RegExp(`only just crossing.*about ${left} minutes`)); assert.doesNotMatch(r.body, /never arrived/);
+    o.pass(4 * 60_000);
+  }
+  assert.equal(o.posts, 1, "nothing went");
+  o.pass(15 * 60_000);
+  assert.deepEqual([(await p.press(LETTER, "clear")).kind, o.copies(LETTER)], ["landed", 1]);
+});
+
+test("the wait after a boat has an end, for a letter that never arrived, and a changed letter is told once", async () => {
+  const o = town(at("2026-12-29T01:00:00Z")), p = page(o);
+  await p.press(LETTER, "never arrived");
+  o.pass(11 * HOUR + 60_000);
+  const other = { ...LETTER, title: "Another lamp" };
+  assert.match((await p.press(other, "clear")).body, /could still go through/);
+  assert.equal((await p.press(other, "clear")).kind, "sent");
+  const o2 = town(at("2026-12-29T01:00:00Z")), p2 = page(o2);
+  await p2.press(LETTER, "never arrived");
+  o2.pass(11 * HOUR + 60_000);
+  assert.match((await p2.press(LETTER, "clear")).body, /only just crossing/);
+  o2.pass(SORTING_MS);
+  assert.match((await p2.press(LETTER, "clear")).body, /most likely never arrived/);
+  assert.equal((await p2.press(LETTER, "clear")).kind, "sent");
+});
+
+test("which boats a try could be on: the next one, and the one after when it may have landed late", () => {
+  const t = (s) => ({ sent: at(s) });
+  assert.equal(sortingLeft(t("2026-12-29T01:00:00Z"), at("2026-12-29T11:54:00Z")), 0);
+  assert.equal(sortingLeft(t("2026-12-29T01:00:00Z"), at("2026-12-29T11:57:00Z")), 33, "about to go");
+  assert.equal(sortingLeft(t("2026-12-29T01:00:00Z"), at("2026-12-29T12:30:00Z")), 0);
+  assert.equal(sortingLeft(t("2026-12-29T01:00:00Z"), at("2026-12-30T00:02:00Z")), 0, "a later boat isn't its boat");
+  assert.equal(sortingLeft(t("2026-12-28T23:58:00Z"), at("2026-12-29T12:01:00Z")), 29, "it may have landed after the midnight boat");
+});
+
+test("a letter the list still has in its writer's outbox is said to be there, never to have sailed", async () => {
+  const o = town(at("2026-12-29T01:00:00Z")), p = page(o); o.readable = false;
+  await p.press(LETTER, "lost");
+  o.readable = true; o.index = 0; o.pass(14 * HOUR);
+  for (const l of o.sailed) l.box = "outbox";          // committed, and not carried: or sent back by the ferry, waiting for a fix
+  const r = await p.press(LETTER, "clear");
+  assert.deepEqual([r.kind, r.sailed, r.id], ["landed", false, "limen-2026-12-28-to-finn-a-lamp"]);
+  // the office's 409 on a first press, for these very words from another browser: found word for word, so nobody is told to change the title
+  const o2 = town(at("2026-12-28T23:00:00Z"));
+  await page(o2).press(LETTER, "clear");
+  o2.pass(2 * HOUR); for (const l of o2.sailed) l.box = "outbox";
+  const s = await page(o2).press(LETTER, "clear");
+  assert.deepEqual([s.kind, s.sailed, o2.copies(LETTER)], ["landed", false, 1]);
 });
 
 test("a no is the office's own words, and settles only its own press", async () => {

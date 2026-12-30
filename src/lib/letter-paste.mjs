@@ -26,38 +26,46 @@ const SHAPE = Object.freeze({
   date: (v) => /^\d{4}-\d{2}-\d{2}/.test(v),
   title: (v) => v !== "",
 });
+/** What a header line says that goes into no box: a note after a #, or a line said again further down with another value. The page names both. */
+const passedOver = () => ({ notes: 0, twice: [] });
+const noted = (key, raw) => key !== "title" && READ.includes(key) && /(^|\s)#/.test(raw);
+function take(fields, passed, key, value) {
+  if (READ.includes(key) && fields[key] && fields[key] !== value && !passed.twice.includes(key)) passed.twice.push(key);
+  fields[key] = value;
+}
 const valueOf = (key, raw) => (key === "title" ? unquoted(raw.trim()) : word(raw));
 
 function headerBlock(text) {
   const m = /^\s*---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)/.exec(text);
   if (!m) return null;
-  const fields = {}, kept = [];
+  const fields = {}, kept = [], passed = passedOver();
   let known = false;
   for (const raw of (m[1] ?? "").split("\n")) {
     const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
+    if (!line) continue;
+    if (line.startsWith("#")) { passed.notes++; continue; }
     const l = LINE.exec(line);
     if (!l) return null;   // a line of somebody's letter
     const key = l[1].toLowerCase(), value = valueOf(key, l[2]);
-    if (key in SHAPE && SHAPE[key](value)) { known = true; fields[key] = value; }
+    if (key in SHAPE && SHAPE[key](value)) { known = true; take(fields, passed, key, value); if (noted(key, l[2])) passed.notes++; }
     else if (!(key in SHAPE) || value !== "") kept.push(raw);   // (a known line left empty says nothing)
   }
   if (!known) return null;
   const rest = text.slice(m[0].length).replace(/^\n+/, "");
-  return { fields, kept, header: true, body: kept.length ? kept.join("\n") + (rest ? "\n\n" + rest : "") : rest };
+  return { fields, kept, passed, header: true, body: kept.length ? kept.join("\n") + (rest ? "\n\n" + rest : "") : rest };
 }
 
 /** `to:` / `title:` / `thread:` lines on their own, then a blank line, then the letter. */
 function bareBlock(text) {
-  const lines = text.split("\n"), fields = {};
+  const lines = text.split("\n"), fields = {}, passed = passedOver();
   let i = 0;
-  for (let m; i < lines.length && (m = BARE.exec(lines[i])); i++) { const k = m[1].toLowerCase(); fields[k] = valueOf(k, m[2]); }
+  for (let m; i < lines.length && (m = BARE.exec(lines[i])); i++) { const k = m[1].toLowerCase(), v = valueOf(k, m[2]); if (v || !fields[k]) take(fields, passed, k, v); if (noted(k, m[2])) passed.notes++; }
   if (!i || (i < lines.length && lines[i].trim() !== "")) return null;
   if (!Object.entries(fields).every(([k, v]) => v === "" || SHAPE[k](v))) return null;   // "To: whoever finds this" is a first line, not an address
-  return { fields, kept: [], header: false, body: lines.slice(i + 1).join("\n").replace(/^\n+/, "") };
+  return { fields, kept: [], passed, header: false, body: lines.slice(i + 1).join("\n").replace(/^\n+/, "") };
 }
 
-/** What a pasted letter holds: `{ fields, body, kept, header }`, or null when it is all letter. Every word pasted is in `fields`, `body` or the office's to fill. */
+/** What a pasted letter holds: `{ fields, body, kept, passed, header }`, or null when it is all letter. Every word pasted is in `fields` or `body`, the office's to fill, or counted in `passed`. */
 export function readPaste(text) {
   const t = String(text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   return headerBlock(t) ?? bareBlock(t);

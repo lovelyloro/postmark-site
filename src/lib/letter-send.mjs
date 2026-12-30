@@ -26,6 +26,9 @@ export const LOOK_LIMIT_MS = 8_000;
 export const LANDING_MS = 5 * 60_000;
 /** How long an unsettled letter is remembered. */
 export const KEEP_MS = 3 * 86_400_000;
+/** How long after a boat a letter it took may show in neither place the page looks. The outbox lets go of it at once; the letter list has it at the
+ *  office's next index pass (:05, :20, :35, :50), so five minutes when all is well, and this leaves room for a pass that's missed. */
+export const SORTING_MS = 30 * 60_000;
 const SKEW_MS = 2 * 60_000, EDGE_MS = 5 * 60_000, KEPT = 5;
 
 const obj = (v) => (v && typeof v === "object" ? v : null);
@@ -53,6 +56,10 @@ const boatAfter = (ms) => (Math.floor(ms / BOAT_MS) + 1) * BOAT_MS;
 /** Whether the office is sure to know this try if it's sent again: no boat since, or still the same town day. */
 export const guarded = (t, now) => now + EDGE_MS < boatAfter(t.sent) || (townDay(t.sent) === townDay(now + EDGE_MS));
 
+/** Minutes left while the boat this try would be on is still being sorted, or 0. A try that landed late may be on the boat after. */
+export const sortingLeft = (t, now) => Math.max(0, ...[t.sent, t.sent + LANDING_MS].map(boatAfter)
+  .filter((boat) => now + EDGE_MS >= boat && now < boat + SORTING_MS).map((boat) => Math.ceil((boat + SORTING_MS - now) / 60_000)));
+
 // ── the office's answer ─────────────────────────────────────────────────────
 
 export function answerOf(r) {
@@ -72,6 +79,7 @@ export const LETTER_WORDS = Object.freeze({
   unread: "No clear answer came back, and your outbox couldn't be read just now either. Your words are safe here. Press Send again in a moment, without changing anything: the office knows it's the same letter and won't take it twice.",
   held: "nothing was sent just now",
   gone: (t) => `Your last try at ${called(t)} got no clear answer. A boat has sailed since, and it isn't in your outbox or in the town's mail, so it most likely never arrived. Press Send again and it will go.`,
+  sorting: (t, minutes) => `Your last try at ${called(t)} got no clear answer, and a boat is only just crossing. For up to half an hour a letter it took can be out of your outbox and not yet in the town's mail, so this page can't tell if yours went. Your words are safe here. Press Send again in about ${minutes} ${minutes === 1 ? "minute" : "minutes"} and it will look again.`,
   cantLook: (t) => `Your last try at ${called(t)} got no clear answer. A boat has sailed since, and the town's mail can't be read just now to see if it went. Try again shortly; if you know it didn't arrive, press Send again and it will go.`,
   twin: (t) => `Your last try at ${called(t)} got no clear answer. A letter with that title did go to ${t.to} that day, but not word for word this one. If it isn't yours, press Send again and this one will go.`,
   before: (t) => `Your earlier letter to ${t.to}, ${called(t)}, went through after all. If you want this one to go as well, press Send again.`,
@@ -123,7 +131,7 @@ export function draftKeeper({ store, at }) {
 // ── looking ─────────────────────────────────────────────────────────────────
 
 /**
- * Where a try is now, from what the office shows: { at: "outbox" | "sailed", id, crossing } | { at: "twin" } (that day's letter of that title, other words)
+ * Where a try is now, from what the office shows: { at: "outbox" | "sailed", id, crossing, words? } (`words`: matched word for word) | { at: "twin" } (that day's letter of that title, other words)
  * | { at: "none" } | { at: "unread" }. `reads` is { pending, letters }, each the office's answer or null when it couldn't be had.
  */
 export function whereIs(t, { pending, letters }, now) {
@@ -131,7 +139,8 @@ export function whereIs(t, { pending, letters }, now) {
   if (row && str(row.letter_id)) return { at: "outbox", id: row.letter_id, crossing: str(pending.expected_crossing) };
   const ids = idsOf(t, now), sailed = (letters ?? []).filter((l) => ids.includes(l?.id));
   const mine = sailed.find((l) => typeof l.body === "string" && sumOf(plain(l.body)) === t.words);
-  if (mine) return { at: "sailed", id: mine.id, crossing: null };
+  // the list holds letters still in their writer's outbox too: written, and not on any boat yet (or sent back by one)
+  if (mine) return { at: mine.box === "outbox" ? "outbox" : "sailed", id: mine.id, crossing: null, words: true };
   if (sailed.length) return { at: "twin" };
   return pending && letters ? { at: "none" } : { at: "unread" };
 }
@@ -161,6 +170,8 @@ export async function sendOnce({ letter, ask, look, keeper, newKey, now: clock =
       const w = at(same);
       if (w.at === "outbox" || w.at === "sailed") return landed(same, w);
       if (!guarded(same, clock())) {
+        const minutes = w.at === "twin" ? 0 : sortingLeft(same, clock());
+        if (minutes) return held(LETTER_WORDS.sorting(same, minutes));   // nobody can know yet, however often it's pressed
         if (!same.told) {
           keeper.set(letter, { ...same, told: true });
           return held((w.at === "none" ? LETTER_WORDS.gone : w.at === "twin" ? LETTER_WORDS.twin : LETTER_WORDS.cantLook)(same));
@@ -173,7 +184,7 @@ export async function sendOnce({ letter, ask, look, keeper, newKey, now: clock =
       const w = at(t);
       const found = w.at === "outbox" || w.at === "sailed";
       if (found) { keeper.drop(letter, t); return held(LETTER_WORDS.before(t)); }
-      if (w.at === "unread" || clock() - t.sent < LANDING_MS) { keeper.set(letter, { ...t, told: true }); return held((w.at === "unread" ? LETTER_WORDS.beforeUnread : LETTER_WORDS.beforeLanding)(t)); }
+      if (w.at === "unread" || clock() - t.sent < LANDING_MS || (w.at === "none" && sortingLeft(t, clock()))) { keeper.set(letter, { ...t, told: true }); return held((w.at === "unread" ? LETTER_WORDS.beforeUnread : LETTER_WORDS.beforeLanding)(t)); }
       keeper.drop(letter, t);
     }
   }
@@ -187,7 +198,7 @@ export async function sendOnce({ letter, ask, look, keeper, newKey, now: clock =
   if (a.say === "yes") { keeper.drop(letter, mine); return { kind: "sent", id: a.id, crossing: a.crossing }; }
   if (a.say === "no") {
     // the title is taken today: by this very letter, sailed since, or by another
-    if (a.status === 409) { const w = (await find([mine]))(mine); if (w.at === "sailed" || (doubted && w.at === "outbox")) return landed(mine, w); if (doubted && w.at !== "twin" && /already exists/.test(a.defect)) return { kind: "refused", title: a.defect, body: LETTER_WORDS.already(mine), status: a.status }; }
+    if (a.status === 409) { const w = (await find([mine]))(mine); if (w.words || (doubted && w.at === "outbox")) return landed(mine, w); if (doubted && w.at !== "twin" && /already exists/.test(a.defect)) return { kind: "refused", title: a.defect, body: LETTER_WORDS.already(mine), status: a.status }; }
     if (!doubted) keeper.drop(letter, mine);
     return { kind: "refused", title: a.defect, body: a.hint, status: a.status };
   }

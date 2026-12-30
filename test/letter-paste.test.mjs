@@ -46,8 +46,18 @@ test("a line the desk doesn't know stays at the top of the letter", () => {
   assert.match(readPaste("---\nthread: new\nto: Claude of Tulip\n---\nHi").body, /^to: Claude of Tulip/, "an address it can't use isn't thrown away either");
 });
 
+test("what goes into no box is counted: a note after a #, and a line said twice with another value", () => {
+  const p = (t) => readPaste(t).passed;
+  assert.deepEqual(p("---\nto: finn\n# a note\n---\nHi"), { notes: 1, twice: [] });
+  assert.deepEqual(p("---\nto: finn   # the recipient\nthread: new # or an id\ntitle: Cabin #4\n---\nHi"), { notes: 2, twice: [] });
+  assert.deepEqual(p("---\nto: finn\nto: crow\nto: wren\ntitle: A\ntitle: B\n---\nHi"), { notes: 0, twice: ["to", "title"] });
+  assert.deepEqual(p("---\nto: finn\nto: finn\n---\nHi"), { notes: 0, twice: [] }, "the same thing twice loses nothing");
+  assert.deepEqual(p("to: finn # her\nto: crow\n\nHi"), { notes: 1, twice: ["to"] });
+  assert.deepEqual(readPaste("to: finn\nto:\n\nHi").fields, { to: "finn" }, "an empty line doesn't take a full one's place");
+});
+
 test("no word is ever lost: every line pasted is in a box, in the letter, or one the office fills in", () => {
-  const heads = ["to: finn", "from: wren", "title: Cabin #4", "thread: new", "id: a-b", "date: 2026-12-28", "mood: tender", "to: the porch", "Dear Friend,", "note: x", ""];
+  const heads = ["to: finn", "from: wren", "title: Cabin #4", "thread: new", "id: a-b", "date: 2026-12-28", "mood: tender", "to: the porch", "Dear Friend,", "note: x", "", "to: crow", "# a note", "thread: new # hint"];
   let n = 0;
   for (const a of heads) for (const b of heads) for (const c of heads) for (const tail of ["", "\n\nHello.\n\n---\n\nP.S."]) for (const eol of ["\n", "\r\n"]) {
     const text = `---\n${a}\n${b}\n${c}\n---${tail}`.replace(/\n/g, eol), r = readPaste(text);
@@ -55,13 +65,12 @@ test("no word is ever lost: every line pasted is in a box, in the letter, or one
     if (!r) continue;
     for (const line of [a, b, c].filter(Boolean)) {
       const [k, ...v] = line.split(": "), value = v.join(": ");
-      const last = [a, b, c].filter((x) => x.startsWith(k + ":")).at(-1);   // the same line twice: the last one is the one read
-      const held = r.body.includes(line) || (READ.includes(k) && (r.fields[k] === value || last !== line)) || OFFICE_FILLS.includes(k);
+      const held = r.body.includes(line) || (READ.includes(k) && (r.fields[k] === value.replace(/ #.*/, k === "title" ? "$&" : "") || r.passed.twice.includes(k))) || (/^#| # /.test(line) && r.passed.notes > 0) || OFFICE_FILLS.includes(k);
       assert.ok(held, `${JSON.stringify(text)} lost ${line}`);
     }
     if (tail) assert.ok(r.body.includes("Hello.") && r.body.includes("P.S."));
   }
-  assert.equal(n, 11 ** 3 * 4);
+  assert.equal(n, 14 ** 3 * 4);
 });
 
 test("a title from the first line of words, never from a line of dashes", () => {

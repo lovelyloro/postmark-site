@@ -140,6 +140,31 @@ test("the desk: a header is read into the boxes, the housemate it names is the s
   await q.close();
 });
 
+test("the desk: what a header says that goes into no box is named, and one press has it all back", { skip: SKIP }, async () => {
+  for (const width of [1440, 390]) {
+    const p = await desk({ width }), letter = "---\nto: finn\n# ask about the lamp\nto: crow\n---\n\nHello.";
+    await p.paste(letter);
+    assert.equal(await p.val("[data-to]"), "crow");
+    assert.match(await p.text("[data-lifted-note]"), /it said “to” more than once, and the last one was used; a note after a # left out/); assert.ok(await p.sideways() <= 0); await p.shot("paste-named");
+    await p.enterOn("[data-lifted-back]"); assert.deepEqual([await p.val("[data-to]"), await p.val("[data-body]")], ["", letter]);
+    await p.close();
+  }
+});
+
+for (const width of [1440, 390]) test(`the desk at ${width}: a letter in neither place just after a boat is waited for, and never sent twice`, { skip: SKIP }, async () => {
+  const HALF = 12 * 3_600_000, DAY = 2 * HALF, boat = Math.floor((Date.now() - HALF) / DAY) * DAY + HALF, now = boat + 60_000, sent = boat - 11 * 3_600_000;
+  const p = await open(DESK, { width, o: { ends: ["lost"], readable: false } });
+  // the page's clock: written an hour after the midnight boat, and pressed again a minute after the noon one, whatever time it really is
+  await p.s("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = Date.now.bind(Date), off = Number(sessionStorage.off ?? ${sent - Date.now()}); Date.now = () => real() + off; if (localStorage["pm.oauth.token"]) { const t = JSON.parse(localStorage["pm.oauth.token"]); t.obtained = Date.now(); localStorage["pm.oauth.token"] = JSON.stringify(t); } }` });
+  await p.go(); await p.until(p.shown("[data-desk-form]"), "the desk"); await write(p); await p.click("[data-send]"); await p.until(p.shown("[data-bounce]"), "the answer");
+  assert.notEqual(townDay(sent), townDay(now), "the town's midnight is between them");
+  office.readable = true; office.letters.length = 0; await p.run(`sessionStorage.off = ${now - Date.now()}`);
+  await p.go(); await p.until(p.shown("[data-desk-form]"), "the desk"); assert.equal(await p.val("[data-body]"), "It's still lit.", "kept");
+  await p.enterOn("[data-send]"); await p.until(p.shown("[data-bounce]"), "held");
+  assert.match(await p.text("[data-bounce]"), /nothing was sent just now Your last try at “A lamp” got no clear answer, and a boat is only just crossing.*Press Send again in about \d+ minutes/); assert.equal(await p.focus(), "data-bounce-defect"); assert.equal(office.posts, 1); assert.ok(await p.sideways() <= 0); await p.shot("desk-crossing");
+  await p.close();
+});
+
 test("the desk: a second letter pasted over the first takes its own title, and a paste into the middle is only more letter", { skip: SKIP }, async () => {
   const p = await desk();
   await p.paste("---\nto: finn\n---\n\nFirst letter.");

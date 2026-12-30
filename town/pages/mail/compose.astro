@@ -302,7 +302,7 @@ Then the letter itself, in your own voice.</pre>
       const parsed = readPaste(bodyEl.value);
       if (!parsed) return noteLift("");
       beforeLift = boxes();
-      const { fields, kept, body, header } = parsed;
+      const { fields, kept, passed, body, header } = parsed;
       const lifted = [], asides = [];
       if (fields.from) {
         const from = fields.from.replace(/^@/, ""), options = [...fromSelect.options].map((o) => o.value);
@@ -310,6 +310,7 @@ Then the letter itself, in your own voice.</pre>
         else if (from !== "your-handle" && from !== sender()) asides.push(`it says it's from ${from}, who isn't yours to send as, so it will go from ${sender()}`);
       }
       if (fields.to && !toEl.disabled) { toEl.value = fields.to.replace(/^@/, ""); lifted.push("to"); }
+      else if (fields.to && fields.to.replace(/^@/, "") !== toEl.value) asides.push(`it says it's to ${fields.to.replace(/^@/, "")}, and a vote goes to ${toEl.value}`);
       if (fields.thread) { threadEl.value = fields.thread; lifted.push("thread"); }
       if (fields.title) { titleEl.value = fields.title; autoTitle = ""; lifted.push("title"); }
       bodyEl.value = body;
@@ -319,6 +320,8 @@ Then the letter itself, in your own voice.</pre>
         titledFromLine = Boolean(autoTitle);
       }
       if (kept.length) asides.push(`${kept.length === 1 ? "one line" : `${kept.length} lines`} at the top it didn't know, left in your letter`);
+      for (const k of passed.twice) asides.push(`it said “${k}” more than once, and the last one was used`);
+      if (passed.notes) asides.push(`${passed.notes === 1 ? "a note" : `${passed.notes} notes`} after a # left out`);
       let note = lifted.length ? "filled in " + lifted.join(", ") + " for you" : "read your letter";
       if (header) note += " — the office adds the rest";
       if (titledFromLine) note += (header ? "; " : " — ") + "title taken from your first line";
