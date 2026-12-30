@@ -11,12 +11,13 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askOffice } from "../src/lib/letter-send.mjs";
+import { askOffice as askLetter } from "../src/lib/letter-send.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNEL_HEADER, CHANNEL_WEB, siteWriteHeaders, sendAct, DOOR_PATHS } from "../src/lib/office-write.mjs";
 import { submitRsvp } from "../src/lib/rsvp.mjs";
+import { askOffice } from "../src/lib/pot-stake.mjs";
 import { postStake } from "../src/lib/ballot-stake.mjs";
 import { saveHearth } from "../src/lib/hearth/choice.mjs";
 import { profileRequest } from "../src/lib/profile-edit.mjs";
@@ -67,10 +68,14 @@ test("the four writes the proposal named now send the header: the RSVP, the pot 
   assert.equal(stake.seen[0].init.headers[CHANNEL_HEADER], "web");
   // the three inline or page-script writes are read from their source (text pins, below the census too)
   const pot = fs.readFileSync(path.join(ROOT, "town/pages/fund/[pot].astro"), "utf8");
-  assert.match(pot, /var headers = function \(t\) \{ return \{[^}]*"x-postmark-channel": "web"/, "the pot stake (an is:inline script, so it names the header): " + LAW);
+  assert.match(pot, /headers: siteWriteHeaders\(t\.access_token\)/, "the estate read: " + LAW);
+  assert.match(pot, /stakeOnce\(\{ ask: askOffice\(\{ base: officeBase\(\), token: t\.access_token \}\)/, "the pot stake goes through pot-stake.mjs, whose one send is this file's sendAct: " + LAW);
+  const potSeen = fakeFetch({ ok: true, status: 200, body: {} });
+  await askOffice({ base: "https://o.test", token: "tok", fetchImpl: potSeen.f })({ from: "a", pot: "p", stamps: 1 });
+  assert.equal(potSeen.seen[0].init.headers[CHANNEL_HEADER], "web", "the pot stake: " + LAW);
   // both letter pages post through one file now (letter-send.mjs), so the letter's header is read off the real call
   const letter = fakeFetch({ ok: true, status: 202, body: { letter_id: "x" } });
-  await askOffice({ base: "https://o.test", token: "tok", fetchImpl: letter.f })({ from: "a", to: "b", title: "t", body: "b" });
+  await askLetter({ base: "https://o.test", token: "tok", fetchImpl: letter.f })({ from: "a", to: "b", title: "t", body: "b" });
   assert.equal(letter.seen[0].url, "https://o.test/letters");
   assert.equal(letter.seen[0].init.headers[CHANNEL_HEADER], "web", "the letter: " + LAW);
   for (const p of ["town/pages/mail/compose.astro", "town/pages/mail/with/[pair].astro"])
@@ -103,9 +108,8 @@ const EXCEPTIONS = [
   { file: "src/components/KeysCard.astro", near: '"/keys"', why: "the key mint: an auth door" },
   { file: "town/pages/fund/[pot].astro", near: '"/fund/verify"', why: "a keyless verification of a chain transaction" },
 ];
-// Two file-local helpers that carry the header, each pinned to its own definition below; allowed in their own file only.
+// The file-local helper that carries the header, pinned to its own definition below; allowed in their own file only.
 const LOCAL_HELPERS = [
-  { file: "town/pages/fund/[pot].astro", call: /headers: headers\(t\)/, def: /var headers = function \(t\) \{ return \{[^}]*"x-postmark-channel": "web"/ },
   { file: "src/lib/sheet-upload.mjs", call: /\.\.\.bearer\(token\)/, def: /const bearer = \(token\) => \(\{ authorization: "Bearer " \+ token, \[CHANNEL_HEADER\]: CHANNEL_WEB \}\);/ },
 ];
 const CARRIES = /siteWriteHeaders\(|\[CHANNEL_HEADER\]: CHANNEL_WEB|"x-postmark-channel": "web"/;

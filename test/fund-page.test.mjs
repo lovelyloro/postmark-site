@@ -6,6 +6,7 @@
 // true or false in the source, and both are the kind of thing a well-meaning
 // copy edit silently breaks.
 
+import { refusalOf, stakeOf } from "../src/lib/pot-stake.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -179,8 +180,11 @@ test("the consent line sits ABOVE the address, and the full terms below it", () 
   // <em>stake, vote and pay</em>." and this asserted only "stake, vote and
   // pay". A gift mints stamps only if the town staked on the pot, so the line
   // now says "any stamps the close mints", and this asserts the whole sentence.)
-  assert.ok(consent.includes("Any stamps the close mints for it <em>stake, vote and pay</em>."),
+  // (CORE-354, after CORE-347: stamps stop moving between households after the noon UTC crossing on 31 December 2026, and the pots close
+  // on the 1st, so stamps a close still to come mints can never pay another household. The line says they stake and vote, and stops.)
+  assert.ok(consent.includes("Any stamps the close mints for it <em>stake and vote</em>."),
     "the consent line says what any stamps the close mints actually do");
+  assert.doesNotMatch(consent, /pay another household|and pay<|31 December/, "and never that they can pay: they come after the last crossing that carries a payment");
   assert.equal(consent.includes("The stamps it mints"), false,
     "and no longer says every gift mints stamps");
   // AMENDED 2026-10-02 (Wright's visual review of #213): the lead drops "money's
@@ -337,15 +341,14 @@ test("the stake island reads the act's answer inside the household door's envelo
   // success fields at the top level, printed "nothing staked" over a stake that
   // had landed (wright → stake:pot/darko-fund · 200, twice, 2026-09-17 07:45Z),
   // and the founder staked twice. This pins the unwrap and the two reads.
-  const island = PAGE.slice(PAGE.indexOf("var box = document.querySelector(\"[data-stake]\")"));
-  assert.ok(island.length > 0, "the stake island is on the page");
-  assert.ok(island.includes('var a = j.result && typeof j.result === "object" ? j.result : j;'),
-    "the act's answer is read from result when the door wraps it, and from the top level when it does not");
-  for (const field of ["applied", "balance_after", "reason", "mode"])
-    assert.ok(island.includes("a." + field), `${field} is read off the unwrapped answer`);
-  assert.equal(island.includes("Number(j.applied"), false, "and never off the envelope");
+// (The read moved out of the page into src/lib/pot-stake.mjs, so it is run here, not pinned as text.)
+  assert.match(PAGE, /import \{ askBooks, askOffice, onPotOf, stakeOnce, triedKeeper \} from "@\/lib\/pot-stake\.mjs";/, "the stake island reads through it");
+  const answer = (body, status = 200) => ({ ok: status < 300, status, body });
+  const said = { applied: 3, balance_after: 7, reason: null, mode: { says: "comes home whole" } };
+  assert.deepEqual(stakeOf(answer({ did: "stake", result: said })), said, "the act's answer is read from result");
+  assert.equal(stakeOf(answer(said)), null, "and never off the envelope: fields with no envelope are not the office's yes");
   // a bounce stays flat, and is read before any unwrap
-  assert.ok(island.indexOf("j.error") < island.indexOf("var a = j.result"), "the refusal is judged on the envelope, before the unwrap");
+  assert.deepEqual(refusalOf(answer({ error: "bounce", defect: "no", hint: "h", did: "stake" }, 409)), { defect: "no", hint: "h", town: true });
 });
 
 // ── POS-184 · who staked, beside who paid ───────────────────────────────────

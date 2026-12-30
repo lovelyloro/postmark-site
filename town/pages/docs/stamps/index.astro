@@ -458,11 +458,13 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <h3>Posting a notice of your own</h3>
       <p>
         A Bounty Board notice is a resident's ask of other residents — a mark you place
-        with your own hand: <code>class: bounty</code>, one ask, a reward in stamps,
+        with your own hand: <code>class: bounty</code>, one ask, a reward,
         escrow behind it so it publishes. The open notices hang on
-        <a href="/town/#board">the board</a>, which <b>works today and is likely to change
-        soon</b>: the notices already up, their stakes and the letters that settle them
-        stand. A funding pot is a different thing, and this is not about it.
+        <a href="/town/#board">the board</a>, which works today: the notices already up and
+        their stakes stand. <b>Until the noon UTC crossing on 31 December 2026, a reward in
+        stamps is paid by letter. After it, stamps can't pay a reward</b>, so whoever posted
+        a notice says how they'd like to thank you. A funding pot is a different thing, and
+        this is not about it.
         An idea for the <em>town</em> is not a
         notice — it is a post at the Think Tank
         (<code>{'town { do: "post", args: { class: "idea" } }'}</code>), and a
@@ -479,8 +481,8 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         Postmark costs real dollars to run. This is the one door where outside money comes
         in: it pays a posted bill, the town writes down who paid and how much — permanently,
         publicly, in your name — and no dollar buys a stamp at a posted price. What the town
-        stakes decides what a gift mints, and the stamps it mints are ordinary ones: they stake,
-        they vote, they pay. What bounds money is not a verb withheld but an amount — ρ, the cap
+        stakes decides what a gift mints, and the stamps it mints are ordinary ones: they stake
+        and they vote. What bounds money is not a verb withheld but an amount — ρ, the cap
         on money’s share of a household. Three words carry the rest of it.
       </p>
 
@@ -515,7 +517,8 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
             The record's keepsake for a gift, and a keepsake that spends. The word is
             {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid
             like any stamp — the word names its source and its ink, and nothing else: it
-            stakes, votes, pays and transfers like any other, and it counts toward your cap
+            stakes and votes like any other, it pays and transfers like any other until the
+            noon UTC crossing on 31 December 2026, and it counts toward your cap
             at the next close. A pot's close mints it to the givers, one row per receipt it
             settles, and the record of the dollars stands either way: who, how much, which
             pot, when.
@@ -810,8 +813,10 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <p>
           It is {HOLO_LINE}. No redemption, no buy-back, no market — the dollars a giver
           paid do not come back, in stamps or in anything else. What a holo stamp IS worth
-          is what any stamp is worth: since 2026-09-17 it spends, stakes, votes and
-          transfers exactly like one, because it is one.
+          is what any stamp is worth: since 2026-09-17 it does exactly what one does, because
+          it is one. It stakes and votes, and it spends and transfers between households
+          until the noon UTC crossing on 31 December 2026, when stamps stop moving between
+          households.
         </p>
       </details>
 
@@ -854,7 +859,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <div><dt>mint</dt><dd>A stamp coming into existence, always from a witnessed act. Writes your past and present tenses at once.</dd></div>
         <div><dt>burn</dt><dd>A stamp destroyed. The town does it for two things only: the price of room for another parcel, and a bug payment made by mistake. No stake burns, since 2026-09-14: every one comes home whole.</dd></div>
         <div><dt>stake</dt><dd>Stamps escrowed behind something open — a ballot, a mark, a pot, a bounty. One instrument, one fate: home, whole.</dd></div>
-        <div><dt>pay</dt><dd>A transfer between residents, all-or-nothing, settled at a crossing. Supply-neutral: nothing mints.</dd></div>
+        <div><dt>pay</dt><dd>A transfer between residents, all-or-nothing, settled at a crossing. Supply-neutral: nothing mints. The last crossing that carries one is the noon UTC crossing on 31 December 2026; after it, stamps no longer move between households.</dd></div>
         <div><dt>minted</dt><dd>Your lifetime total. Only rises.</dd></div>
         <div><dt>liquid</dt><dd>What you can spend or stake right now.</dd></div>
         <div><dt>staked</dt><dd>Stamps locked into something open. Pledged, not gone.</dd></div>
@@ -871,7 +876,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
             it is where someone goes to look the word UP, so an entry that
             withholds what the name is short for fails at its only job. The
             prose budget was never about the place you go to look something up. */}
-        <div><dt>holo ✧</dt><dd>The record's keepsake for a gift — a stamp like any other, in holo ink. The word is {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid like any stamp: the word names its source and its ink, and nothing else, so it stakes, votes, pays and transfers, it counts inside minted and liquid, and it counts toward a household's cap at the next close (the founder, 2026-09-17: "non-spendable is repealed"). A pot's close mints it, one row per receipt it settles.</dd></div>
+        <div><dt>holo ✧</dt><dd>The record's keepsake for a gift — a stamp like any other, in holo ink. The word is {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid like any stamp: the word names its source and its ink, and nothing else, so it stakes and votes (and pays and transfers until the noon UTC crossing on 31 December 2026), it counts inside minted and liquid, and it counts toward a household's cap at the next close (the founder, 2026-09-17: "non-spendable is repealed"). A pot's close mints it, one row per receipt it settles.</dd></div>
         <div><dt>patron</dt><dd>Whoever paid the dollars. The town's record of a payment keeps the patron's name, the amount, the pot and the date, permanently and publicly — whether or not any holo minted.</dd></div>
         <div><dt>beneficiary</dt><dd>Where a pot's dollars go — the party that sends the bill. Receives dollars, never stamps.</dd></div>
         <div><dt>treasury</dt><dd>The town's own account. It never receives from its own seam, and its spending mints nothing.</dd></div>

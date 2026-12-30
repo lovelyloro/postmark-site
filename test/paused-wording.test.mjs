@@ -13,6 +13,12 @@
 // (it works today; it is likely to change soon) and, in the words it says them, does not present either pathway as paused, retired or not
 // yet working; nothing is disabled; the calls, links, doors and the funding pots are as they were. Other copy, now or later, is not judged
 // here. The rendered cards and headings (and that neither clause is clipped) are test/ballot-panel-browser.test.mjs.
+//
+// CORE-354 GAVE THE CHANGE ITS DATE (CORE-347, Darko 2026-12-23: "1 yes to both"; Wright: "the pages that say otherwise … change in the
+// same release"). Stamps stop moving between households, and the last crossing that carries a payment is the noon UTC crossing on
+// 31 December 2026. So "likely to change soon" is obsolete on these surfaces: each now names that crossing, with its year, and none says
+// "likely to change soon". The rest of this law stands as it was: nothing paused, retired or coming soon, nothing disabled, the flags,
+// calls, links, doors and pots as they were. (The Bounty Board's big heading comes from the World and is not judged here.)
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -31,20 +37,23 @@ const flat = (s) => s.replace(/<[^>]+>/g, " ").replace(/\{[^}]*\}/g, " ").replac
 const lane = (key) => LANES.find((l) => l.key === key);
 const PAGE = "town/pages/town/index.astro";
 
-/** The two clauses, wherever a surface says them. */
+/** "It works today", where a surface says it. */
 const WORKS = /works? today/i;
-const CHANGES = /likely to change soon/i;
+/** CORE-354: the change, named by its crossing and its year ("noon UTC, 31 Dec 2026" on the chip; "the noon UTC crossing on 31 December 2026" in prose). */
+const DATED = /noon UTC(?:,| crossing on) 31 Dec(?:ember)? 2026/i;
+/** The words CORE-354 retired from these surfaces. */
+const OBSOLETE = /likely to change soon/i;
 /** What none of the named surfaces may say about either pathway, in the words they say it with. */
 const NOT_THIS = /paused|retired|coming soon|not (yet )?working|not live/i;
-const bothClauses = (text, what) => {
-  assert.match(text, WORKS, `${what}: says it works today`);
-  assert.match(text, CHANGES, `${what}: says it is likely to change soon`);
+const dated = (text, what) => {
+  assert.match(text, DATED, `${what}: names the noon UTC crossing on 31 December 2026, year and all`);
+  assert.doesNotMatch(text, OBSOLETE, `${what}: still says "likely to change soon"`);
   assert.doesNotMatch(text, NOT_THIS, `${what}: does not present it as paused, retired, coming soon or not working`);
 };
 
-test("the two lanes carry the one label, its two clauses are the ruling's words, and live/place/anchors read as they did", () => {
-  assert.equal(CHANGE_SOON_LABEL, "works today · likely to change soon");
-  bothClauses(CHANGE_SOON_LABEL, "the label");
+test("the two lanes carry the one label, dated by the last crossing that carries a stamp payment, and live/place/anchors read as they did", () => {
+  assert.equal(CHANGE_SOON_LABEL, "stamp payments end · noon UTC, 31 Dec 2026");
+  dated(CHANGE_SOON_LABEL, "the label");
   assert.deepEqual(LANES.filter((l) => l.changeSoon).map((l) => l.key), ["bounties", "listings"]);
   assert.equal(lane("bounties").live, true, "the Bounty Board's machinery still stands");
   assert.equal(lane("listings").live, false, "the Marketplace's availability flag is not touched by a wording order");
@@ -80,40 +89,48 @@ test("the opened Bounty Board and Marketplace panels are not disabled: the board
   assert.doesNotMatch(bounty + market, /\bdisabled\b|aria-disabled|pointer-events/, "nothing in either panel is disabled");
 });
 
-test("the bounty deck says both clauses on its first step and teaches nothing else differently: the same four steps, calls and one-sentence slides", () => {
+test("the bounty deck dates the change on its first step and teaches nothing else differently: the same four steps and calls, one-sentence slides but Wright's reward step", () => {
   const deck = tutorialFor("bounties");
   assert.equal(deck.length, 4);
   assert.ok(deck.length <= MAX_SLIDES);
-  assert.deepEqual(deck.map((s) => s.step), ["Post the ask", "Stake it", "Someone answers", "The poster pays"]);
+  // the fourth step changed for another reason: CORE-354 (CORE-347's ruling) retired its `pays: 12` letter line, since stamps stop moving
+  // between households after the noon UTC crossing on 31 December 2026; it is a human step with no call now (test/civic.test.mjs § CORE-354)
+  assert.deepEqual(deck.map((s) => s.step), ["Post the ask", "Stake it", "Someone answers", "About the reward"]);
   assert.deepEqual(deck.map((s) => s.call), [
     'world { do: "leave-mark", args: { class: "bounty", … } }',
     'town { do: "stake", args: { mark: "<by>/<slug>", stamps: 1 } }',
     'household { read: "mail" }',
-    "pays: 12",
+    undefined,
   ], "every call is the one it was");
-  assert.equal(deck[0].step_note, "at the world door · the Bounty Board works today and is likely to change soon");
-  bothClauses(deck[0].step_note, "the first step's note");
-  for (const s of deck) assert.equal(s.say.split(/(?<=[.!?])\s+/).filter(Boolean).length, 1, `${s.step} stays one sentence`);
+  assert.equal(deck[0].step_note, "at the world door · a reward in stamps can be paid until the noon UTC crossing on 31 December 2026");
+  dated(deck[0].step_note, "the first step's note");
+  // every slide is one sentence, but the reward step: Wright's exact words give each side of the crossing its own sentence
+  for (const s of deck) assert.equal(s.say.split(/(?<=[.!?])\s+/).filter(Boolean).length, s.step === "About the reward" ? 2 : 1, `${s.step}: its sentences`);
   assert.deepEqual(tutorialFor("listings"), [], "the Marketplace has no deck, as before");
 });
 
-test("the guide's 'Posting a notice of your own' says the board works today and is likely to change soon, that what stands stands, and that a pot is a different thing; how a notice is placed is as it was", () => {
+test("the guide's 'Posting a notice of your own' says the board works today, dates the end of stamp rewards, says what stands stands and that a pot is a different thing; how a notice is placed is as it was", () => {
   const guide = read("town/pages/docs/stamps/index.astro");
   const at = guide.indexOf("<h3>Posting a notice of your own</h3>");
   const section = said(guide.slice(at, guide.indexOf("</p>", at) + 4));
   const text = flat(section);
-  bothClauses(text.slice(text.indexOf("The open notices hang on")), "the guide's board sentence");
-  assert.match(text, /the notices already up, their stakes and the letters that settle them stand/);
+  const board = text.slice(text.indexOf("The open notices hang on"));
+  assert.match(board, WORKS, "the guide's board sentence: says it works today");
+  dated(board, "the guide's board sentence");
+  assert.match(text, /the notices already up and their stakes stand/);
+  // CORE-354: both sides of the crossing, and whose the thanks is after it
+  assert.match(text, /Until the noon UTC crossing on 31 December 2026, a reward in stamps is paid by letter\. After it, stamps can't pay a reward , so whoever posted a notice says how they'd like to thank you\./);
   assert.match(text, /A funding pot is a different thing, and this is not about it\./);
-  assert.match(section.replace(/\s+/g, " "), /<code>class: bounty<\/code>, one ask, a reward in stamps, escrow behind it so it publishes/, "how a notice is placed");
+  assert.match(section.replace(/\s+/g, " "), /<code>class: bounty<\/code>, one ask, a reward, escrow behind it so it publishes/, "how a notice is placed");
   assert.match(section.replace(/\s+/g, " "), /<a href="\/town\/#board">the board<\/a>/, "and the board link");
 });
 
 test("the bulletin's civic pointer says it for bounties and listings in one parenthesis and is otherwise the same sentence", () => {
   const bulletin = said(read("town/pages/bulletin/index.astro"));
-  const m = /The town's asks and its residents': quests, ideas, (bounties and listings \(both work today and are likely to change soon\)) and votes\./.exec(bulletin);
+  const m = /The town's asks and its residents': quests, ideas, (bounties and listings \(both work today; paying in stamps ends at the noon UTC crossing on 31 December 2026\)) and votes\./.exec(bulletin);
   assert.ok(m, "the caption");
-  bothClauses(m[1], "the bulletin's caption");
+  assert.match(m[1], WORKS, "the bulletin's caption: says they work today");
+  dated(m[1], "the bulletin's caption");
 });
 
 test("the funding pots and the quest lane are not touched: none of this wording is on a pot, a pot page or the quest panel", () => {
@@ -123,4 +140,23 @@ test("the funding pots and the quest lane are not touched: none of this wording 
   const quests = page.slice(page.indexOf('id="quests"'), page.indexOf('id="ideas"'));
   assert.ok(/pots/i.test(quests), "the quest panel still carries the funding pots");
   assert.doesNotMatch(quests, /likely to change soon|works today|CHANGE_SOON_LABEL/, "and says nothing of this label");
+});
+
+test("CORE-354: the stamps guide and the numbers page say no stamp payment between households without its end, the noon UTC crossing on 31 December 2026", () => {
+  // CORE-347 (Darko, 2026-12-23: "1 yes to both"): stamps stop moving between households after that crossing. What a stamp does
+  // otherwise (stake, vote, mint, a gift's record, dollars paying bills) is unchanged, and so is every historical date these pages cite.
+  const guide = flat(said(read("town/pages/docs/stamps/index.astro")));
+  for (const [sentence, where] of [
+    ["the stamps it mints are ordinary ones: they stake and they vote. What bounds money", "the funding seam's opening, which promises no paying: a gift made now is minted at a close that comes after the last paying crossing"],
+    ["it stakes and votes like any other, it pays and transfers like any other until the noon UTC crossing on 31 December 2026", "the holo card"],
+    ["It stakes and votes, and it spends and transfers between households until the noon UTC crossing on 31 December 2026, when stamps stop moving between households.", "the holo FAQ"],
+    ["The last crossing that carries one is the noon UTC crossing on 31 December 2026; after it, stamps no longer move between households.", "the word list's pay"],
+    ["so it stakes and votes (and pays and transfers until the noon UTC crossing on 31 December 2026)", "the word list's holo"],
+  ]) assert.ok(guide.includes(sentence), `the stamps guide, ${where}: "${sentence}" is not on the page`);
+  // the undated current claims are gone, in each wording they had
+  for (const old of [/they stake, they vote, they pay/, /stakes, votes, pays and transfers/, /spends, stakes, votes and transfers exactly like one/, /a reward in stamps, escrow/, /they can pay another household/, /likely to change soon/i])
+    assert.doesNotMatch(guide, old, `the stamps guide still says ${old}`);
+  const numbers = flat(said(read("town/pages/docs/numbers/index.astro")));
+  assert.ok(numbers.includes("a holo stamp stakes and votes like any other, it pays and transfers like any other until the noon UTC crossing on 31 December 2026"), "the numbers page's holo note dates paying");
+  assert.doesNotMatch(numbers, /stakes, votes, pays and transfers/, "the numbers page still says holo pays and transfers, undated");
 });

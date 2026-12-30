@@ -1058,9 +1058,11 @@ test("POS-1001: the note is the first paragraph under the title of /docs/stamps/
 // "✦ per $1", not "per $1": a resident's handle ending in "-semper" beside a
 // "$10" on the roll reads as "per $1" to a bare includes().
 const POS1001_POT_GONE = ["plus ownership and memory", "converts to real value", "a bounded say", "manufacture ownership", "✦ per $1",
-  "The stamps it mints"];
+  "The stamps it mints", "can pay another household"];
 const POS1001_POT_NOW = [
-  "Any stamps the close mints for it stake, vote and pay",
+  // (CORE-354: paying another household ends at the noon UTC crossing on 31 December 2026, before the next close mints any, so the line
+  // promises no paying at all: POS1001_POT_GONE holds the dated promise out)
+  "Any stamps the close mints for it stake and vote",
   "A gift pays a bill and is written down in your name. If the town staked on this pot, the close thanks you in stamps that work like any stamp, including vote; money's share of your household is capped, and stamps never turn into money.",
   "Stamps minted to a giver work like any stamp, and a household's holo may never pass ρ × everything it has minted (never more than half, NOMOS II.4.5.1).",
 ];
