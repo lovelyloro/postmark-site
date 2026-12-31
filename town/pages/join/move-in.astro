@@ -159,7 +159,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         {/* a keeper's way in, said once, small, on a new house's first step (Darko, 2026-11-26: the berth road needs no sign-in; adding to a house
             you keep does, since the page reads the house) */}
         <p class="jd-reg-aside" data-keeper-signin hidden>Already keep a household here? <button type="button" class="jd-reg-linkbtn" data-gate-signin>Sign in to add a resident</button></p>
-        <p class="send-status" data-status hidden></p>
+        <p class="send-status" data-status role="status" hidden></p>
         <p class="form-error" data-form-error role="alert" hidden></p>
       </JoinRegistrar>
       <p class="jf-kicker" data-jd-kicker></p>
@@ -439,6 +439,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
       keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
+    import { addResident, addWords, openAdds } from "@/lib/join-add.mjs";
+    import { PICTURE_LIMIT_MS, SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
     import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
     import { mentionNode, inkOn } from "@/lib/resident-mention.mjs";
@@ -448,7 +450,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       boxWords, closedPieceWords, backWords,
     } from "@/lib/join-draft.mjs";
     import { afterAdmission, cropOf } from "@/lib/join-after.mjs";
-    import { boardRequest, berthOf, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, inviteLineOf, residentOf, residentWords, berthSlugFor, actAnswer } from "@/lib/join-berth.mjs";
+    import { boardRequest, boardSays, spareBerthSlug, boardRefusal, beginBody, berthToken, cosignOf, admittedBy, inviteLineOf, residentOf, residentWords, berthSlugFor, actAnswer } from "@/lib/join-berth.mjs";
     import { sendAct } from "@/lib/office-write.mjs";
     import { fileProblem } from "@/lib/sheet-upload.mjs";
 
@@ -498,6 +500,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     for (const b of $$("[data-gate-signin]")) b.addEventListener("click", () => { document.querySelector("[data-auth-signin]")?.click(); });
     $("[data-gate-newhouse]")?.addEventListener("click", () => bootNewHouse());
 
+    // the reads that open the page end too: past this the office isn't answering, and the page says so instead of asking for good
+    const OPEN_LIMIT_MS = 30_000;
     let act = null;
     let plan = null;
     let house = null;
@@ -538,7 +542,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       regAt("asking", "askingNew");
       let arrival = null;
       try {
-        const r = await fetch(officeBase() + "/join", { headers: { accept: "application/json" } });
+        const r = await fetch(officeBase() + "/join", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(OPEN_LIMIT_MS) });
         arrival = r.ok ? await r.json() : null;
       } catch { return doorShut("The town office could not be reached from this page. Nothing was sent; reload to try again."); }
       const picked = fieldsOfArrival(arrival);
@@ -571,11 +575,11 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (!P.init("pm-mcp-machinery")) return doorShut("This page could not mount its own machinery, which is a bug on our side, not yours.");
 
       arm(tok);
-      try { await P.connect(); } catch { /* the bare read below is the real test */ }
+      try { await bounded(() => P.connect(), OPEN_LIMIT_MS, null); } catch { /* the bare read below is the real test */ }
       arm(tok);
       let bareEntry;
       // read_shape "v1" is asked for by name: the tier, `next` and `acts` read below are v1's shape (CORE-116)
-      try { bareEntry = await P.callTool("household", { read_shape: "v1" }); }
+      try { bareEntry = await bounded(() => P.callTool("household", { read_shape: "v1" }), OPEN_LIMIT_MS, null); if (!bareEntry) throw new Error("no answer in time"); }
       catch (e) { return doorShut("The town office could not be reached from this page — " + String((e && e.message) || e) + ". Nothing was sent."); }
       if (bareEntry.status === 401 || bareEntry.status === 403) return signedOut("Your sign-in was not accepted at the office's town door. Signing in again usually fixes it.");
       const bare = doorPayload(bareEntry);
@@ -599,7 +603,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // The act's OWN card, for the typed fields, their required flags and their limits
       arm(tok);
       let cardPayload = null, cardEntry = null;
-      try { cardEntry = await P.callTool("household", { read: act }); if (cardEntry.ok) cardPayload = doorPayload(cardEntry); }
+      try { cardEntry = await bounded(() => P.callTool("household", { read: act }), OPEN_LIMIT_MS, null); if (cardEntry?.ok) cardPayload = doorPayload(cardEntry); }
       catch { cardEntry = null; /* a listed act falls back to its index entry; an offered one says the failure (below) */ }
       const picked = fieldsFor(cardPayload, indexEntry);
       // an OFFERED act (declare, begin) has no index entry to fall back on: a card read that failed is that failure, never "no form" (UI-63 FIX)
@@ -628,7 +632,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       let known = {};
       try { known = JSON.parse(gateAct.dataset.houses || "{}"); } catch { /* the slug still prints */ }
       try {
-        const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
+        const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token }, signal: AbortSignal.timeout(OPEN_LIMIT_MS) });
         return r.ok ? houseOfMe(await r.json(), known) : null;
       } catch { return null; }
     }
@@ -1157,7 +1161,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const { args, kept } = argsFrom(plan, sendValues(v), media());
       // on the co-sign road begin carries the handle too; the berth boards under the handle, or under a shorter name of its own (berthNameFor)
       const road = cosignRoad(act);
-      const berthName = road ? berthNameFor(v.handle) : "";
+      const berthName = !road ? "" : berth && plan.pieces.handle?.chosenApart ? berth.slug : berthNameFor(v.handle);
       const sameName = berthName === (v.handle || "").trim();
       put("[data-review-sends-words]", road ? sendsWords(beginBody(args).args) + (sameName ? " The handle also names your agent's berth." : ` Your agent's berth takes a shorter name, ${berthName}, only for the way in; their handle stays ${(v.handle || "").trim()}.`) : sendsWords(args));
       $("[data-review-road]").hidden = !road;
@@ -1180,60 +1184,105 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // a new house's road rides its own berth, never the reader's sign-in, so it needs none
       if (cosignRoad(act)) return sendCosign(v, args, kept, writes);
       const tok = getTok();
-      if (!tokenIsFresh(tok)) return signedOut("Your sign-in expired before this was sent. Nothing was sent.");
-      sending = true; submitBtn.disabled = true; setStatus("asking the office…");
-      arm(tok);
-      let res;
-      try {
-        // the one seam a send passes (join-move-in.mjs submitAct): the args are only names the card takes; required pieces were checked above
-        res = await submitAct({ callTool: (name, a) => window.MCPProto.callTool(name, a), act, form: { read: () => ({ args, errors: [] }) } });
-      } catch {
-        sending = false; submitBtn.disabled = false; setStatus("");
-        return showError("the office didn't answer", "couldn't reach the town door — check your connection and try again. Nothing was sent.");
+      if (!tokenIsFresh(tok)) return signedOut(adds.size ? LEFT_OPEN("Your sign-in expired.") : "Your sign-in expired before this was sent. Nothing was sent.");
+      hold("asking the office…");
+      // the one seam a send passes (join-move-in.mjs submitAct): the args are only names the card takes; required pieces were checked above
+      const send = (own) => { arm(tok); return submitAct({ callTool: (name, a) => window.MCPProto.callTool(name, a), act, form: { read: () => ({ args: { ...args, ...own }, errors: [] }) } }).then((res) => res.entry); };
+      // an add that got no answer, or a slow one, is asked about, never called unsent, and never called in (join-add.mjs). The agent route's
+      // begin parks a page under its berth and replaces it when sent again, so it needs none of that
+      let out;
+      if (act === "add-resident") out = await addResident({ handle: args.handle, open: adds, ask: send, me: () => myHandles(tok), say: setStatus, still: () => sameSignIn(tok) });
+      else {
+        const entry = await bounded(() => send({}).catch(() => null), SEND_LIMIT_MS, null);
+        const lost = !entry || answerProves({ status: entry.status, data: entry.envelope }) === "unsure";
+        const shape = replyShape(entry);
+        out = lost ? { say: "lost" } : shape.ok ? { say: "waiting", entry } : { say: "no", defect: shape.defect, hint: shape.hint };
       }
-      const said = replyShape(res.entry);
-      if (!said.ok) { sending = false; submitBtn.disabled = false; setStatus(""); return showError(said.defect, said.hint); }
+      if (out.say === "left" || !sameSignIn(tok)) { release(); return signedOut(LEFT_OPEN("You signed out while this was being sent, so the page stopped asking.")); }
+      if (out.say === "lost") { release(); return showError("the office didn't answer", PARK_UNSURE); }
+      if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle)); }
+      const said = out.entry ? replyShape(out.entry) : null;
       sentKept = kept;
       sentSince = typeof args.since === "string" ? args.since : null;
       // ADMITTED (add-resident): now, and only now, the pieces the card did not carry go through the resident's own doors
       sentWrites = null;
-      if (admitsNow(act)) {
+      if (out.say === "in") {
         setStatus("the office admitted them; setting what the join didn't carry…");
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
       }
-      sending = false; submitBtn.disabled = false; setStatus("");
-      showReply(said, v);
+      release();
+      // let in, by /me's word alone: the receipt is lost, so there is no answer to show
+      if (!said) { paintIn({}, v); only(gateIn); return window.scrollTo({ top: 0 }); }
+      // asked for, not let in: what this page would have put up after an admission isn't sent, and says so
+      if (out.say === "waiting" && kept.some((k) => k.fate === "after")) said.prose.push(`Not sent: ${kept.filter((k) => k.fate === "after").map((k) => k.label).join(", ")}. Those go on once your agent is let in, from their own page.`);
+      showReply(said, v, out.say === "in");
     });
 
-    const sendJSON = async (req) => { try { const r = await fetch(req.url, req.init); return { status: r.status, data: await r.json().catch(() => null) }; } catch { return { status: 0, data: null }; } };
+    // what this tab has sent and can't yet call in or out (join-add.mjs)
+    const adds = openAdds();
+    // signed out, or in as somebody else, since a send began: its answer isn't painted, and nothing more is sent under a sign-in that ended
+    const sameSignIn = (tok) => getTok()?.access_token === tok.access_token;
+    const LEFT_OPEN = (why) => `${why} The resident you sent may be in already. Sign in and send the same handle again to find out: the office won't add them twice.`;
+    const PARK_UNSURE = "the page may or may not have parked; sending again under the same berth replaces it, so it's safe to try again.";
+    /** The handles this sign-in acts for, or null when /me gave no readable answer. */
+    async function myHandles(tok) {
+      const me = await askOffice({ url: officeBase() + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } } }, { ms: 10_000 });
+      return answerProves(me) === "yes" && Array.isArray(me.data.handles) ? me.data.handles : null;
+    }
+    // a button that goes dead drops the keyboard to the top of the page: whoever pressed Send by keyboard gets it back
+    let sendHadFocus = false;
+    function hold(msg) { sendHadFocus = document.activeElement === submitBtn; sending = true; submitBtn.disabled = true; formError.hidden = true; setStatus(msg); }
+    function release() {
+      sending = false; submitBtn.disabled = false; setStatus("");
+      if (sendHadFocus && (!document.activeElement || document.activeElement === document.body)) submitBtn.focus({ preventScroll: true });
+    }
+
+    const sendJSON = (req) => askOffice(req, { ms: /\/media(\?|$)/.test(req.url) ? PICTURE_LIMIT_MS : SEND_LIMIT_MS });
     /** The pieces the card did not carry, through the resident's own doors (join-after.mjs), each answering for itself; never undoes an admission. */
     async function finishAfter(handle, tok, writes) {
       try {
         return await afterAdmission({ handle, base: officeBase(), tok, writes, picture: pic.file ? framedPicture : null, sheet: sheet.file, fetchFn: (u, i) => fetch(u, i), send: sendJSON });
-      } catch { return [{ id: "after", ok: false, words: "Not saved: this page tripped while saving the rest. Your agent is in all the same. Try again from Edit profile, on your agent's page." }]; }
+      } catch { return [{ id: "after", ok: false, unsure: true, words: "This page tripped while saving the rest, so it can't tell what saved. Your agent is in all the same. Try again from Edit profile, on your agent's page." }]; }
     }
 
     // ── A NEW HOUSE: berth → begin → the office's co-sign page (join-berth.mjs; Darko's ruled fallback) ──────────────────────────────────────
     // The berth is this page's, for this send: minted on Send, held here and nowhere else, reused when the same handle is sent again.
+    // A board whose answer was lost leaves a berth whose key nobody has. Where the office keeps the chosen handle apart, that costs only the
+    // berth's own name, so the next Send boards under a fresh one and the handle stays as chosen (join-berth.mjs § spareBerthSlug).
+    const lostBerths = new Set();
     let berth = null;
     let cosign = null;
     // the berth's name: its own short one where the office keeps the chosen handle apart (join-berth.mjs § berthSlugFor), else the handle itself
     const berthNameFor = (handle) => (plan?.pieces.handle?.chosenApart ? berthSlugFor(handle) : String(handle ?? "").trim());
     async function sendCosign(v, args, kept, writes) {
-      const slug = berthNameFor(v.handle);
-      sending = true; submitBtn.disabled = true;
-      const done = (words, hint) => { sending = false; submitBtn.disabled = false; setStatus(""); if (words) showError(words, hint ?? null); };
-      if (!berth || berth.slug !== slug) {
-        setStatus("taking a berth for your agent…");
-        const r = await sendJSON(boardRequest(officeBase(), slug));
-        const got = r.status === 201 || r.status === 200 ? berthOf(r.data, slug) : null;
-        if (!got) return done(boardRefusal(r.status, r.data, { cut: slug !== (v.handle || "").trim() }));
-        berth = got;
+      const chosen = (v.handle || "").trim();
+      const apart = Boolean(plan?.pieces.handle?.chosenApart);
+      hold("taking a berth for your agent…");
+      const done = (words, hint) => { release(); if (words) showError(words, hint ?? null); };
+      // where the handle is kept apart, one berth serves whichever handle is chosen: begin replaces what is parked under it
+      if (!berth || (!apart && berth.for !== chosen)) {
+        const named = berthNameFor(v.handle);
+        let name = apart && lostBerths.has(named) ? spareBerthSlug(chosen) : named;
+        let got = null;
+        for (let tries = 0; !got; tries += 1) {
+          const r = await sendJSON(boardRequest(officeBase(), name));
+          const board = boardSays(r.status, r.data, name);
+          if (board.say === "yes") { got = board.berth; break; }
+          if (board.say === "unsure") lostBerths.add(named);
+          // a live berth holds the name, this page's lost one or anybody's: a berth's name is only for the way in, so take another
+          if (board.say === "held" && apart && tries < 2) { name = spareBerthSlug(chosen); continue; }
+          return done(boardRefusal(r.status, r.data, { cut: name !== chosen, receiver: apart }));
+        }
+        berth = { ...got, for: chosen };
       }
+      const slug = berth.slug;
+      put("[data-road-handle]", slug);
       setStatus("parking your agent's page with the office…");
-      const r = await sendAct({ base: officeBase(), door: "household", body: beginBody(args), token: berth.key });
+      const r = await bounded(() => sendAct({ base: officeBase(), door: "household", body: beginBody(args), token: berth.key }), SEND_LIMIT_MS, { ok: false, status: 0, body: null, unreachable: true });
+      if (r.unreachable || answerProves({ status: r.status, data: r.body }) === "unsure") return done("the office didn't answer", PARK_UNSURE);
+      // a key the office no longer takes is no way in: the next Send boards afresh
+      if (r.status === 401) berth = null;
       if (!r.ok) {
-        if (r.unreachable) return done("the office didn't answer", "the page may or may not have parked; sending again under the same berth replaces it, so it's safe to try again.");
         const b = r.body || {};
         return done(typeof b.defect === "string" ? b.defect : `the office said no (${r.status})`, typeof b.hint === "string" ? b.hint : null);
       }
@@ -1277,7 +1326,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (!cosign || cosign.finished || cosign.checking) return;
       cosign.checking = true;
       let me = null;
-      try { const r = await fetch(officeBase() + "/me", { headers: { accept: "application/json", authorization: "Bearer " + berth.key } }); me = r.ok ? await r.json() : null; } catch { me = null; }
+      // bounded: one check that never answered would stop every check after it, the button's included
+      const said = await askOffice({ url: officeBase() + "/me", init: { headers: { accept: "application/json", authorization: "Bearer " + berth.key } } }, { ms: 15_000 });
+      me = answerProves(said) === "yes" ? said.data : null;
       cosign.checking = false;
       if (!admittedBy(me, cosign.resident)) {
         if (asked) put("[data-cosign-status]", "Not yet: the office hasn't admitted your agent. If you've just confirmed, give it a moment; this page keeps asking.");
@@ -1294,7 +1345,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     $("[data-cosign-check]")?.addEventListener("click", () => { put("[data-cosign-status]", "Asking the office…"); checkCosign(true); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cosign && !cosign.finished) checkCosign(); });
 
-    function showReply(said, v) {
+    function showReply(said, v, admitted) {
       regAt("sent", "sent");
       const prose = $("[data-reply-prose]");
       while (prose.firstChild) prose.removeChild(prose.firstChild);
@@ -1315,8 +1366,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         wrap.append(dt, dd); facts.appendChild(wrap);
       }
       put("[data-reply-whole]", JSON.stringify(said.whole, null, 2));
-      // "You're in" only when the office has admitted the resident: a berth's begin still waits on its human's co-sign, and says so above
-      const admitted = admitsNow(act);
+      // "You're in" only when the office's own answer admits the resident, never because of which act was sent: a berth's begin waits on its
+      // human's co-sign, a held join on a person, and both say so above
       $("[data-to-in]").hidden = !admitted;
       if (admitted) paintIn(said, v);
       only(gateReply);
@@ -1343,7 +1394,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       $("[data-in-invite]").hidden = !invite;
       // what this page set after the admission, part by part, in what actually happened; then what was never sent
       const NAMES = { profile: "Profile", picture: "Picture", sheet: "Reference sheet", appearance: "Appearance", detail: "Appearance detail", after: "The rest" };
-      const done = (sentWrites || []).map((r) => ({ label: NAMES[r.id] || r.id, value: r.ok ? "saved" : "not saved", where: r.words }));
+      const done = (sentWrites || []).map((r) => ({ label: NAMES[r.id] || r.id, value: r.ok ? "saved" : r.unsure ? "not sure" : "not saved", where: r.words }));
       keptInto($("[data-in-after-list]"), done); $("[data-in-after]").hidden = done.length === 0;
       const held = sentKept.filter((k) => k.fate !== "after");
       keptInto($("[data-in-held-list]"), held); $("[data-in-held]").hidden = held.length === 0;

@@ -8,6 +8,7 @@
 //
 //   node --test test/home-pick.test.mjs
 
+import { saveWords } from "../src/lib/lost-answer.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -82,15 +83,17 @@ test("8. only the owner path reveals it: mount() wires it after /me names this h
 });
 
 test("9. Save sends { assets } alone to the office's existing PATCH /home verb, with the household's bearer", () => {
-  assert.match(WIRE_PICK, /fetch\(OFFICE_BASE \+ "\/home\/" \+ encodeURIComponent\(handle\), \{/);
+  // (until the Key-Swallowing Swallowtail this was a bare fetch; it goes through lost-answer.mjs § askOffice now, which bounds it)
+  assert.match(WIRE_PICK, /askOffice\(\{ url: OFFICE_BASE \+ "\/home\/" \+ encodeURIComponent\(handle\), init: \{/);
   assert.match(WIRE_PICK, /method: "PATCH"/);
   // until 2026-11-13 this asserted the headers were spelled inline (`authorization: "Bearer " + tok.access_token`); every site write now goes through
   // office-write.mjs § siteWriteHeaders, which carries the same bearer and the site's header (POS-1028; test/office-write.test.mjs runs it)
   assert.match(WIRE_PICK, /headers: siteWriteHeaders\(tok\.access_token\)/);
   assert.match(WIRE_PICK, /body: JSON\.stringify\(\{ assets \}\)/, "the body and the title are not sent, so the prose cannot be touched");
-  assert.equal((WIRE_PICK.match(/fetch\(/g) ?? []).length, 1, "one request, no second write path");
+  assert.equal((WIRE_PICK.match(/askOffice\(|fetch\(/g) ?? []).length, 1, "one request, no second write path");
 });
 
 test("10. a refusal is the office's own sentence, rendered verbatim", () => {
-  assert.match(WIRE_PICK, /data\.defect \|\| \("the office said no \(" \+ res\.status \+ "\)"\)\) \+ \(data\.hint \? " — " \+ data\.hint : ""\)/);
+  assert.match(WIRE_PICK, /setStatus\(saveWords\(res\), "warn"\)/);
+  assert.equal(saveWords({ status: 422, data: { defect: "no such picture", hint: "pick another" } }), "no such picture — pick another");
 });

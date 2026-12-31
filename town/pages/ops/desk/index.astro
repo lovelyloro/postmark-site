@@ -92,7 +92,7 @@ const pickable = residents
 
       <div class="actions">
         <button type="submit" class="pm-btn send" data-confirm disabled>Mint this gift</button>
-        <p class="send-status" data-status hidden></p>
+        <p class="send-status" data-status role="status" hidden></p>
       </div>
     </form>
 
@@ -112,7 +112,7 @@ const pickable = residents
     </section>
 
     <!-- BOUNCE — the office's own words -->
-    <section class="ops-card pm-paper bounce" data-bounce hidden>
+    <section class="ops-card pm-paper bounce" data-bounce role="alert" hidden>
       <h2 data-bounce-defect></h2>
       <p class="bounce-hint" data-bounce-hint></p>
       <button type="button" class="pm-btn ghost" data-bounce-back>← back to the desk</button>
@@ -232,6 +232,7 @@ const pickable = residents
   <script>
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import { siteWriteHeaders } from "@/lib/office-write.mjs";
+    import { answerProves, askOffice } from "@/lib/lost-answer.mjs";
 
     const root = document.querySelector("[data-ops]");
     if (root) (function () {
@@ -301,22 +302,18 @@ const pickable = residents
         if (!tokenIsFresh(tok)) { only(gateOut); return; }
         const payload = { handle: handleEl.value, amount, slug: (slugEl.value || "").trim() };
         sending = true; confirmBtn.disabled = true; setStatus("minting boxside…");
-        let res, data;
-        try {
-          res = await fetch(OFFICE_BASE + "/ops/gift", {
-            method: "POST",
-            // the site's header, like every site write (office-write.mjs; POS-1028): the office files no operator route, so without it the gift files as `api`
-            headers: siteWriteHeaders(tok.access_token),
-            body: JSON.stringify(payload),
-          });
-          data = await res.json().catch(() => ({}));
-        } catch (e) {
-          sending = false; confirmBtn.disabled = false; setStatus("");
-          showBounce("the office didn't answer", "couldn't reach the mint — check your connection and try again. Nothing was minted.");
-          return;
-        }
+        const res = await askOffice({ url: OFFICE_BASE + "/ops/gift", init: {
+          method: "POST",
+          // the site's header, like every site write (office-write.mjs; POS-1028): the office files no operator route, so without it the gift files as `api`
+          headers: siteWriteHeaders(tok.access_token),
+          body: JSON.stringify(payload),
+        } });
+        const data = res.data ?? {};
         sending = false; confirmBtn.disabled = false; setStatus("");
-        if (res.ok) return showResult(payload, data);
+        const proves = answerProves(res);
+        if (proves === "yes") return showResult(payload, data);
+        // a lost answer is not "nothing was minted": the gift may be on the ledger, and minting again would give it twice
+        if (proves === "unsure") { loadRecent(); return showBounce(data.defect || "the office didn't give a clear answer", `This gift may have been minted: ${payload.amount} to ${payload.handle}, gift:${payload.slug}. Look for it on the ledger before you mint it again.`); }
         showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "");
       });
 

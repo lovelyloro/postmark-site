@@ -233,6 +233,10 @@ const rollTotal = roll.reduce((n, r) => n + r.usd, 0);
 const anyOutside = roll.some((r) => !r.attached);
 // whether an earlier month of this pot holds a gift: an empty last month is not an empty record
 const gaveBefore = past.some((m) => (m.patrons ?? []).length > 0);
+// an OPEN pot's empty month is not an empty history either (POS-1994): an earlier month that holds a gift, or a received amount whose
+// roll could not be read, is known history, so the empty roll says what this month lists and points below. False does not certify the
+// pot never had a gift (a missing or torn record reads as empty): such a pot keeps its legacy words, which this does not make true.
+const recordedBefore = past.some((m) => (m.patrons ?? []).length > 0 || Number(m.received ?? 0) > 0);
 const staked = Number(pot.staked ?? 0);
 
 // WHO STAKED — the roll's counterpart, and the other half of the question this
@@ -646,7 +650,7 @@ const stakeFaces = JSON.stringify(publicFaces(residents.map((r) => r.handle)));
       <details class="f-fold" open={(roll.length === 0 && !retired) || funded}>
         <summary>
           <span class="f-fold-sum">{funded ? "Who gave" : "What has arrived"}{pot.epochLabel && <span class="f-dim"> — {pot.epochLabel}</span>}</span>
-          <span class="f-fold-meta">{roll.length === 0 ? (retired ? "nothing" : "nothing yet") : `${roll.length === 1 ? "one receipt" : `${roll.length} receipts`} · ${usd(rollTotal)}`}</span>
+          <span class="f-fold-meta">{roll.length === 0 ? (retired ? "nothing" : open && received > 0 ? usd(received) : "nothing yet") : `${roll.length === 1 ? "one receipt" : `${roll.length} receipts`} · ${usd(rollTotal)}`}</span>
         </summary>
         <div class="f-fold-body">
           {roll.length === 0 && retired ? (
@@ -657,8 +661,15 @@ const stakeFaces = JSON.stringify(publicFaces(residents.map((r) => r.handle)));
             </p>
           ) : roll.length === 0 ? (
             <p class="f-roll-empty f-dim">
-              Nothing has been recorded against this pot yet. An empty roll is a real answer,
-              not a missing one — every dollar the town has witnessed here would be on it.
+              {/* OPEN pots only (POS-1994): a funded or draft pot keeps the words it had. A received amount whose roll could not be read
+                  (a torn entry is dropped) is money known and names not. With earlier history, the line says what the roll LISTS, never
+                  that nothing arrived: a missing current amount reads as 0 (funding.mjs § toPot), so an empty roll is not a known zero */}
+              {open && received > 0
+                ? <>{usd(received)} has arrived{pot.epochLabel && ` in ${pot.epochLabel}`}, but the roll that names who gave it could not be read.</>
+                : open && recordedBefore
+                  ? <>No receipts are listed{pot.epochLabel && ` for ${pot.epochLabel}`} yet. Earlier months are below, under <a href="#past">Past months</a>.</>
+                  : <>Nothing has been recorded against this pot yet. An empty roll is a real answer,
+              not a missing one — every dollar the town has witnessed here would be on it.</>}
             </p>
           ) : (
             <>

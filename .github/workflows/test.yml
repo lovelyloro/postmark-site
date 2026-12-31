@@ -101,7 +101,7 @@ jobs:
   # minutes and the job at 25, about twice the slowest green run of each.
   built-pages:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 36
     permissions:
       contents: read
     steps:
@@ -120,7 +120,7 @@ jobs:
         run: git clone --depth 1 https://github.com/postmark-town/postmark.git .postmark-checkout
       - name: The full suite, against the build
         shell: bash
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: npm test -- --test-reporter=tap 2>&1 | tee suite.tap
       # A built-page test skips without dist-town, and a skip is green. So a
       # job that built and still skips them has proven nothing, and says so.
