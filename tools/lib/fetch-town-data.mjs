@@ -1504,7 +1504,7 @@ export async function fetchEventsArchived({ eventsArchivePath = null, trackedSna
 //
 // WHAT THIS IS NOT. It is the PUBLIC-VISIBLE register: the same read honours anonymous dungeon visibility, so a Spark in a place the public cannot see is not in it.
 // The page therefore never says "every Spark"; it says what this register is. No founder key, no visibility bypass, no second endpoint, no browser acceptance
-// rule. The by-slug read (`/world2/mark?slug=`) is not used: it is not standing-only, and the collection already carries every full row.
+// rule. The by-slug read (`/world2/mark?slug=`) is not used: it answers for one standing mark at a time, and the collection already carries every full row.
 //
 // sparks.json = { read: "ok"|"unavailable"|"absent", note, count, sparks: [common view...] }. Any failure of the read, or a body that is not the register shape
 // (no `marks` array, a spark row with no slug or not standing), is `read: "unavailable"`: never an empty list. "ok" with no spark rows is KNOWN none in the
