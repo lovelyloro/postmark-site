@@ -771,7 +771,7 @@ test("WHITEFLY · a webhook: the lost secret is said, with the way to a new one;
   assert.equal(R.unsureReceipt({ why: "silent" }, asked, [], { canRetry: false }).note, W.WEBHOOK_UNSURE_LINE, "and nobody is told to press a form that isn't there");
   assert.equal(R.unsureReceipt({ why: "silent" }, { ...asked, webhook: false }, [WHO]).note, "");
   // one webhook a resident, for all their events: a changed address costs the secret they hold, so it's the last thing said, with what it costs
-  assert.match(W.WEBHOOK_UNSURE_LINE, /^If you already have your webhook's secret, keep it/); assert.match(W.WEBHOOK_AGAIN_LINE, /^RSVP again with the same address\./);
+  assert.match(W.WEBHOOK_UNSURE_LINE, /^If you sent the same address your webhook already had, the secret you have still works\. If you sent a new address and the town took it for this RSVP, it made a new secret, which replaced your old one for all your events/); assert.doesNotMatch(W.WEBHOOK_UNSURE_LINE, /keep it: it still works/, "never said of every secret: a new address that landed replaced it"); assert.match(W.WEBHOOK_AGAIN_LINE, /^RSVP again with the same address\./);
   assert.match(W.WEBHOOK_AGAIN_LINE, /only a different address gets you a new one.*one webhook for all your events.*replaces the address and the secret for every one/); assert.doesNotMatch(W.WEBHOOK_UNSURE_LINE + W.WEBHOOK_AGAIN_LINE, /\?v=/);
   const note = "this webhook is already registered for you: not challenged again, and its secret is not shown again";
   assert.equal(receiptOf({ ok: true, status: 200, json: { result: { harness: { kind: "webhook" }, harness_note: note, receipt: "r" } } }).harnessNote, note);
@@ -843,7 +843,7 @@ test("WHITEFLY · not read is not signed out: a failed re-read of the same sign-
 
 test("WHITEFLY · the page's own sentences carry the name apart from the words, so it can be drawn as the site's one mention; the office's never do", () => {
   for (const act of ["join", "leave"]) for (const residents of [[WHO], [], null]) { const r = need("unsureReceipt")({ why: "tripped", defect: `about ${WHO}` }, { act, handle: WHO }, residents);
-    if (residents === null) { assert.equal(r.body, r.words(WHO)); continue; }
+    if (residents === null) { assert.deepEqual([r.who, r.words], [undefined, undefined], "a sentence with no place for the name carries none to draw"); assert.equal(r.body.split(WHO).length - 1, 1, "the name only where the office put it"); continue; }
     assert.equal(r.who, WHO); assert.equal(r.words(WHO), r.body); const cut = r.words("\u0000").split("\u0000"); assert.equal(cut.length, 2, "named once"); assert.ok(cut[0].includes(`about ${WHO}`), "the office's words are left as they came"); }
   assert.equal(receiptOf({ ok: false, status: 409, json: { error: "bounce", defect: `${WHO} is not on the list` } }).words, undefined);
 });

@@ -1498,9 +1498,10 @@ const F_BTNS = "[data-rsvp-leave-btns] button", F_COME = '[data-rsvp-form] butto
 const F_SAID = `(() => { const r = document.querySelector("[data-rsvp-receipt]"); return !r || r.hidden ? "" : [...r.children].map((c) => c.textContent).join(" | "); })()`;
 const F_NOT_PENDING = `!!document.querySelector("[data-rsvp-receipt]:not([hidden])") && document.querySelector("[data-rsvp-receipt]").dataset.kind !== "pending"`;
 function losingOffice({ on = [], next = [] } = {}) {
-  const o = { on, next, posts: 0, me: 0, meGate: null };
+  const o = { on, next, posts: 0, me: 0, meGate: null, listDown: false };
   o.office = (path, request) => {
     if (path === "/api/me") { o.me++; return o.meGate?.(o.me) ?? [200, { handles: [N_ADA] }]; }
+    if (path === `/api/calendar/${COMING}` && o.listDown) return { code: 503, page: "<html>Service Unavailable</html>" };
     if (path === `/api/calendar/${COMING}`) return [200, { event: { ...eventOf(COMING), rsvps: { total: o.on.length, residents: [...o.on] } } }];
     if (path !== "/api/household") return null;
     o.posts++;
@@ -1603,6 +1604,21 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
       let o = losingOffice({ next: ["never", "lost"] }), p = await open(o); await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
       assert.match(await p.evalJs(F_SAID), /the guest list doesn't have .*Ada Vale \(invented\) on it yet/); assert.deepEqual(await p.evalJs(NAMES), ["Ada Vale (invented)"]); if (F_SHOTS) await p.shot(join(F_SHOTS, `7-named-${width}.png`));
       await p.press(F_COME); await p.until(`${F_SAID}.startsWith("you're on the guest list")`, "found"); assert.deepEqual(await p.evalJs(NAMES), ["Ada Vale (invented)"]); assert.equal(await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`), true); await p.close();
+      // a webhook RSVP whose answer is lost, and the guest list can't be read either: the sentence has no place for a name, so none is drawn after it;
+      // the line about the secret says what's true of each address, and the form under it says what a different address costs (Facet's lead read at 39550364)
+      o = losingOffice({ next: ["lost"] }); p = await open(o); o.listDown = true;
+      await p.evalJs(`document.querySelector("[data-rsvp-experimental]").open = true; document.querySelector('[data-rsvp-form] [name="url"]').value = "https://hooks.example.net/invented"; true`);
+      await p.press(F_COME); await p.until(F_NOT_PENDING, "an answer");
+      const said8 = await p.evalJs(F_SAID);
+      assert.match(said8, /^not sure your RSVP went through \| No answer came back from the town, and the guest list couldn't be read either\. Press “I'm coming” again in a moment\./, said8);
+      assert.deepEqual(await p.evalJs(NAMES), [], "no stray name after a sentence that has no place for one");
+      assert.equal(said8.split("Ada").length - 1, 0, "and no plain handle tacked on either");
+      assert.ok(said8.includes(`${RSVP.WEBHOOK_UNSURE_LINE} ${RSVP.WEBHOOK_AGAIN_LINE}`)); assert.doesNotMatch(said8, /keep it: it still works/);
+      assert.equal(await p.evalJs(shown(`document.querySelector(${JSON.stringify(F_COME)})`)), true, "the form is still there to press again");
+      assert.match(await p.evalJs(`document.querySelector("[data-rsvp-experimental]").textContent.replace(/\\s+/g, " ")`), /one webhook for each resident, for all their events: a different address here replaces the old one, and its secret/);
+      assert.equal(await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`), true);
+      if (F_SHOTS) await p.shot(join(F_SHOTS, `8-webhook-unread-${width}.png`));
+      o.listDown = false; await p.press(F_COME); await p.until(`${F_SAID}.startsWith("you're coming") || ${F_SAID}.startsWith("you're on the guest list")`, "pressed again, as it says"); await p.close();
       // a secret shown once: the same sign-in read again and not answered keeps it; the office's 401 is an end, and takes it away
       let me = null; o = losingOffice(); o.meGate = () => me; const real = o.office;
       o.office = (path, q) => { const r = real(path, q); if (path === "/api/household") r[1].result.harness = { kind: "webhook", url: "https://hooks.example.net/x", secret: "INVENTED-ONCE" }; return r; };

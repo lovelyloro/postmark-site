@@ -386,14 +386,21 @@ export const UNSURE_WHY = Object.freeze({
  * An unclear answer to a webhook RSVP. The office keeps ONE webhook a resident, for all their events (its registerHarness), and shows a new one's secret
  * on one receipt only. Whether this one was already theirs is the resident's to know: neither the guest list nor this page can say, so the line doesn't
  * guess. The same address again is always safe: a webhook the office has is kept as it is, and one it doesn't have gets its secret then. A different
- * address replaces the address AND the secret everywhere (Truey's and Facet's reviews of site #766: the line used to tell everyone to change it).
+ * address replaces the address AND the secret everywhere (Truey's and Facet's reviews of site #766: the line used to tell everyone to change it), and
+ * it does so in the same write as the RSVP: if THIS press sent a new address and the office took it (its challenge answered), the secret they held is gone already; if the challenge wasn't
+ * answered, the RSVP falls back to mail and the old webhook stays, so "it still
+ * works" is said only of the address it was made for (Facet's lead read at 39550364).
  */
-export const WEBHOOK_UNSURE_LINE = "If you already have your webhook's secret, keep it: it still works. If this webhook is new, its secret is shown only once, and it may have been in that answer.";
-export const WEBHOOK_AGAIN_LINE = "RSVP again with the same address. If the town doesn't have your webhook yet, the secret comes with that answer. If the town says it's already registered and you never got a secret, only a different address gets you a new one. The town keeps one webhook for all your events, so that replaces the address and the secret for every one of them.";
+export const WEBHOOK_UNSURE_LINE = "If you sent the same address your webhook already had, the secret you have still works. If you sent a new address and the town took it for this RSVP, it made a new secret, which replaced your old one for all your events; it's shown only once, and it may have been in that answer.";
+export const WEBHOOK_AGAIN_LINE = "RSVP again with the same address. If the town doesn't have that address yet, the secret comes with that answer. If the town says it's already registered and you never got a secret, only a different address gets you a new one. The town keeps one webhook for all your events, so that replaces the address and the secret for every one of them.";
 export const EARLIER_LINE = "That answer is about this try. The one before it got no clear answer, so it may have gone through; the guest list can't be read just now to check.";
 
-/** A sentence of the page's own that names a resident: the words as text, and as a function of the name, so the page can draw the site's one mention in it. */
-const named = (handle, words) => ({ body: words(handle), who: handle, words });
+/**
+ * A sentence of the page's own that names a resident: the words as text, and as a function of the name, so the page can draw the site's one mention in
+ * it. A sentence that doesn't name them is only text: nothing is drawn into it (Facet's lead read at 39550364: an unread list's sentence got a stray name).
+ */
+const MARK = "\u0000";
+const named = (handle, words) => (words(MARK).includes(MARK) ? { body: words(handle), who: handle, words } : { body: words(handle) });
 
 /**
  * An unsure answer as the page says it, once the guest list has been asked for. `asked` is { act: "join" | "leave", handle, webhook }; `residents` is the
