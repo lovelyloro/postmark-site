@@ -2182,8 +2182,10 @@ function officeWithAway(state) {
       circle_read: { circle: Number(want), path: [Number(want)], says: lines.length, people: 1, lines, next: null, complete: true, budget: { bytes: 8192, used: 1 } }, sparks: null } } };
   };
 }
-const FULL_MODE = `if (document.documentElement) { document.documentElement.classList.add("c-full"); } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); document.documentElement.classList.add("c-full"); } }); mo.observe(document, { childList: true }); }`;
-const VIEWS = { "a room's own tab": { hash: `?room=${encodeURIComponent(ROOM)}&full=1`, init: FULL_MODE }, "the one-conversation view": { hash: "#circle-61001" }, "the list of every room": {} };
+// the browser's profile is this whole file's, and an earlier test may have left it on "Show circles": each of these sets the plain view itself
+const PLAIN = `localStorage.removeItem("pm.conversations.view");`;
+const FULL_MODE = `${PLAIN} if (document.documentElement) { document.documentElement.classList.add("c-full"); } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); document.documentElement.classList.add("c-full"); } }); mo.observe(document, { childList: true }); }`;
+const VIEWS = { "a room's own tab": { hash: `?room=${encodeURIComponent(ROOM)}&full=1`, init: FULL_MODE }, "the one-conversation view": { hash: "#circle-61001", init: PLAIN }, "the list of every room": { init: PLAIN } };
 /** The line, wherever the page draws it: is it on the screen, and is it marked as the reader's? */
 const LINE_SEEN = (id) => `(() => { const r = [...document.querySelectorAll('[data-say="${id}"]')].find((x) => x.tagName === "LI" && x.getClientRects().length); if (!r) return null;
   const a = r.getBoundingClientRect(); return { on: a.bottom > 0 && a.top < innerHeight, marked: r.classList.contains("is-mine-flash"), words: r.textContent }; })()`;
@@ -2266,7 +2268,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
   test(`POS-2101 (${how}, ${width} wide): a reply to a closed conversation is refused in a person's words, with a press that says it as something new and a link to the closed one`, async () => {
     const { b, base } = await boot();
     const state = { live: [thread()], refuseClosed: true };
-    const p = await openPage(b, base, { office: makeOffice(state), width, height });
+    const p = await openPage(b, base, { office: makeOffice(state), width, height, init: PLAIN });
     try {
       await p.until(SAY, "the speak box");
       await p.styled();
@@ -2304,7 +2306,7 @@ test(`POS-2111 (${READER_FILE ? "the pinned World reader" : "NO reader"}): in th
   const state = { live: [thread()] };
   const office = makeOffice(state);
   state.onSaid = (body, id) => { state.live = [thread([...LINES(), line(id, body.handle, body.text, 9, { reply_to: 61001 })])]; };
-  const p = await openPage(b, base, { office, width: 1440, height: 900, hash: "#circle-61001" });
+  const p = await openPage(b, base, { office, width: 1440, height: 900, hash: "#circle-61001", init: PLAIN });
   try {
     await p.until(SAY, "the speak box");
     await p.styled(); await AS_THE_SITE(p); await atWidth(p, 1440);
