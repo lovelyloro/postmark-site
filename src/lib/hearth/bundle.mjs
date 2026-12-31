@@ -29,6 +29,8 @@
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (v == null ? "" : String(v));
+// a friendship's rung is a number of letters each way (the Budding friendship quest: 5, then 10), and a bare number would not say so
+const rungWords = (m) => (typeof m === "string" ? m : typeof m?.rung === "number" ? `${m.rung} each way` : str(m?.rung ?? m?.name ?? ""));
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const time = (v) => { const t = typeof v === "number" ? v : Date.parse(str(v)); return Number.isFinite(t) ? t : null; };
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -129,7 +131,7 @@ export function tiesOf(bundle, handles = []) {
       letters: num(r.letters) ?? p?.letters ?? 0, out: p?.out ?? null, in: p?.in ?? null,
       stamps: num(r.stamps_between),
       latest: time(r.last_at) ?? p?.latest ?? null,
-      milestones: [...new Set(asArray(r.milestones).map((m) => (typeof m === "string" ? m : str(m?.rung ?? m?.name ?? ""))).filter(Boolean))].slice(0, 3),   // a milestone with no rung or name is left out, never stringified whole
+      milestones: [...new Set(asArray(r.milestones).map(rungWords).filter(Boolean))].slice(0, 3),   // a milestone with no rung or name is left out, never stringified whole
       quoteOut: p?.quoteOut ?? null, quoteIn: p?.quoteIn ?? null,
     });
   }

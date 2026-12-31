@@ -280,7 +280,37 @@ test("(3) counts are in the card's own unit: code points, what a reader sees, UT
   assert.deepEqual([plan.pieces.agent.max, plan.pieces.agent.unit], [48, "reader-characters"]);
   assert.deepEqual([plan.pieces.line.max, plan.pieces.line.unit, plan.pieces.line.maxFrom], [120, "characters", "office"]);
   assert.equal(countWords(countOf(plan.pieces.full_address, "héllo")), "6 / 50,000 bytes");
-  assert.equal(countWords(countOf(plan.pieces.line, "x".repeat(123))), "123 / 120 — 3 too many");
+  assert.equal(countWords(countOf(plan.pieces.line, "x".repeat(123))), "123 / 120 — 3 too long");
+  assert.equal(countWords(countOf({ max: null }, "abc")), "3 characters");
+});
+
+// POS-1514 (POS-1375 item 13, Shard House): the count under a box said "61 / 60 — 1 too many" while the step's refusal said
+// "Household name is 1 too long: 61 of 60 characters." — one excess, two words for it. The count says "too long" now, in every unit
+// and amount; what it counts, the limits, and the refusal itself are unchanged. CAN FAIL: a count over its limit in any other word
+// than the refusal's, or a count under its limit, or with no limit, that changed.
+test("(3) a count over its limit says \"too long\", the refusal's own word, in characters and bytes, by one and by many", () => {
+  const plan = planFor(DECLARE_F22, { act: "declare" });
+  const over = (piece, value) => {
+    const c = countOf(piece, value);
+    const p = { kind: "over", label: "Field", count: c.count, max: c.max, unit: c.unit };
+    return { count: countWords(c), refusal: problemWords(p) };
+  };
+  const one = over(plan.pieces.line, "x".repeat(121));
+  assert.equal(one.count, "121 / 120 — 1 too long");
+  assert.equal(one.refusal, "Field is 1 too long: 121 of 120 characters.");
+  assert.equal(over(plan.pieces.line, "x".repeat(123)).count, "123 / 120 — 3 too long");
+  const bytes = over(plan.pieces.full_address, "é".repeat(25001));
+  assert.equal(bytes.count, "50,002 / 50,000 bytes — 2 too long");
+  assert.equal(bytes.refusal, "Field is 2 too long: 50,002 of 50,000 bytes.");
+  for (const { count, refusal } of [one, bytes]) {
+    const said = (s) => /\d[\d,]* too (\w+)/.exec(s)[1];
+    assert.equal(said(count), said(refusal), "the count and the refusal name the excess in one word");
+  }
+  // under, at and without a limit: as before, with no word about an excess
+  assert.equal(countWords(countOf(plan.pieces.line, "x".repeat(120))), "120 / 120");
+  assert.equal(countWords(countOf(plan.pieces.line, "")), "0 / 120");
+  assert.equal(countWords(countOf(plan.pieces.full_address, "héllo")), "6 / 50,000 bytes");
+  assert.equal(countWords(countOf({ max: null }, "a")), "1 character");
   assert.equal(countWords(countOf({ max: null }, "abc")), "3 characters");
 });
 

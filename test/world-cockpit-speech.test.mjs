@@ -134,7 +134,7 @@ test("no resident chosen: the line waits, keeps its words, and says why; the off
   assert.doesNotMatch(between(submit, "if (state.acting === HUMAN_ACTOR && !besideNow()) {", "return;"), /state\.open = null|formValues = null/, "the line stays open with its draft");
   // the refusal: the office's own words (speak-beside.mjs § notInRoom), and only on a human say that carried a shoulder
   assert.equal(notInRoom({ defect: "say 71001 is not in a conversation you can hear from where you stand" }), true);
-  assert.equal(notInRoom({ defect: "say 71001 is in a conversation that has closed" }), false, "a closed room keeps the office's words");
+  assert.equal(notInRoom({ defect: "say 71001 is in a conversation that has closed" }), false, "a closed room is another refusal (say-refusals.mjs)");
   assert.equal(notInRoom({ defect: "\"ink-wren\" is not a resident of your household" }), false);
   assert.equal(notHereWords("moss-tern"), "moss-tern isn't in this room.");
   assert.match(mount, /if \(beside && notInRoom\(res\.body\)\) state\.said = \{ ok: false, text: `\$\{notHereWords\(residentLabel\(beside\)\)\} Nothing was said\.`, hint: b\.defect, terms: b\.terms \};/);

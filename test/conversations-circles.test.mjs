@@ -24,7 +24,7 @@
 
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,7 +51,10 @@ const MODULE = between(PAGE_SRC, "\n  <script>\n", "</script>", PAGE_SRC.indexOf
 // CORE-156: the page's own stylesheet, for the tests that measure the drawing (openPage's `styled`); CORE-177: with the shared stylesheet the page imports,
 // which now holds the room drawing's own rules (READING A ROOM) and the card/face/host rules, so the harness wears what the page wears
 const STYLE = readFileSync(join(ROOT, "src/styles/conversation-host.css"), "utf8") + "\n" + between(PAGE_SRC, "<style is:global>", "</style>");
-const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>harness</title></head><body class="pm convo">
+// POS-1976: the whole site's smooth scrolling (src/styles/postmark.css), read out of the source, for a test that asks `styled({ site: true })`
+const SITE_SMOOTH = (() => { const m = /@media \(prefers-reduced-motion: no-preference\) \{ html \{ scroll-behavior: smooth; \} \}/.exec(readFileSync(join(ROOT, "src/styles/postmark.css"), "utf8")); assert.ok(m, "postmark.css still scrolls the whole site smoothly"); return m[0]; })();
+// (POS-1976: the page's own viewport line, so a touch phone lays the page out at its own width, as the real page does; a desktop window ignores it)
+const HARNESS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>harness</title></head><body class="pm convo">
 <main class="pm-wrap convo">${MAIN}</main>
 <script>window.__pmHumanNames = ${JSON.stringify({ "human-of-hartfield": { name: "Laurie <alias>", house: "Hartfield" } })};</script>
 <script>${INLINE}</script>
@@ -87,12 +90,15 @@ function serve({ withReader }) {
 // POS-1666: the page draws its rooms without circles unless this browser kept "circles" (pm.conversations.view). The tests above it are about the circles, so
 // a page opens with circles chosen unless a test says otherwise: `view` "flat" chooses without, "none" is a first visit (nothing kept), "keep" leaves what an
 // earlier page of this run kept; `storage: "blocked"` makes every read of localStorage throw (a sandboxed frame, blocked site data).
-async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null, init = "" } = {}) {
+// POS-1976: `touch` makes it a touch phone (the browser's own touch input and a mobile viewport)
+async function openPage(b, base, { hash = "", office, signedIn = false, width = 1000, height = 900, view = "circles", storage = null, init = "", touch = false } = {}) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const S = (m, p) => b.send(m, p, sessionId);
   await S("Page.enable"); await S("Runtime.enable");
-  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await S("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
+  // (and in front: the browser carries a touch gesture's scroll only for the tab in front)
+  if (touch) { await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }); await S("Page.bringToFront"); }
   if (signedIn) await S("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("pm.oauth.token", JSON.stringify({ access_token: "invented-token", obtained: Date.now(), expires_in: 3600 })); window.__pwned = 0;` });
   // CORE-156: a visitor is really signed out. The pages of one run share a browser profile, so a token an earlier signed-in page left for this origin is removed.
   else await S("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.removeItem("pm.oauth.token"); } catch (e) { /* about:blank has none */ } window.__pwned = 0;` });
@@ -131,15 +137,37 @@ async function openPage(b, base, { hash = "", office, signedIn = false, width = 
   let polls = 0;
   const poll = () => evalJs(`history.replaceState(null, "", "#poll-${++polls}"); window.dispatchEvent(new HashChangeEvent("hashchange")); true`);
   // the harness page carries no stylesheet; a test that measures what is DRAWN (a message uncut, a row inside its pane) adds the page's own, read out of the source
-  const styled = () => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
+  // (POS-1976: `site: true` adds the whole site's smooth scrolling, as the real page wears it)
+  const styled = ({ site = false } = {}) => evalJs(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(site ? STYLE + "\n" + SITE_SMOOTH : STYLE)}; document.head.appendChild(s); document.body.style.margin = "0"; return true; })()`);
   // POS-1666: a REAL key, as the browser's input pipeline delivers it (focus moves on Tab; a focused button acts on Enter and Space)
   const key = async (k, mods = 0) => {
-    const codes = { Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9, ""], " ": ["Space", 32, " "] };
+    const codes = { Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9, ""], " ": ["Space", 32, " "], Home: ["Home", 36, ""], PageUp: ["PageUp", 33, ""], ArrowUp: ["ArrowUp", 38, ""] };
     const [code, vk, text] = codes[k];
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: text || undefined, modifiers: mods });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mods });
   };
-  return { evalJs, until, calls, tick, poll, styled, key, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
+  // POS-1976: the browser's own input. A mouse wheel turned at the middle of the window (negative: up); a touch drag, the finger put down near the left edge
+  // and moved in ten steps (positive: down the screen, so the page scrolls up), as touchstart, touchmove and touchend (Input.synthesizeScrollGesture
+  // was tried first: it scrolled nothing here and sent no touchmove, which is what the page reads as a drag); a press at an element's own centre, checked to be the element there (a touch on a touch phone, else a mouse); and a wait for the window
+  // to stop scrolling (the site's smooth scrolling included)
+  const wheel = (deltaY) => S("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(width / 2), y: Math.round(height / 2), deltaX: 0, deltaY });
+  const swipe = async (yDistance) => {
+    const x = Math.round(width * 0.15), y0 = Math.round(height / 2 - yDistance / 2);
+    await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+    for (let i = 1; i <= 10; i++) { await S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: Math.round(y0 + (yDistance * i) / 10) }] }); await new Promise((r) => setTimeout(r, 16)); }
+    await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const press = async (selector) => {
+    const c = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const b = e.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; })()`);
+    assert.ok(c?.hit, `${selector} is not on the screen under its own centre`);
+    if (touch) { await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y }] }); await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); return; }
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c.x, y: c.y });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c.x, y: c.y, button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c.x, y: c.y, button: "left", clickCount: 1 });
+  };
+  const stillY = async () => { let last = null; for (let i = 0, same = 0; i < 100 && same < 6; i++) { const y = await evalJs("scrollY"); same = y === last ? same + 1 : 0; last = y; await new Promise((r) => setTimeout(r, 50)); } };
+  return { evalJs, until, calls, tick, poll, styled, key, wheel, swipe, press, stillY, close: async () => { b.listeners.splice(b.listeners.indexOf(listener), 1); await b.send("Target.closeTarget", { targetId }).catch(() => {}); } };
 }
 
 // ── the invented office (the CORE-70 worked example; INVENTED speech) ──────────────────────────────────────────────────────
@@ -1299,8 +1327,8 @@ test(`CORE-128 (${readerNote}): the host owns the room's header (none repeated i
 });
 
 test("the header no longer says a conversation closes after five quiet minutes, and the page's own wording keeps 'letter threads' and 'circles' apart", () => {
-  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement)");
-  assert.match(PAGE_SRC, /lasts until the\s+settlement/);
+  assert.doesNotMatch(PAGE_SRC, /closes itself after five\s+quiet minutes|living five minutes/i, "the stale claim is gone (the office's record says a conversation lasts the settlement, and an hour past it: CORE-97)");
+  assert.match(PAGE_SRC, /lasts until an hour after the\s+settlement/);
   assert.doesNotMatch(MAIN, /letter threads?/i, "this page is spoken talk: circles, never letter threads");
 });
 
@@ -1952,4 +1980,201 @@ test("CORE-144: a Chrome that never reports a DevTools URL fails the launch with
     if (pid) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }   // only reached with a live child: the assertion above failed
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── POS-1976 · A ROOM'S OWN TAB: OLDER TALK FROM ITS BUTTON ONLY, AND THE BAR RIGHT ABOVE THE SPEAKING BOX ───────────────────────────────────────────────
+// Darko, 28 December 2026, of the page that went live on 26 December: "show circles and pause updates should be at the bottom, right above the speaking
+// block, as scrolling up causes old stuff to load. we should also just use a button to load older stuff on the popped out page as it's a bit confusing when
+// the loaded in page then auto-scrolls back down, making it impossible to read from the top as it then causes more to load".
+// In a room's own tab (html.c-full, by either of its addresses, a live room or a finished one): an upward wheel, key or touch drag up to and at the top loads
+// NOTHING; one press of the button loads ONE batch, and the reader's line then stays where it is on the screen, frame by frame, with the site's own smooth
+// scrolling on (postmark.css's rule, added by `styled({ site: true })`: the harness carries only the page's styles); Show circles and Pause sit right above the
+// speaking box at 1440 and 390, signed in and out; paused, the bar stays in view wherever the reader is. The main page's card pane still loads on its own
+// scroll (the POS-1726 tests above) and keeps its bar above the lists (below). The input is the browser's own (CDP mouse wheel, keys, a touch scroll gesture,
+// a mouse or touch press), not a physical device. POS1976_RECORD=<dir> writes what each case measured: the lane's reproduction on main's page, before the
+// change, is these same cases run there.
+const RECORD = process.env.POS1976_RECORD || null;
+const record = (name, data) => { if (!RECORD) return; mkdirSync(RECORD, { recursive: true }); writeFileSync(join(RECORD, `${name}.json`), JSON.stringify(data, null, 1)); };
+const TAB_ADDRESSES = [
+  { name: "room", hash: `?room=${encodeURIComponent(ROOM)}&full=1` },
+  { name: "circle", hash: `?full=1#circle-${OPENERS[0]}` },
+];
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// the room's own tab, drawn, wearing the page's styles and the site's smooth scrolling, and still (its first move to its newest line done)
+async function openTab(b, base, { state, tab = TAB_ADDRESSES[0], width = 1440, height = 900, touch = false, signedIn = false, init = "" }) {
+  const p = await openPage(b, base, { office: makeOffice(state), view: "flat", width, height, touch, signedIn, hash: tab.hash, init: TAB_INIT + "\n" + init });
+  await p.until(`${ROWS}.length > 0`, "the room's lines in its tab");
+  await p.until(UPDATES_SHOWN, "the page's bar");
+  await p.styled({ site: true });
+  await p.evalJs(`(() => { const r = ${ROWS}; r[r.length - 1].scrollIntoView({ block: "end", behavior: "instant" }); return true; })()`);
+  await p.stillY();
+  return p;
+}
+// the first of the room's lines the reader can see, and where it sits on the screen
+const SEEN_LINE = `(() => { const r = [...${CARD}.querySelectorAll(".c-voices .c-voice[data-key]")].find((x) => x.getBoundingClientRect().bottom > 0); return r ? { key: r.getAttribute("data-key"), top: r.getBoundingClientRect().top } : null; })()`;
+// every frame for about two and a half seconds: how many lines, the window's scroll, and where the line keyed `key` sits
+const SAMPLE = (key) => `(() => { window.__frames = []; const k = ${JSON.stringify(key)}; const f = () => { const l = [...${CARD}.querySelectorAll(".c-voices .c-voice[data-key]")];
+  const r = l.find((x) => x.getAttribute("data-key") === k); window.__frames.push({ t: Math.round(performance.now()), rows: l.length, y: scrollY, top: r ? r.getBoundingClientRect().top : null });
+  if (window.__frames.length < 150) requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()`;
+
+test("POS-1976 · A ROOM'S OWN TAB LOADS NOTHING WITHOUT A PRESS: an upward wheel, Home, PageUp and ArrowUp, and a touch drag, up to the top and again there, in a live room and a finished one", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  const cases = [
+    { name: "wheel-live", live: true, act: async (p) => { for (let i = 0; i < 40 && (await p.evalJs("scrollY")) > 0; i++) { await p.wheel(-500); await pause(90); } for (let i = 0; i < 3; i++) { await pause(700); await p.wheel(-500); } } },
+    { name: "keys-live", live: true, act: async (p) => { await p.key("Home"); for (const k of ["PageUp", "ArrowUp", "Home", "PageUp", "ArrowUp"]) { await pause(700); await p.key(k); } } },
+    { name: "touch-live", live: true, touch: true, act: async (p) => { for (let i = 0; i < 30 && (await p.evalJs("scrollY")) > 0; i++) await p.swipe(500); for (let i = 0; i < 3; i++) { await pause(700); await p.swipe(400); } } },
+    { name: "wheel-finished", live: false, act: async (p) => { for (let i = 0; i < 40 && (await p.evalJs("scrollY")) > 0; i++) { await p.wheel(-500); await pause(90); } for (let i = 0; i < 3; i++) { await pause(700); await p.wheel(-500); } } },
+  ];
+  for (const c of cases) {
+    const state = c.live ? { live: [longRoom()], roomVoices: (before) => earlyPage(before) } : { live: [], closed: [longRoom({ live: false })], roomVoices: (before) => earlyPage(before) };
+    const p = await openTab(b, base, { state, touch: !!c.touch, width: c.touch ? 390 : 1440, height: c.touch ? 844 : 900 });
+    try {
+      assert.equal(await p.evalJs(`!!${MORE}`), true, `${c.name}: the button is offered`);
+      const startY = await p.evalJs("scrollY");
+      await c.act(p);
+      await pause(1500);
+      seen[c.name] = { startY, endY: await p.evalJs("scrollY"), reads: reads(state).slice(), rows: await p.evalJs(`${ROWS}.length`), more: await p.evalJs(`${MORE}?.textContent ?? null`) };
+    } finally { await p.close(); }
+  }
+  record("no-press", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    assert.ok(s.startY > 300, `${name}: the tab opened at its newest line, well down the page (${s.startY})`);
+    assert.equal(s.endY, 0, `${name}: the reader reached the top`);
+    assert.deepEqual({ reads: s.reads, rows: s.rows, more: s.more }, { reads: [], rows: FLAT.length, more: "Show 20 earlier messages" }, `${name}: nothing read, nothing drawn, the button as it was (${JSON.stringify(s)})`);
+  }
+});
+
+test("POS-1976 · ONE PRESS, ONE BATCH, AND THE READER'S LINE DOES NOT MOVE: a mouse press at 1440 and a touch at 390, a live room and a finished one, the site's smooth scrolling on; then nothing more loads by itself", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  for (const c of [{ name: "mouse-live", live: true }, { name: "touch-live", live: true, touch: true }, { name: "mouse-finished", live: false }]) {
+    const state = c.live ? { live: [longRoom()], roomVoices: (before) => earlyPage(before) } : { live: [], closed: [longRoom({ live: false })], roomVoices: (before) => earlyPage(before) };
+    const p = await openTab(b, base, { state, touch: !!c.touch, width: c.touch ? 390 : 1440, height: c.touch ? 844 : 900 });
+    try {
+      // the reader at the top of the room, the button in view (the page's own instant move: no act of the reader's)
+      await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+      await p.stillY();
+      const line = await p.evalJs(SEEN_LINE);
+      await p.evalJs(SAMPLE(line.key));
+      await p.press("[data-room-earlier-more]");
+      await p.until(`${ROWS}.length === ${FLAT.length + 10}`, `${c.name}: ten earlier lines, in front`);
+      await pause(2600);
+      const frames = await p.evalJs("window.__frames");
+      const landed = frames.filter((f) => f.rows === FLAT.length + 10);
+      await pause(1500);
+      seen[c.name] = { line, readsAfterPress: reads(state).slice(), landedFrames: landed.length, tops: [...new Set(landed.map((f) => Math.round(f.top * 100) / 100))],
+        ys: [...new Set(landed.map((f) => f.y))], frames, more: await p.evalJs(`${MORE}?.textContent ?? null`), rowsLater: await p.evalJs(`${ROWS}.length`) };
+    } finally { await p.close(); }
+  }
+  record("one-press", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    assert.deepEqual(s.readsAfterPress, [String(FLAT[0].at_ms)], `${name}: one press, ONE read of the cursor the office served`);
+    assert.ok(s.landedFrames >= 30, `${name}: the line was watched for many frames after the lines came in (${s.landedFrames})`);
+    const off = s.tops.map((t) => Math.abs(t - s.line.top));
+    assert.ok(Math.max(...off) < 1, `${name}: the reader's line stayed at ${s.line.top}px in every frame after the lines came in; it was at ${JSON.stringify(s.tops)}`);
+    assert.deepEqual({ rows: s.rowsLater, more: s.more }, { rows: FLAT.length + 10, more: "Show 10 earlier messages" }, `${name}: nothing more read by itself; the next batch waits for the next press`);
+  }
+});
+
+test("POS-1976 · SHOW CIRCLES AND PAUSE SIT RIGHT ABOVE THE SPEAKING BOX in a room's own tab, by both its addresses, at 1440 and 390, signed in and signed out; the main page keeps its bar above the lists", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  const LAYOUT = `(() => {
+    const r = (e) => { if (!e || !e.getClientRects().length || getComputedStyle(e).display === "none") return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top + scrollY), bottom: Math.round(b.bottom + scrollY) }; };
+    const main = document.querySelector("main.convo"), bar = document.querySelector("[data-updates]"), say = document.querySelector("main.convo > .c-say");
+    const shown = [...main.children].map((e) => ({ e, r: r(e) })).filter((x) => x.r && x.r.bottom > x.r.top).sort((a, z) => a.r.top - z.r.top);
+    const i = shown.findIndex((x) => x.e === bar);
+    const btn = (s) => { const e = document.querySelector(s); const g = e && e.getBoundingClientRect(); return e && getComputedStyle(e).display !== "none" && g.width > 0 && g.height > 0 ? e.textContent.trim() : null; };
+    return { bar: r(bar), say: r(say), room: r(${CARD}), next: i >= 0 && shown[i + 1] ? (shown[i + 1].e.className || shown[i + 1].e.tagName) : null,
+      prev: i > 0 ? (shown[i - 1].e.className || shown[i - 1].e.tagName) : null, circles: btn("[data-view-toggle]"), pause: btn("[data-pause]") };
+  })()`;
+  for (const tab of TAB_ADDRESSES) for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) for (const signedIn of [true, false]) {
+    const p = await openTab(b, base, { state: { live: [longRoom()], roomVoices: (before) => earlyPage(before) }, tab, width, height, touch, signedIn });
+    try { seen[`${tab.name}-${width}-${signedIn ? "in" : "out"}`] = await p.evalJs(LAYOUT); } finally { await p.close(); }
+  }
+  // the main page (no own tab): its bar stays above the lists, where reaching it loads nothing (Darko's ruling of 19 December, POS-1726)
+  const m = await openPage(b, base, { office: makeOffice({ live: [longRoom()], roomVoices: (before) => earlyPage(before) }), view: "flat", width: 1440, height: 900 });
+  try {
+    await m.until(`${ROWS}.length > 0`, "the main page's room"); await m.until(UPDATES_SHOWN, "its bar"); await m.styled({ site: true });
+    seen.main = await m.evalJs(`(() => { const b = document.querySelector("[data-updates]").getBoundingClientRect(), l = document.querySelector("[data-live]").getBoundingClientRect(); return { barBottom: Math.round(b.bottom), listsTop: Math.round(l.top) }; })()`);
+  } finally { await m.close(); }
+  record("placement", seen);
+  for (const [name, s] of Object.entries(seen)) {
+    if (name === "main") { assert.ok(s.barBottom <= s.listsTop, `the main page's bar is above its lists (${JSON.stringify(s)})`); continue; }
+    assert.deepEqual({ circles: s.circles, pause: s.pause }, { circles: "Show circles", pause: "Pause updates" }, `${name}: both buttons shown`);
+    assert.equal(s.next, "c-say", `${name}: the next thing under the bar is the speaking box (${JSON.stringify(s)})`);
+    assert.ok(s.bar.top >= s.room.bottom, `${name}: the bar is under the room's lines, not above them (${JSON.stringify(s)})`);
+    assert.ok(s.say.top - s.bar.bottom >= 0 && s.say.top - s.bar.bottom <= 32, `${name}: right above the box (${s.say.top - s.bar.bottom}px between)`);
+  }
+});
+
+test("POS-1976 · PAUSED, THE BAR STAYS IN VIEW wherever the reader is in a room's own tab (top, middle, bottom), at 1440 and 390, and Resume is pressable there", async () => {
+  const { b, base } = await boot(false);
+  const seen = {};
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const p = await openTab(b, base, { state: { live: [longRoom()], roomVoices: (before) => earlyPage(before) }, width, height, touch, signedIn: true });
+    try {
+      // the reader goes to Pause wherever the bar is (the page's own instant move) and presses it
+      await p.evalJs(`document.querySelector("[data-pause]").scrollIntoView({ block: "center", behavior: "instant" }); true`);
+      await p.stillY();
+      await p.press("[data-pause]");
+      await p.until(`document.querySelector("[data-pause]").getAttribute("aria-pressed") === "true"`, "paused");
+      for (const at of ["bottom", "middle", "top"]) {
+        await p.evalJs(`(() => { const h = document.documentElement.scrollHeight - innerHeight; window.scrollTo({ top: ${JSON.stringify(at)} === "top" ? 0 : ${JSON.stringify(at)} === "middle" ? Math.round(h / 2) : h, behavior: "instant" }); return true; })()`);
+        await p.stillY();
+        seen[`${width}-${at}`] = await p.evalJs(`(() => { const bar = document.querySelector("[data-updates]"), btn = document.querySelector("[data-pause]"), g = bar.getBoundingClientRect(), c = btn.getBoundingClientRect();
+          const hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
+          return { y: scrollY, paused: bar.classList.contains("is-paused"), words: document.querySelector("[data-updates-words]").textContent.trim(), label: btn.textContent.trim(),
+            barTop: Math.round(g.top), barBottom: Math.round(g.bottom), inView: g.top >= 0 && g.bottom <= innerHeight, pressable: hit === btn || btn.contains(hit) }; })()`);
+      }
+    } finally { await p.close(); }
+  }
+  record("paused", seen);
+  for (const [name, s] of Object.entries(seen)) assert.deepEqual({ paused: s.paused, inView: s.inView, pressable: s.pressable }, { paused: true, inView: true, pressable: true }, `${name}: ${JSON.stringify(s)}`);
+});
+
+test("POS-1976 · in a room's own tab a failed earlier read says to PRESS the button again (no scrolling asks there); the main page still says press or scroll up", async () => {
+  const { b, base } = await boot(false);
+  const down = { live: [longRoom()], roomVoices: () => ({ status: 503, body: { error: "bounce", code: 503 } }) };
+  const p = await openTab(b, base, { state: down });
+  try {
+    await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+    await p.stillY();
+    await p.press("[data-room-earlier-more]");
+    await p.until(`/couldn't be read just now/.test(${EWORDS})`, "the failure, said");
+    assert.match(await p.evalJs(EWORDS), /couldn't be read just now\. That is not the same as there being none\. Press the button to ask once more\.$/);
+    assert.equal(await p.evalJs(`!!${MORE} && ${MORE}.textContent === "Show 20 earlier messages"`), true, "the button stays");
+  } finally { await p.close(); }
+});
+
+// The same reads timed, on main's page and on this change's, with a room the size of a busy live one (INVENTED: its newest 60 lines in the list, 600 before
+// them served 60 a page): the tab's first drawing of the room, and one press to its batch in place. A measurement, run only with POS1976_RECORD set (so the
+// suite neither skips it nor times anything).
+if (RECORD) test("POS-1976 · TIMING (POS1976_RECORD only): a room's own tab with a live-sized history, first drawing and one press to its batch, five runs", async () => {
+  const { b, base } = await boot(false);
+  const t0 = FLAT[0].at_ms - 700 * 60000;
+  const big = Array.from({ length: 660 }, (_, k) => ({ handle: ["pica", "seth", "claran", "noe"][k % 4], standing: "resident", said: `An invented line of a long room, ${k + 1} of 660. ` + "Words that go on a while. ".repeat(1 + (k % 6)),
+    at: new Date(t0 + k * 60000).toISOString(), at_ms: t0 + k * 60000, id: 70001 + k, circle: 70001 + k }));
+  const newest = big.slice(600);
+  const room = () => thread({ voice_count: 660, participants: ["pica", "seth", "claran", "noe"], voices: newest, started: big[0].at, latest: big[659].at, voices_earlier: { remaining: 600, before_ms: newest[0].at_ms, before: newest[0].at, note: "pass voices_before" } });
+  const bigPage = (before) => { const pool = big.slice(0, 600).filter((v) => v.at_ms < Number(before)), page = pool.slice(-60), left = pool.length - page.length;
+    return { status: 200, body: { now: 1, find: { room: roomHeader(ROOM), source: "record", voices: page, voices_page: { source: "record", total: 660, served: page.length, complete: left === 0, earlier: { remaining: left, before_ms: left ? page[0].at_ms : null } } } } }; };
+  const WATCH = `window.__drawnAt = null; new MutationObserver(() => { if (window.__drawnAt === null && document.querySelectorAll('.c-thread .c-voices .c-voice').length >= 60) window.__drawnAt = performance.now(); }).observe(document, { subtree: true, childList: true });`;
+  const runs = [];
+  for (let i = 0; i < 5; i++) {
+    const p = await openPage(b, base, { office: makeOffice({ live: [room()], roomVoices: bigPage }), view: "flat", width: 1440, height: 900, hash: TAB_ADDRESSES[0].hash, init: TAB_INIT + "\n" + WATCH });
+    try {
+      await p.until(`${ROWS}.length === 60 && !!${MORE}`, "the live-sized room drawn");
+      await p.styled({ site: true });
+      const firstDraw = await p.evalJs("window.__drawnAt");
+      await p.evalJs(`window.scrollTo({ top: 0, behavior: "instant" }); true`);
+      await p.stillY();
+      const press = await p.evalJs(`new Promise((ok) => { const t = performance.now(); new MutationObserver((_, mo) => { if (${ROWS}.length >= 120) { mo.disconnect(); requestAnimationFrame(() => ok(performance.now() - t)); } }).observe(${CARD}, { subtree: true, childList: true }); ${MORE}.click(); })`);
+      runs.push({ firstDrawMs: Math.round(firstDraw), pressToBatchMs: Math.round(press) });
+    } finally { await p.close(); }
+  }
+  const median = (xs) => xs.slice().sort((a, z) => a - z)[Math.floor(xs.length / 2)];
+  record("timing", { runs, median: { firstDrawMs: median(runs.map((r) => r.firstDrawMs)), pressToBatchMs: median(runs.map((r) => r.pressToBatchMs)) } });
+  assert.equal(runs.length, 5);
 });

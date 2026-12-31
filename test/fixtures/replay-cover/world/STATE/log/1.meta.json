@@ -1,0 +1,13 @@
+{
+ "crossing": 1,
+ "covers_from": "2000-01-01T00:00:00.000Z",
+ "covers_to": "2000-01-01T12:00:00.000Z",
+ "complete": true,
+ "as_of_world": null,
+ "event_count": 4,
+ "counts": {
+  "departure": 0,
+  "attachment": 0,
+  "emission": 4
+ }
+}

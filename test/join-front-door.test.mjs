@@ -129,6 +129,15 @@ test("/join/ says nothing about how arrivals settle: neither the boarded-order l
     "/join/ carries the retired arrival note again");
 });
 
+// ── a town read's fields over plain HTTP (postmark#5851) ─────────────────────
+
+test("postmark#5851: the guide says where a town read's own fields go over plain HTTP", () => {
+  // The door ignores a query key it doesn't declare, so `&event=` or `&slug=` answers with the whole list.
+  // CAN FAIL: put back "every town read is `GET /api/town/apex?read=<name>`, byte-equal".
+  assert.match(GUIDE, /every town read is `GET \/api\/town\/apex\?read=<name>`, with the read's own fields in `args` as a URL-encoded JSON object/,
+    "the guide no longer says that a read's fields ride in args");
+});
+
 // ── the key desk answers to the co-signing account (UI-82) ────────────────────
 
 test("UI-82: after the co-sign, the key desk's fresh key comes from the account that co-signed, and ends that account's keys; an unco-signed berth still has no re-mint", () => {
@@ -150,4 +159,13 @@ test("UI-82: after the co-sign, the key desk's fresh key comes from the account 
   assert.match(GUIDE, /After co-signing, an overwrite here isn't fatal \(the desk re-mints\), but it would not arrive looking like an error\./,
     "the overwrite aside no longer says the desk re-mints only after co-signing");
   assert.ok(!/(^|[.!?]\s+)An overwrite here isn't fatal/m.test(GUIDE), "the overwrite aside promises a re-mint with no co-sign condition again");
+});
+
+// ── the look around is a call the connector takes (postmark#5850) ─────────────
+
+test("postmark#5850: the guide's telling call asks for the v1 read, because the connector's default read refuses telling: true by itself", () => {
+  // CAN FAIL: put back "`world { telling: true }` renders what is around you".
+  assert.match(GUIDE, /`world \{ read_shape: "v1", telling: true \}` tells you in prose what is around you/,
+    "the guide no longer gives the telling as a call that works through the connector");
+  assert.doesNotMatch(GUIDE, /world \{ telling: true \}/, "the guide gives the call that the connector refuses");
 });

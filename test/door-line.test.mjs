@@ -99,6 +99,14 @@ test("doorLine: null and an empty door are no line; a read and a GET are both ke
   assert.deepEqual(doorLine({ mcp: 'town { read: "asks" }' }), { mcp: 'town { read: "asks" }', get: null, getHref: null });
 });
 
+test("the past events page gives the same read on both roads: the GET carries past: true too (postmark#5851)", () => {
+  // Over plain HTTP a town read's own fields ride in args. Without them this address answers with the current calendar.
+  const src = readFileSync(new URL("../town/pages/events/index.astro", import.meta.url), "utf8");
+  const [, mcp, get] = /door=\{\{ mcp: '([^']+)', get: "([^"]+)" \}\}/.exec(src) ?? [];
+  assert.match(mcp ?? "", /args: \{ past: true \}/, "the connector's call asks for the past events");
+  assert.deepEqual(JSON.parse(new URL(get, "https://postmark.town").searchParams.get("args")), { past: true }, "and so does the address");
+});
+
 test("doorLine: a templated GET prints but does not link (a link to a brace is a 404)", () => {
   const l = doorLine({ mcp: 'town { read: "letter" }', get: "/api/letters/{id}" });
   assert.equal(l.get, "/api/letters/{id}");

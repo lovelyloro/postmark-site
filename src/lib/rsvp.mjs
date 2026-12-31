@@ -39,6 +39,19 @@ export const REBUILD_LINE =
 export const SECRET_LINE = "Copy it now; it is not shown again.";
 
 /**
+ * The line under the built guest list. The list and the count in the card are the build's; "Already on the guest list" (leavePainter) is the
+ * office's list now. After an RSVP or a take-back the two differ until a later build, and the receipt that says so (REBUILD_LINE) is gone on a
+ * refresh, so the built list says it for itself, always (CrimsonLace, Testing week 54, item 7). `asOf` is followed by the instant the office
+ * read this event (event-archive.mjs § eventReadAt); `unknown` stands when that instant isn't known. `later` promises nothing: a build that
+ * couldn't read the office keeps the older list, so it says when a change can't be expected yet, never when it will be here.
+ */
+export const GUEST_LIST_READ = Object.freeze({
+  asOf: "This list and the RSVP count are as of",
+  unknown: "This list and the RSVP count were read before the site's last build.",
+  later: "RSVPs made or taken back after that may not show here until the site is rebuilt.",
+});
+
+/**
  * Does this event take the form? `phase` and `cancelled` are the office's, as
  * the calendar read carried them into the build. A closed event gets one line
  * and no form. The office judges again at the moment of the post, so a page
