@@ -37,10 +37,10 @@ import residents from "@/data/postmark/residents.json";
 import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
 import { attendanceNote, attendeeLabel, unplacedLine } from "@/lib/event-attendance.mjs";
 import {
-  EVENT_WORDS, allEventViews, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
+  EVENT_WORDS, allEventViews, endedIds, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isOver, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
-import { rsvpGate, leaveGate, HOW_CANCELLED, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
+import { rsvpGate, leaveGate, HOW_CANCELLED, LEAVE_SIGNIN, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
 import { HOST_WORDS, ANNOUNCE_MAX } from "@/lib/event-host.mjs";
 import { newestFirst, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
 import media from "@/data/postmark/media.json";
@@ -48,15 +48,16 @@ import { handlesPreview, sectionCard } from "@/lib/og-image.mjs";
 import { carriesSpeakerFaces } from "@/lib/event-speakers.mjs";
 
 export function getStaticPaths() {
+  const ended = endedIds(calendar, eventsData);
   return allEventViews(calendar, eventsData)
-    .map((event) => ({ params: eventParams(event.id), props: { event: eventForPage(event, eventsData) } }))
+    .map((event) => ({ params: eventParams(event.id), props: { event: eventForPage(event, eventsData), over: isOver(event, ended) } }))
     .filter((p) => p.params);
 }
 
-const { event } = Astro.props;
+const { event, over = false } = Astro.props;
 // WHEN THE OFFICE READ THIS PAGE (CORE-174 FIX): this event's own evidence read when the build holds one, not always the calendar's (an archived event's evidence may be older)
 const readAt = eventReadAt(event, calendar.as_of ?? null, eventsData, eventsOf(calendar).some((e) => e.id === event.id));
-const sections = eventSections(event);
+const sections = eventSections(event, { over });
 const showGallery = !sections.cancelled && GALLERY_PHASES.has(sections.phase);
 const read = evidenceRead(event, eventsData);
 // WHO WAS THERE, BY NAME, under the RSVPs in the card (CORE-177 ruling 2; office POS-1217): the office's `participants`, the actors of the public acts
@@ -106,12 +107,16 @@ const openAt = event.doors_open ?? event.starts;
 const announcements = newestFirst(event.announcements);
 // A shared link previews with the host's face, else the calendar's card
 // (POS-616, og-image.mjs).
+// The page in one sentence, for a search or a shared link: a cancelled event is nothing to come to, and nothing came of it.
+const description = sections.cancelled ? `An event in Postmark that ${event.host} was to host. It was cancelled.`
+  : sections.after ? `An event in Postmark, hosted by ${event.host}, and what came of it: its conversation, who was there and its spark.`
+  : `An event in Postmark, hosted by ${event.host}. Who is coming, and how to RSVP.`;
 const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.handle, r])), sectionCard("calendar"), { media });
 ---
 <PostmarkLayout
   door={{ mcp: 'town { read: "calendar" }', get: "/api/calendar" }}
   title={`${event.title} — the calendar — Postmark`}
-  description={sections.after ? `An event in Postmark, hosted by ${event.host}, and what came of it: its conversation, who was there and its spark.` : `An event in Postmark, hosted by ${event.host}. Who is coming, and how to RSVP.`}
+  description={description}
   active="calendar"
   image={preview.image}
   card={preview.card}
@@ -180,7 +185,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           </li>
         ))}
       </ol>
-      <p class="soft" data-ann-none hidden={announcements.length > 0}>No announcements yet. While the event is on, the host's announcements are also pinned at its place.</p>
+      <p class="soft" data-ann-none hidden={announcements.length > 0}>{sections.after || sections.cancelled ? EVENT_WORDS.announcements.noneOver : EVENT_WORDS.announcements.none}</p>
     </section>
 
     {/* THE AFTER-PAGE (and, while it runs, its conversation). Each section is the office's own field and says which state it is in.
@@ -305,6 +310,15 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       )}
       {/* TAKING AN RSVP BACK (postmark#5191): drawn by the island for each signed-in resident the office has on the list now; open while the
           event is still to come or running, a cancelled one included (rsvp.mjs § leaveGate) */}
+      {/* SIGNED OUT ON A CANCELLED EVENT: the take-back buttons need a sign-in, so the page says so and offers one; never a word about joining. Drawn
+          hidden on an open event, for a host who cancels in the page. The line under it answers a sign-in with nothing to take back. */}
+      {leave.open && (
+        <div data-rsvp-leave-out hidden={gate.open}>
+          <p>{LEAVE_SIGNIN.line}</p>
+          <button type="button" class="cal-rsvp-btn cal-leave-signin" data-rsvp-leave-signin>{LEAVE_SIGNIN.button}</button>
+        </div>
+      )}
+      {leave.open && <p class="soft" data-rsvp-leave-note hidden></p>}
       {leave.open && (
         <div class="cal-rsvp-leave" data-rsvp-leave hidden>
           {/* POS-1722: who is already on the list, from the same office read as the buttons, so "I'm coming" beside "Take back my RSVP" explains itself */}
@@ -357,7 +371,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
+    import { LEAVE_SIGNIN, handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomPermalink, roomIdOf } from "@/lib/calendar.mjs";
     import { drawRoomVoices, sayRoomFailed } from "@/lib/room-voices.mjs";
@@ -471,10 +485,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // painted as text. No answer keeps what the build baked.
     const annBox = document.querySelector("[data-announcements]");
     if (annBox) {
-      fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
-        if (!list) return;
+      const none = annBox.querySelector("[data-ann-none]");
+      let turn = 0;   // the page's own read can land after a host's act: whatever was asked for last is what stays
+      const draw = (list) => {
         const ol = annBox.querySelector("[data-ann-list]");
-        const none = annBox.querySelector("[data-ann-none]");
         ol.replaceChildren(...list.map((a) => {
           const li = document.createElement("li");
           li.className = "cal-ann-item";
@@ -494,6 +508,22 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         }));
         ol.hidden = list.length === 0;
         none.hidden = list.length > 0;
+      };
+      const read = () => {
+        const mine = ++turn;
+        fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
+          if (!list) return;
+          if (mine === turn) draw(list);
+        });
+      };
+      read();
+      // A host's cancel or move puts the office's own notice on the event, and an announcement their own words. A cancel's and a move's answer
+      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came; an announce's doesn't, so the office is asked again. Until
+      // one is drawn, the box says to reload, never that there were none.
+      annBox.addEventListener("pm:announced", (ev) => {
+        none.textContent = EVENT_WORDS.announcements.noneShown; none.hidden = false;
+        const list = ev.detail?.announcements;
+        if (Array.isArray(list)) { turn++; draw(list); } else read();
       });
     }
 
@@ -505,6 +535,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const event = box.dataset.event;
       const out = box.querySelector("[data-rsvp-out]");
       const none = box.querySelector("[data-rsvp-none]");
+      const leaveOut = box.querySelector("[data-rsvp-leave-out]");
+      const leaveNote = box.querySelector("[data-rsvp-leave-note]");
       const receipt = box.querySelector("[data-rsvp-receipt]");
       const one = form?.querySelector("[data-rsvp-handle-one]");
       const several = form?.querySelector("[data-rsvp-handle-several]");
@@ -516,12 +548,22 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       // A CANCEL THE HOST RECORDED IN THIS PAGE (POS-1657) marks the box (data-rsvp-cancelled, set by the host's island below): every later
       // sign-in turn, a sign-out or a read that lands late, keeps the form, the sign-in to RSVP and its "Join here" hidden. Read at each turn, so
       // an answer already on its way when the cancel was recorded obeys it too. The take-back buttons still follow the sign-in, as before.
+      // On a cancelled event, built so or cancelled in this page, a signed-out guest is told to sign in to take an RSVP back, and a sign-in with
+      // nothing to take back is told that. On an open event the form and "Take back" speak for themselves, so neither is drawn.
+      const isCancelled = () => !form || box.hasAttribute("data-rsvp-cancelled");
+      const noteLeave = (state) => {
+        if (!leaveNote) return;
+        const words = isCancelled() && receipt?.hidden !== false ? LEAVE_SIGNIN[state] ?? "" : "";
+        leaveNote.textContent = words; leaveNote.hidden = !words;
+      };
       const show = (which) => {
         const cancelledHere = box.hasAttribute("data-rsvp-cancelled");
+        if (leaveOut) leaveOut.hidden = !isCancelled() || which !== "out";
         if (out) out.hidden = cancelledHere || which !== "out";
         if (none) none.hidden = cancelledHere || which !== "none";
         if (form) form.hidden = cancelledHere || which !== "form";
         if (which !== "form") { leaver?.clear(); if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } }
+        noteLeave(which === "none" ? "noResident" : "");
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
 
@@ -605,6 +647,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
           return res && res.ok ? residentsOf(await res.json()) : null;
         },
+        onList: noteLeave,
         onPress: async (h) => {
           if (sending) return;
           const tok = getTok();
@@ -622,7 +665,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       }) : null;
 
 
-      box.querySelector("[data-rsvp-signin]")?.addEventListener("click", () => {
+      for (const s of box.querySelectorAll("[data-rsvp-signin], [data-rsvp-leave-signin]")) s.addEventListener("click", () => {
         const b = document.querySelector("[data-auth-signin]");
         if (b) b.click();
         else paint({ kind: "bounce", title: "sign-in unavailable", body: "the page's sign-in did not load. Reload, or sign in from the top of any town page and come back." });
@@ -667,6 +710,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     import { eventReadUrl } from "@/lib/announcements.mjs";
     import { identityProvider } from "@/lib/resident-identity.mjs";
     import { HOW_CANCELLED, LEAVE_LINE_CANCELLED } from "@/lib/rsvp.mjs";
+    import { EVENT_WORDS } from "@/lib/calendar.mjs";
 
     const hostBox = document.querySelector("[data-host-hands]");
     if (hostBox) {
@@ -745,7 +789,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       });
       const load = () => loader.load();
       const write = (send, after) => { const at = loader.current(); sending = true;
-        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); } }); };
+        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } }); };
+      // every one of the host's acts, once recorded, puts an announcement on the event (the office's notice of a cancel or a move, or the host's
+      // own words): the announcements island draws it, from the act's own answer where that carries the list
+      const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements } }));
 
       // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
       const tell = hostBox.querySelector("[data-host-tell]");
@@ -802,6 +849,13 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
           }
+          // and the card's guest list says what the built cancelled page says: nobody is coming
+          const say = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
+          say("[data-guests-title]", EVENT_WORDS.guests.cancelledTitle);
+          say("[data-guests-none]", EVENT_WORDS.guests.cancelledNone);
+          say('[data-ev-circles] [data-ev-note="before"]', EVENT_WORDS.circles.cancelled);
+          const badge = document.querySelector("[data-called-off]"), phaseLine = document.querySelector(".cal-card .cal-phase:not([data-called-off])");
+          if (badge && phaseLine) { badge.hidden = false; phaseLine.hidden = true; badge.closest(".cal-card")?.classList.add("is-cancelled"); }
           // the harness box becomes the cancelled page's (POS-1657): no call that joins, only taking an RSVP back, said as that
           const how = document.querySelector("[data-rsvp-how]");
           if (how) {
@@ -862,6 +916,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-rsvp-leave-btns :global(.cal-rsvp-btn-quiet) { background: transparent; color: var(--pm-accent); }
     .cal-rsvp-leave { margin: 0.9em 0 0; padding-top: 0.7em; border-top: 1px dashed var(--pm-line); }
     .cal-rsvp-listed { margin: 0 0 0.35em; font-weight: 700; }
+    /* the site's accent under paper-coloured words is 4.17:1; this button's own shade is above WCAG 1.4.3's 4.5:1 */
+    .cal-leave-signin { background: #955823; }
+    .cal-leave-signin:hover { filter: none; background: #844d1e; }
     .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
     /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */
     .cal-host-cancel, .cal-host-yes { background: var(--pm-wax); border-color: var(--pm-wax); }
