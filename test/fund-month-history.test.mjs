@@ -12,7 +12,8 @@
 // container (the town config's Vite), as test/last-active-render.test.mjs renders its card. Invented pots and gifts only.
 //
 // FLIPS: the open empty arm's old unconditional sentence → THE EARLIER GIFTS reds; `recordedBefore` reading only patrons → THE
-// EARLIER MONEY reds; the received amount ignored → THE TORN ROLL reds.
+// EARLIER MONEY reds; the received amount ignored → THE TORN ROLL reds; the new lines without `open` → THE FUNDED AND DRAFT POTS
+// red; "Nothing has arrived" over a defaulted zero → THE UNREAD CURRENT AMOUNT reds.
 
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
@@ -36,6 +37,8 @@ const GIFT = (patron, usd) => ({ patron, usd, holo: 0 });
 
 const OLD = "Nothing has been recorded against this pot yet";
 const FEB = epochLabel("2027-02");
+// what the roll lists, never "nothing arrived": a missing current amount reads as 0 (toPot), so an empty roll is not a known zero
+const LISTED = `No receipts are listed for ${FEB} yet. Earlier months are below, under Past months.`;
 
 let server = null, container = null, Page = null;
 // A pipeline that cannot start FAILS the file rather than skipping it: a skip would read as a pass and hide the falsifier.
@@ -75,7 +78,7 @@ const rollOf = (html) => {
 test("THE EARLIER GIFTS · an empty new month says nothing has arrived this month, and points to the months before", async () => {
   const html = await render(CLOSED({ received_usd: 30, patrons: [GIFT("ana", 20), GIFT("dee", 10)] }), ROW());
   const roll = rollOf(html);
-  assert.ok(roll.text.includes(`Nothing has arrived in ${FEB} yet. Earlier months are below, under Past months.`), roll.text);
+  assert.ok(roll.text.includes(LISTED), roll.text);
   assert.match(roll.html, /<a href="#past"[^>]*>Past months<\/a>/, "the link is the page's own Past months anchor");
   assert.ok(!roll.text.includes(OLD) && !roll.text.includes("every dollar the town has witnessed here"), "the lifetime sentence is gone where history is known");
   assert.match(roll.text, /What has arrived — February 2027 nothing yet/, "the summary still says the month and nothing yet");
@@ -85,7 +88,7 @@ test("THE EARLIER GIFTS · an empty new month says nothing has arrived this mont
 test("THE EARLIER MONEY · an earlier month whose amount is known though its roll is not is history too, and is not called giftless", async () => {
   const html = await render(CLOSED({ received_usd: 25, patrons: [] }), ROW());
   const roll = rollOf(html);
-  assert.ok(roll.text.includes(`Nothing has arrived in ${FEB} yet. Earlier months are below, under Past months.`), roll.text);
+  assert.ok(roll.text.includes(LISTED), roll.text);
   assert.ok(!roll.text.includes(OLD));
 });
 
@@ -101,7 +104,7 @@ test("THE CURRENT GIFT · a gift this month shows its roll, and no empty sentenc
   const roll = rollOf(await render(CLOSED({ received_usd: 30, patrons: [GIFT("ana", 30)] }), ROW({ received_usd: 15, patrons: [GIFT("dee", 15)] })));
   assert.match(roll.text, /one receipt · \$15/);
   assert.match(roll.html, /class="f-roll-list"/);
-  assert.ok(!roll.text.includes(OLD) && !roll.text.includes("Nothing has arrived"), roll.text);
+  assert.ok(!roll.text.includes(OLD) && !roll.text.includes("No receipts are listed"), roll.text);
 });
 
 test("THE TORN ROLL · a month whose amount is known and whose roll could not be read says the amount, never nothing", async () => {
@@ -110,6 +113,25 @@ test("THE TORN ROLL · a month whose amount is known and whose roll could not be
   assert.ok(roll.text.includes(`$5 has arrived in ${FEB}, but the roll that names who gave it could not be read.`), roll.text);
   assert.match(roll.text, /What has arrived — February 2027 \$5/, "the summary says the amount, not nothing yet");
   assert.ok(!roll.text.includes(OLD) && !roll.text.includes("nothing yet"), roll.text);
+});
+
+test("THE UNREAD CURRENT AMOUNT · a month whose received_usd is missing reads as 0, so with earlier history it says what the roll lists, never that nothing arrived", async () => {
+  const { received_usd: _unread, ...unread } = ROW();
+  const roll = rollOf(await render(CLOSED({ received_usd: 30, patrons: [GIFT("ana", 30)] }), unread));
+  assert.ok(roll.text.includes(LISTED), roll.text);
+  assert.ok(!/Nothing has arrived|Nothing arrived/.test(roll.text), "no claim that nothing arrived");
+});
+
+test("THE FUNDED AND DRAFT POTS · keep the words they had: the open pot's new lines never reach them", async () => {
+  // a funded one-time pot (closed, closes at fill, target met: funding.mjs § isFunded), its roll torn away and its amount known
+  const funded = rollOf(await render(ROW({ epoch_cadence: "once", closes_at_fill: true, close: "fill", status: "closed", received_usd: 40,
+    patrons: [{ patron: "", usd: 40 }] })));
+  assert.match(funded.text, /^Who gave nothing yet/, funded.text);
+  assert.ok(funded.text.includes(OLD) && !/has arrived|No receipts are listed/.test(funded.text), funded.text);
+  // a draft month after a closed one with gifts, its amount known and its roll torn away
+  const draft = rollOf(await render(CLOSED({ received_usd: 30, patrons: [GIFT("ana", 30)] }), ROW({ status: "draft", received_usd: 5, patrons: [{ patron: "", usd: 5 }] })));
+  assert.match(draft.text, /What has arrived — February 2027 nothing yet/, draft.text);
+  assert.ok(draft.text.includes(OLD) && !/has arrived in|No receipts are listed|Earlier months are below/.test(draft.text), draft.text);
 });
 
 test("THE ONE-TIME POT · has no month to name: never 'this month' or a month's name in its empty roll", async () => {
@@ -138,6 +160,6 @@ test("THE TOWN'S OWN FOLD · a gift settled in January and an empty February rea
   const { pots } = seamFromTown({ mint, entries: entries(), potFiles: [{ ...FILE, received_usd: 0 }], dial, asOf: "2027-02-02" });
   assert.deepEqual(pots.map((p) => [p.epoch, p.status, p.received_usd]), [["2027-01", "closed", 12], ["2027-02", "open", 0]], "control: January closed with the gift, February open and empty");
   const roll = rollOf(await render(...pots));
-  assert.ok(roll.text.includes(`Nothing has arrived in ${FEB} yet. Earlier months are below, under Past months.`), roll.text);
+  assert.ok(roll.text.includes(LISTED), roll.text);
   assert.ok(!roll.text.includes(OLD));
 });
