@@ -2227,6 +2227,17 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
   });
 }
 
+/** A link that opens a tab of its own, pressed: the address the new tab is at (and the tab closed again). */
+async function pressNewTab(b, p, sel, how, what) {
+  const tabs = async () => (await b.send("Target.getTargets", {})).targetInfos.filter((t) => t.type === "page");
+  const had = new Set((await tabs()).map((t) => t.targetId));
+  await press(p, sel, how, what);
+  for (const t0 = Date.now(); Date.now() - t0 < 6000; await new Promise((r) => setTimeout(r, 100))) {
+    const t = (await tabs()).find((x) => !had.has(x.targetId) && /^http/.test(x.url));
+    if (t) { await b.send("Target.closeTarget", { targetId: t.targetId }); const u = new URL(t.url); return u.pathname + u.search + u.hash; }
+  }
+  throw new Error(`${what}: no new tab opened`);
+}
 for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
   test(`POS-2111 (${how}, ${width} wide): a line the page is never told of is not a press answered by nothing: the box says where it is, with a link to its conversation`, async () => {
     const { b, base } = await boot();
@@ -2247,6 +2258,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line, again");
       await new Promise((r) => setTimeout(r, 4600));
       assert.equal(await p.evalJs(`document.querySelectorAll("[data-say-elsewhere]").length`), 1, "said once, however often it is pressed");
+      assert.equal(await pressNewTab(b, p, `${ELSE}.querySelector("a")`, how, "Open that conversation"), `/conversations/?full=1#circle-${MINE}`);
     } finally { await p.close(); }
   });
 
@@ -2275,6 +2287,8 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       const LINK = `document.querySelector("[data-say-bounce] a")`, FRESH = `document.querySelector("[data-say-bounce] button")`;
       assert.deepEqual(await p.evalJs(`[${LINK}.getAttribute("href"), ${LINK}.target, ${LINK}.getAttribute("aria-label")]`), ["/conversations/?full=1#circle-61004", "_blank", "Read the closed conversation, in a new tab"]);
       assert.equal(state.said.at(-1).reply_to, 61004);
+      assert.equal(await pressNewTab(b, p, LINK, how, "Read the closed conversation"), "/conversations/?full=1#circle-61004");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "An answer that came too late.", "and the draft is still here");
       const before = state.said.length;
       await press(p, FRESH, how, "Say it as something new");
       await p.until(`${HEARD}.shown`, "said");
