@@ -376,8 +376,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import { LEAVE_SIGNIN, handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
-    import { withAnnounced } from "@/lib/event-host.mjs";
     import { fetchAnnouncements, eventReadUrl, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
+    import { withAnnounced } from "@/lib/event-host.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomPermalink, roomIdOf } from "@/lib/calendar.mjs";
     import { drawRoomVoices, sayRoomFailed } from "@/lib/room-voices.mjs";
     import { hostFaces, hostReaderOptions } from "@/lib/conversation-host.mjs";
