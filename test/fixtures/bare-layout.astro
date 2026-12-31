@@ -1,0 +1,6 @@
+---
+// bare-layout.astro — a test stand-in for src/layouts/PostmarkLayout.astro (test/fund-month-history.test.mjs). Astro's container
+// cannot carry Astro.site (astro 6.4.0 dist/container/index.js:17-70), and the real layout resolves its share card against it, so a
+// page rendered there swaps only its outer chrome for this; the page's own template is rendered as it is.
+---
+<html><body><slot /></body></html>
