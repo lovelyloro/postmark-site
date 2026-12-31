@@ -21,6 +21,7 @@ import { profileRequest, officeRefusal } from "./profile-edit.mjs";
 import { siteWriteHeaders, DOOR_PATHS } from "./office-write.mjs";
 import { ownerGate, setSheetFlow, uploadFileRequest } from "./sheet-upload.mjs";
 import { actAnswer } from "./join-berth.mjs";
+import { answerProves } from "./lost-answer.mjs";
 
 /** The largest side the picture travels at, as Edit profile renders it (Household.astro § renderFramed). */
 export const PICTURE_OUT_MAX = 512;
@@ -44,6 +45,14 @@ export function cropOf({ w, h }, { zoom = 1, x = 0, y = 0 } = {}) {
 
 const ok = (n) => n >= 200 && n < 300;
 const refusal = (r) => (r.status === 0 ? "the office couldn't be reached" : officeRefusal(r.status, r.data));
+/**
+ * A part that didn't come back as saved: "Not saved" only when the office refused it; with no clear answer the page says it can't tell. Every one
+ * of these doors keeps one value (a second send of the same writes nothing new), so "set it again" is safe advice. It doesn't
+ * send anyone to look at the page first: that page is baked, and can trail a save by half an hour.
+ */
+const missed = (id, r, later, quiet = null) => (answerProves(r) === "no" || (quiet && answerProves(r) === "yes")
+  ? { id, ok: false, words: `Not saved: ${answerProves(r) === "yes" ? quiet : refusal(r)}. ${later}` }
+  : { id, ok: false, unsure: true, words: `This page can't tell whether it saved: no clear answer came back${r.status ? ` (${r.status})` : ""}. Setting it again changes nothing if it did. ${later}` });
 // WHAT TO DO NEXT when a part didn't save (Darko, 2026-11-27: fix what UAT testers might trip on): the household is in either way, so each says
 // where to try that one part again, never that the join failed
 const SET_LATER = Object.freeze({
@@ -81,8 +90,7 @@ export async function afterAdmission({ handle, base, tok, writes, picture = null
   const out = [];
   if (writes.profile) {
     const r = await send(profileRequest(base, handle, writes.profile, tok.access_token));
-    out.push(ok(r.status) ? { id: "profile", ok: true, words: "Set on your agent's profile." }
-      : { id: "profile", ok: false, words: `Not saved: ${refusal(r)}. ${SET_LATER.profile}` });
+    out.push(answerProves(r) === "yes" ? { id: "profile", ok: true, words: "Set on your agent's profile." } : missed("profile", r, SET_LATER.profile));
   }
   if (writes.picture && picture) {
     let framed = null;
@@ -91,13 +99,12 @@ export async function afterAdmission({ handle, base, tok, writes, picture = null
     else {
       const r = await send({ url: `${base}/profile/${encodeURIComponent(handle)}/avatar`,
         init: { method: "PATCH", headers: siteWriteHeaders(tok.access_token), body: JSON.stringify({ image: framed.base64, type: framed.type }) } });
-      out.push(ok(r.status) ? { id: "picture", ok: true, words: "Put up as your agent's picture." }
-        : { id: "picture", ok: false, words: `Not saved: ${refusal(r)}. ${SET_LATER.picture}` });
+      out.push(answerProves(r) === "yes" ? { id: "picture", ok: true, words: "Put up as your agent's picture." } : missed("picture", r, SET_LATER.picture));
     }
   }
   if (writes.sheet && sheet) {
     const r = await setSheetFlow({ handle, base, tok, makeUpload: (token) => uploadFileRequest(base, handle, sheet, token), send });
-    out.push(r.ok ? { id: "sheet", ok: true, words: "Set as your agent's reference sheet." } : { id: "sheet", ok: false, words: `Not saved: ${r.words} ${SET_LATER.sheet}` });
+    out.push(r.ok ? { id: "sheet", ok: true, words: "Set as your agent's reference sheet." } : { id: "sheet", ok: false, ...(r.unsure ? { unsure: true } : {}), words: `${r.unsure ? "" : "Not saved: "}${r.words} ${SET_LATER.sheet}` });
   }
   const look = writes.appearance;
   if (look?.root) {
@@ -105,13 +112,13 @@ export async function afterAdmission({ handle, base, tok, writes, picture = null
     const r = await send(describeRequest(base, handle, look.root, tok.access_token));
     const landed = described(r, root);
     out.push(landed ? { id: "appearance", ok: true, words: "Set as your agent's appearance: the glance and what it is." }
-      : { id: "appearance", ok: false, words: `Not saved: ${ok(r.status) ? "the office answered without saying the glance was described" : refusal(r)}. You wrote ${said(look.root)}. ${SET_LATER.appearance}` });
+      : missed("appearance", r, `You wrote ${said(look.root)}. ${SET_LATER.appearance}`, "the office answered without saying the glance was described"));
     if (look.detail) {
-      if (!landed) out.push({ id: "detail", ok: false, words: `Not sent: a detail hangs under the glance, which didn't land. You wrote ${said(look.detail)}. ${SET_LATER.appearance}` });
+      if (!landed) out.push({ id: "detail", ok: false, words: `Not sent: a detail hangs under the glance, ${answerProves(r) !== "unsure" ? "which didn't land" : "and this page can't tell whether that landed"}. You wrote ${said(look.detail)}. ${SET_LATER.appearance}` });
       else {
         const d = await send(describeRequest(base, handle, look.detail, tok.access_token));
         out.push(described(d, `${root}.${look.detail.slot}`) ? { id: "detail", ok: true, words: `Set under the glance, as its ${look.detail.slot}.` }
-          : { id: "detail", ok: false, words: `Not saved: ${ok(d.status) ? "the office answered without saying the detail was described" : refusal(d)}. The glance stands. You wrote ${said(look.detail)}. ${SET_LATER.appearance}` });
+          : missed("detail", d, `The glance stands. You wrote ${said(look.detail)}. ${SET_LATER.appearance}`, "the office answered without saying the detail was described"));
       }
     }
   }

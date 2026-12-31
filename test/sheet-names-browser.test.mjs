@@ -445,7 +445,7 @@ test("BOTH UPLOAD PATHS: a name rides the link path's keep; the file path untouc
     await p.js(`document.querySelector("[data-ap-send-link]").click(), true`);
     await p.until(`/503/.test(document.querySelector("[data-ap-set-status]").textContent)`, "the refusal said");
     await new Promise((r) => setTimeout(r, 1600));
-    assert.match(await p.js(`document.querySelector("[data-ap-set-status]").textContent`), /The office said no while setting the sheet \(503\): the sheet names can't be read just now/);
+    assert.match(await p.js(`document.querySelector("[data-ap-set-status]").textContent`), /The office tripped while setting the sheet \(503\): the sheet names can't be read just now/);
     assert.equal(await p.js(`document.querySelector("#ap-sheet-name").value`), "Vex", "the typed name survives (no reload)");
     // an over-long name on the upload: said before any bytes travel
     const uploads = office.uploads;
