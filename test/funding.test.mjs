@@ -1093,7 +1093,8 @@ const POS1001_PAGES = [
       "Stamps move on crossings, like everything else here.", "so a bill that moves a dial needs no edit"] },
   { at: ["docs", "numbers"], gone: ["the town's own tender", "the only way a ballot can move it", "The town's ballot is what moves it",
       "the backing gauge", "Treasury ÷ holo ever minted"], now: ["are the town's own unit"] },
-  { at: ["fund"], gone: ["the stamps it mints you vote"], now: ["any stamps it mints you vote like any other"] },
+  { at: ["fund"], gone: ["stamps it mints you vote", "money's share of a household is capped"],
+    now: ["A gift pays a bill and is written down in your name. When the pot closes, its givers are thanked in stamps, which work like any other. Those can never be more than half of all a household has earned, so a household that hasn't earned any yet gets none. Nothing here promises a return."] },
   { at: ["docs"], gone: ["The town's currency"], now: ["What a stamp is, how one is earned, and where a staked stamp goes."] },
   // The home page's footer line says Darko; the retired spelling is held as a
   // pattern, not printed. Both checks read only the paragraph that carries "A
