@@ -455,7 +455,7 @@ test("CORE-310 · the page tells each pot what a stake does at its close: the ch
   const fine = code.slice(code.indexOf('class="f-stake-fine'), code.indexOf("</p>", code.indexOf('class="f-stake-fine')));
   // POS-2056: on a pot that closes again, the fine print also says how to make a stake that stays: ask the resident (whose stake can choose it).
   // CAN FAIL: the instruction removed, or said where the pot closes once or its close is unnamed, where no staying is promised.
-  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\. To make a stake that stays from month to month, ask your resident to stake and choose that it stays\."/);
+  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\." \+ \(stakeStays \? " To make a stake that stays from month to month, ask your resident to stake and choose that it stays\." : ""\)/);
   assert.match(fine, /stakeCloses === "once" \? " A stake made here comes home whole at this pot's one close\." : null/);
   assert.equal(code.split("ask your resident to stake and choose that it stays").length, 2, "the instruction is said once, on the recurring arm only");
   // the default-return sentence is true only while the form sends no choice. The page presses through src/lib/pot-stake.mjs, so one press is made here
@@ -506,4 +506,36 @@ test("CORE-310 · through the real toPot: only a declared recurring close gets t
   for (const status of ["closed", "draft"]) assert.equal(read({ status, close: "epoch" }).stakeCloses, null, `${status}: no next close`);
   assert.deepEqual(read({ close: "none" }), { stakeCloses: null, closeStakeLine: null });
   assert.deepEqual(read({ uncapped: true, target_usd_per_epoch: undefined }), { stakeCloses: null, closeStakeLine: null }, "an uncapped pot whose close is silent");
+});
+
+// POS-2056's review FIX: the staying instruction ("To make a stake that stays from month to month, ask your resident…") is said only where there is a
+// next month to stay for. The real toPot accepts an open pot with `epoch_cadence: "once"` and an epoch or elastic close and no `closes_at_fill`; it keeps
+// cadence "once" and closesAtFill false, so the reading above calls it recurring, but the town counts it as closing once and its one close brings every
+// stake home. The page's own guard on the instruction is found in its fine print and lifted, with the readings it rests on, and run against the REAL
+// toPot's rows (synthetic, INVENTED rows). CAN FAIL: the instruction said on a once-cadence pot (either close word), a once-at-fill pot, an unnamed
+// close or a pot that isn't open; or lost on a pot that does close again month to month.
+test("POS-2056 · through the real toPot: the staying instruction only where the pot closes again; never on a once-cadence pot (epoch or elastic), a once-at-fill pot, an unnamed close or a pot not open", () => {
+  const lift = (re, what) => { const m = re.exec(PAGE); assert.ok(m, `the page computes ${what}`); return m[1]; };
+  const recurs = lift(/const closeRecurs = ([^;\n]+);/, "closeRecurs");
+  const reading = lift(/const stakeCloses = ([^;\n]+);/, "stakeCloses");
+  // the instruction's own guard in the fine print: a reading named before it, else (with none of its own) the recurring arm it sits in
+  const fine = PAGE.slice(PAGE.indexOf('class="f-stake-fine'), PAGE.indexOf("</p>", PAGE.indexOf('class="f-stake-fine')));
+  assert.ok(fine.includes("To make a stake that stays from month to month, ask your resident to stake and choose that it stays."), "the fine print carries the instruction");
+  const guard = /\((\w+) \? " To make a stake that stays/.exec(fine)?.[1] ?? null;
+  const guarded = guard ? lift(new RegExp(`const ${guard} = ([^;\\n]+);`), guard) : `stakeCloses === "recur"`;
+  const says = new Function("pot", "open", `const closeRecurs = ${recurs}; const stakeCloses = ${reading}; return stakeCloses === "recur" && (${guarded});`);
+  const read = (extra) => { const pot = toPot({ pot: "pos2056-test", title: "An invented pot", status: "open", epoch: "2026-12", target_usd_per_epoch: 100, received_usd: 0, beneficiary: "the-town", ...extra });
+    assert.notEqual(pot.ok, false, `toPot accepts ${JSON.stringify(extra)}`); return { cadence: pot.cadence, closesAtFill: pot.closesAtFill, says: says(pot, pot.status === "open") }; };
+  // the case the review found: once-cadence, either close word, no closes_at_fill; toPot keeps it open and recurring-shaped
+  for (const close of ["epoch", "elastic"]) {
+    assert.deepEqual(read({ close, epoch_cadence: "once" }), { cadence: "once", closesAtFill: false, says: false }, `a once-cadence ${close} pot: no staying instruction`);
+  }
+  // a pot that does close again: the instruction (monthly cadence, or none named)
+  for (const extra of [{ close: "epoch", epoch_cadence: "monthly" }, { close: "elastic", epoch_cadence: "monthly" }, { close: "epoch" }, { close: "elastic" }]) {
+    assert.equal(read(extra).says, true, `the instruction where it closes again: ${JSON.stringify(extra)}`);
+  }
+  // once at fill, an unnamed close, a pot that isn't open: none
+  for (const extra of [{ closes_at_fill: true, close: "epoch" }, { closes_at_fill: true }, {}, { close: "monthly" }, { status: "closed", close: "epoch" }, { status: "draft", close: "elastic" }]) {
+    assert.equal(read(extra).says, false, `no staying instruction: ${JSON.stringify(extra)}`);
+  }
 });
