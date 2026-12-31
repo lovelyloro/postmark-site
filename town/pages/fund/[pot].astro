@@ -163,6 +163,8 @@ const retired = isRetired(pot);
 // It keys on the close WORD, never `pot.closes`, which is the row's shape only (funding.mjs § toPot): a target-backed pot with no close word reads
 // closes: true and close: null, and nothing in its record says it closes again (CORE-310's review).
 // The stake form below sends no choice (household { do: "stake", args: { from, pot, stamps } }), so a stake made here comes home at the next close.
+// On a pot that closes again, its fine print also says where the choice is made (POS-2056): a resident's own stake can choose that it stays (the
+// door's `keep: "stay"`), so a household that wants that asks its resident; it is said for a new stake, not for changing one already made.
 const closeRecurs = pot.close === "epoch" || pot.close === "elastic";
 const stakeCloses = !open ? null : pot.closesAtFill ? "once" : closeRecurs ? "recur" : null;
 // the fine print's close arm, what its close does with the stakes, by the same word: a once-only pot's one return, an epoch pot's choice, and for a
@@ -621,7 +623,7 @@ const stakeFaces = JSON.stringify(publicFaces(residents.map((r) => r.handle)));
           <p class="f-stake-fine f-dim">
             A stake clips to what the resident holds liquid and never bounces for that; the answer says
             exactly what applied.{stakeCloses === "recur"
-              ? " A stake made here makes no choice, so it comes home whole at the next close. No act takes staked stamps out of a pot by hand."
+              ? " A stake made here makes no choice, so it comes home whole at the next close. No act takes staked stamps out of a pot by hand. To make a stake that stays from month to month, ask your resident to stake and choose that it stays."
               : stakeCloses === "once" ? " A stake made here comes home whole at this pot's one close." : null}
           </p>
         </form>

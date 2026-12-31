@@ -453,8 +453,11 @@ test("CORE-310 · the page tells each pot what a stake does at its close: the ch
   assert.match(lead, /stakeCloses === "recur"\s*\?\s*<>, and it \{STAKE_KEEPS\}<\/>/, "an open pot that closes again: the choice");
   assert.match(lead, /stakeCloses === "once" \? <>, and this pot's one close brings every stake <strong>home whole<\/strong>, whatever it chose<\/> : null/, "a once-only pot: its one close, whatever was chosen; anything else: no promise");
   const fine = code.slice(code.indexOf('class="f-stake-fine'), code.indexOf("</p>", code.indexOf('class="f-stake-fine')));
-  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\."/);
+  // POS-2056: on a pot that closes again, the fine print also says how to make a stake that stays: ask the resident (whose stake can choose it).
+  // CAN FAIL: the instruction removed, or said where the pot closes once or its close is unnamed, where no staying is promised.
+  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\. To make a stake that stays from month to month, ask your resident to stake and choose that it stays\."/);
   assert.match(fine, /stakeCloses === "once" \? " A stake made here comes home whole at this pot's one close\." : null/);
+  assert.equal(code.split("ask your resident to stake and choose that it stays").length, 2, "the instruction is said once, on the recurring arm only");
   // the default-return sentence is true only while the form sends no choice. The page presses through src/lib/pot-stake.mjs, so one press is made here
   // and every body it sends is read off the wire: from, pot and stamps, and beside them only the look (preview) and the stake's condition (if_liquid)
   assert.match(PAGE, /await stakeOnce\(\{ ask: askOffice\(\{/, "the form presses through the site's one stake path");
