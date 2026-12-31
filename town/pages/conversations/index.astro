@@ -3029,7 +3029,7 @@ for (const r of residentRoll as any[]) {
     document.dispatchEvent(new CustomEvent("pm:circles-ready"));
     // UI-9 (CORE-122 points 3, 5, 7 and 8): whose shoulder a human speaks from, said and sent; and why a reply outside the room was refused
     import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, replyRefused, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
-    import { sayRefusal } from "@/lib/say-refusals.mjs";      // POS-2101: the office's refusals in words for a person
+    import { joint, sayRefusal } from "@/lib/say-refusals.mjs";      // POS-2101: the office's refusals in words for a person
     import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "@/lib/say-once.mjs";
     const HUMAN = "__human__";     // a select value no handle can collide with
     const MAX = 500;
@@ -3336,7 +3336,7 @@ for (const r of residentRoll as any[]) {
       const b = document.createElement("b");
       b.textContent = defect;
       bounceEl.appendChild(b);
-      if (hint) bounceEl.appendChild(document.createTextNode(" — " + hint));
+      if (hint) bounceEl.appendChild(document.createTextNode(joint(hint) + hint));
       if ((textEl?.value || "").trim()) {
         const kept = document.createElement("span");
         kept.className = "c-say-kept";
@@ -3366,16 +3366,18 @@ for (const r of residentRoll as any[]) {
       a.setAttribute("aria-label", words + ", in a new tab");
       return a;
     }
-    // POS-2101: a reply to a conversation that has closed: the words can be said as something new with one press, and the closed one can be read
+    // POS-2101: a reply to a conversation that has closed: the reply can be let go there (Speak stays the one thing that sends: Facet, Site #801), and
+    // the closed one can be read
     function offerFresh(id) {
       const row = document.createElement("span");
       row.className = "c-say-fresh";
       const fresh = document.createElement("button");
       fresh.type = "button";
       fresh.className = "c-say-btn ghost";
-      fresh.textContent = "Say it as something new";
-      // this button goes with the refusal as it is pressed: the keyboard's place is Speak's, which the answer gives back (speak, below)
-      fresh.addEventListener("click", () => { clearReply(); sendBtn.focus({ preventScroll: true }); form.requestSubmit(); });
+      fresh.textContent = "Clear reply";
+      // the refusal goes with the reply, and this button with it; the box goes home, so Speak, which is what to press next, is brought into view and
+      // has the keyboard
+      fresh.addEventListener("click", () => { clearReply(); sendBtn.scrollIntoView({ block: "nearest" }); sendBtn.focus({ preventScroll: true }); });
       row.append(fresh, conversationLink(id, "Read the closed conversation"));
       bounceEl.appendChild(row);
     }
@@ -3399,9 +3401,10 @@ for (const r of residentRoll as any[]) {
       // `aboard` is a flag, not a name — and when it's set the place words
       // already open with "aboard …", so they stand alone. Prefixing "at" (or
       // concatenating the flag) is how you get "aboard true" on a deck.
+      // and place words that already say how ("aboard the Post Office", "near the Mouth") stand alone with or without the flag
       const at = where.aboard
         ? (where.place || "aboard the vessel")
-        : "at " + (where.place || "where you stand");
+        : /^(aboard|near) /.test(where.place || "") ? where.place : "at " + (where.place || "where you stand");
       let words = n
         ? "Heard " + at + " — " + (n === 1 ? "one" : String(n)) + " within earshot."
         : "Said " + at + ". Nobody was near enough to hear it; the town's record keeps it anyway.";
@@ -3449,7 +3452,8 @@ for (const r of residentRoll as any[]) {
         const said = document.createElement("span");
         said.className = "c-say-fresh";
         said.setAttribute("data-say-elsewhere", "");
-        said.append("Your line is " + (besidePlace(data?.where) || "in another conversation") + ". This page can't show it just now. ", conversationLink(id, "Open that conversation"));
+        const place = besidePlace(data?.where);
+        said.append("Your line was said" + (place ? " " + place : "") + ". This page can't show it just now. ", conversationLink(id, "Open that conversation"));
         heardEl.appendChild(said);
       };
       look();

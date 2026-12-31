@@ -96,6 +96,7 @@ function office(method, path, body, opts) {
     if (env && env.read) return [200, { read: env.read, terms: null }];
     if (opts.refuse === "room" && env?.args?.reply_to) return [422, { error: "bounce", code: 422, defect: OUT_OF_ROOM, hint: "reply from where that conversation can hear you" }];
     if (opts.refuse === "closed") return [422, { error: "bounce", code: 422, defect: "say 71001 is in a conversation that has closed", hint: "that conversation has closed, and a reply cannot reopen it. Say it fresh, with no reply_to, and it starts or joins a conversation where you are. The closed one is still there to read: say { circle: 71001 }" }];
+    if (opts.refuse === "long") return [422, { error: "bounce", code: 422, defect: "that is 700 characters; a voice carries at most 500", hint: "speech, not letters — anything longer wants household { do: \"send\" }, which reaches the whole world" }];
     if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
     // a say whose answer never gets back, and the office's retry key: a spent key answers with the first say's receipt (`result`, the apex's wrapper)
     // (`hold`, a promise by the line's words, keeps that say's answer until the test lets it go)
@@ -453,6 +454,12 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
       assert.equal(await p.evalJs(`${Q.said}.textContent.trim()`), "That conversation has closed. It can still be read, but not answered: clear the reply to say this as something new.");
       assert.equal(await p.evalJs(`${Q.line}.value`), "Over here, by the reeds.", "the draft came back");
       await p.shot(`${vp.name}-box-conversation-closed`);
+      // and advice the page gives itself is in the line that is drawn, not only in a hint nobody sees (Facet, Site #801)
+      p.opts.refuse = "long";
+      await p.press(Q.line, "the chat line");
+      await p.key("Enter", "Enter", 13);
+      await p.until(`${Q.said}?.textContent.includes("700 characters")`, "too long");
+      assert.equal(await p.evalJs(`${Q.said}.textContent.trim()`), "That is 700 characters, and a line carries at most 500 — make it shorter, or send it as a letter, which can be longer.");
     } finally { await p.close(); }
   });
 

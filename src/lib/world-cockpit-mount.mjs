@@ -31,7 +31,7 @@ import { orientingHandle } from "./world-cockpit-door.mjs";
 // default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
 import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
 import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome, sayReply } from "./say-once.mjs";
-import { sayRefusal } from "./say-refusals.mjs"; // POS-2101: a refused line, in words for a person
+import { joint, sayRefusal } from "./say-refusals.mjs"; // POS-2101: a refused line, in words for a person
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -4210,10 +4210,10 @@ export function mountCockpit(o) {
   const unsureSaid = (words) => ({ ok: false, text: [SAY_WORDS.unsureVerdict, SAY_WORDS.unsure, SAY_WORDS.againByEnter, ...(words ? [`(The door's answer: ${words})`] : [])].join(" ") });
 
   /** POS-2101: a refused line, in words for a person (say-refusals.mjs): no field's name, no braces. The chat line draws a note's `text` alone, so what to do
-   *  about a closed conversation is in it. */
+   *  is in it wherever the advice is the page's own. */
   const refusedSaid = (answer, status) => {
     const w = sayRefusal(answer, status);
-    return { ok: false, text: w.closed ? `${w.defect}. It can still be read, but not answered: clear the reply to say this as something new.` : w.defect, hint: w.hint };
+    return { ok: false, text: w.closed ? `${w.defect}. It can still be read, but not answered: clear the reply to say this as something new.` : w.ours ? w.defect + joint(w.hint) + w.hint : w.defect, hint: w.hint };
   };
 
   /** Sends the act and paints its answer. Answers true when a spoken line did not land, or may not have: the chat line brings its words back. */

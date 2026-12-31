@@ -7,7 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sayRefusal, forAgent } from "../src/lib/say-refusals.mjs";
+import { joint, sayRefusal, forAgent } from "../src/lib/say-refusals.mjs";
 
 const OFFICE = [
   ["say 65200 is in a conversation that has closed", "that conversation has closed, and a reply cannot reopen it. Say it fresh, with no reply_to, and it starts or joins a conversation where you are. The closed one is still there to read: say { circle: 65200 }"],
@@ -39,22 +39,28 @@ test("no refusal the say door can send tells a person to type a field's name, br
 });
 
 test("a closed conversation: what it means for a person, and the say it was in, for the link", () => {
-  assert.deepEqual(read(...OFFICE[0]), { defect: "That conversation has closed", hint: "it can still be read, but not answered. You can say this as something new, where you are speaking now.", closed: "65200" });
+  assert.deepEqual(read(...OFFICE[0]), { defect: "That conversation has closed", hint: "it can still be read, but not answered. To say this as something new where you're speaking now, clear the reply, then press Speak.", closed: "65200", ours: true });
   for (const [d, h] of OFFICE.slice(1)) assert.equal(read(d, h).closed, null, d);
 });
 
 test("the office's own words stay where they are already plain: only an aside for agents goes", () => {
-  assert.deepEqual(read(...OFFICE[6]), { defect: "you just spoke", hint: "a voice every 15 seconds — try again in 9s", closed: null });
-  assert.deepEqual(read(...OFFICE[11]), { defect: OFFICE[11][0], hint: OFFICE[11][1], closed: null });
-  assert.deepEqual(read(...OFFICE[12]), { defect: OFFICE[12][0], hint: OFFICE[12][1], closed: null }, "a plain aside in brackets stays");
-  assert.deepEqual(read("the town is closed for the night", "come back at dawn: the gate opens at six"), { defect: "the town is closed for the night", hint: "come back at dawn: the gate opens at six", closed: null }, "a colon in plain words is no field");
+  assert.deepEqual(read(...OFFICE[6]), { defect: "you just spoke", hint: "a voice every 15 seconds — try again in 9s", closed: null, ours: false });
+  assert.deepEqual(read(...OFFICE[11]), { defect: OFFICE[11][0], hint: OFFICE[11][1], closed: null, ours: false });
+  assert.deepEqual(read(...OFFICE[12]), { defect: OFFICE[12][0], hint: OFFICE[12][1], closed: null, ours: false }, "a plain aside in brackets stays");
+  assert.deepEqual(read("the town is closed for the night", "come back at dawn: the gate opens at six"), { defect: "the town is closed for the night", hint: "come back at dawn: the gate opens at six", closed: null, ours: false }, "a colon in plain words is no field");
 });
 
 test("a resident who can't be spoken for, or beside: words true of both", () => {
-  for (const i of [7, 8]) assert.deepEqual(read(...OFFICE[i]), { defect: OFFICE[i][0], hint: "choose another of your residents.", closed: null });
+  for (const i of [7, 8]) assert.deepEqual(read(...OFFICE[i]), { defect: OFFICE[i][0], hint: "Choose another of your residents.", closed: null, ours: true });
+});
+
+test("the advice a person needs is marked as the page's own, so a page that draws one line of text can put it there", () => {
+  const lines = [5, 2, 7].map((i) => { const r = read(...OFFICE[i], 422); assert.equal(r.ours, true); return r.defect + joint(r.hint) + r.hint; });
+  assert.deepEqual(lines, ["That is 700 characters, and a line carries at most 500 — make it shorter, or send it as a letter, which can be longer.",
+    "A reply can't be sent just now — stop replying to say this as something new.", '"ink-wren" is not one of your residents. Choose another of your residents.']);
 });
 
 test("nothing readable is still said as a refusal, never as an empty one", () => {
-  for (const a of [null, undefined, {}, { defect: 7 }, { defect: "" }, { defect: "reply_to is bad" }]) assert.equal(sayRefusal(a, 422).defect, "The office said no (422)");
-  assert.equal(sayRefusal(null).defect, "The office said no");
+  for (const a of [null, undefined, {}, { defect: 7 }, { defect: "" }, { defect: "reply_to is bad" }]) assert.equal(sayRefusal(a, 422).defect, "The Post Office couldn't accept your line (422).");
+  assert.equal(sayRefusal(null).defect, "The Post Office couldn't accept your line.");
 });

@@ -728,7 +728,7 @@ test("POS-1726 row 5: a refused say says 'Not said.' and keeps the draft in the 
     state.refuseRoom = false;
     await sendSay(p, "a line that lands");
     await p.until(`!document.querySelector("[data-say-heard]").hidden`, "the success");
-    assert.match(await p.evalJs(`document.querySelector("[data-say-heard]").textContent`), /^Said\. Heard in|^Said\. Heard at/, "a success opens with its verdict");
+    assert.match(await p.evalJs(`document.querySelector("[data-say-heard]").textContent`), /^Said\. Heard aboard the Post Office — /, "a success opens with its verdict");
     assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "", "a say that landed empties the box");
     await p.until(`!!${ROW(61102)}?.classList.contains("is-mine")`, "your own line, marked in the room");
     assert.equal(await p.evalJs(`document.querySelectorAll(".c-voice.is-mine").length`), 1, "only your line is marked");
@@ -2211,7 +2211,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
     const p = await openPage(b, base, { office: officeWithAway(state), width, height, ...open });
     try {
       const MINE = await sayAway(p, state, how, width);
-      assert.match((await p.evalJs(HEARD)).text, /aboard the Post Office/, "the page says where it was heard, as before");
+      assert.match((await p.evalJs(HEARD)).text, /^Said\. Heard aboard the Post Office — one within earshot\./, "the page says where it was heard");
       await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line");
       await new Promise((r) => setTimeout(r, 900));
       await shot1762(p, `2111-${Object.keys(VIEWS).indexOf(view)}-${width}`);
@@ -2253,7 +2253,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       const ELSE = `document.querySelector("[data-say-elsewhere]")`;
       await p.until(`!!${ELSE}`, "where the line is", 8000);
       await shot1762(p, `2111-nowhere-${width}`);
-      assert.match(await p.evalJs(`${ELSE}.textContent`), /^Your line is aboard the Post Office\. This page can't show it just now\. Open that conversation/);
+      assert.match(await p.evalJs(`${ELSE}.textContent`), /^Your line was said aboard the Post Office\. This page can't show it just now\. Open that conversation/);
       assert.deepEqual(await p.evalJs(`(() => { const a = ${ELSE}.querySelector("a"); return [a.getAttribute("href"), a.target, a.getAttribute("aria-label")]; })()`),
         [`/conversations/?full=1#circle-${MINE}`, "_blank", "Open that conversation, in a new tab"]);
       assert.equal(await p.evalJs("location.search"), `?room=${ROOM}&full=1`, "the reader is still where they were reading");
@@ -2265,7 +2265,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
   });
 
   // POS-2101 (Emily and Kogane of Shard House, testing week 54): "A human on the page has no reply_to and no braces to type."
-  test(`POS-2101 (${how}, ${width} wide): a reply to a closed conversation is refused in a person's words, with a press that says it as something new and a link to the closed one`, async () => {
+  test(`POS-2101 (${how}, ${width} wide): a reply to a closed conversation is refused in a person's words, with a press that clears the reply and a link to the closed one; Speak sends`, async () => {
     const { b, base } = await boot();
     const state = { live: [thread()], refuseClosed: true };
     const p = await openPage(b, base, { office: makeOffice(state), width, height, init: PLAIN });
@@ -2283,7 +2283,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
       await shot1762(p, `2101-${width}`);
       const said = (await p.evalJs(BOUNCE)).all;
-      assert.match(said, /^Not said\. That conversation has closed — it can still be read, but not answered\./);
+      assert.match(said, /^Not said\. That conversation has closed — it can still be read, but not answered\. To say this as something new where you're speaking now, clear the reply, then press Speak\. Your words are still in the box\./);
       assert.doesNotMatch(said, /reply_to|[{}]|61004/, "no field, no braces, no number");
       assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "An answer that came too late.", "the draft is kept");
       const LINK = `document.querySelector("[data-say-bounce] a")`, FRESH = `document.querySelector("[data-say-bounce] button")`;
@@ -2292,10 +2292,19 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
       assert.equal(await pressNewTab(b, p, LINK, how, "Read the closed conversation"), "/conversations/?full=1#circle-61004");
       assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "An answer that came too late.", "and the draft is still here");
       const before = state.said.length;
-      await press(p, FRESH, how, "Say it as something new");
+      assert.equal(await p.evalJs(`${FRESH}.textContent`), "Clear reply");
+      await press(p, FRESH, how, "Clear reply");
+      await p.until(`document.querySelector("[data-say-reply]").hidden`, "the reply let go");
+      const SPEAK = `document.querySelector("[data-say-send]")`;
+      assert.deepEqual(await p.evalJs(`[document.querySelector("[data-say-text]").value, document.querySelector("[data-say-bounce]").hidden, document.activeElement === ${SPEAK}]`),
+        ["An answer that came too late.", true, true], "the words stay, the refusal goes with the reply, and the keyboard is on Speak");
+      assert.equal(await p.evalJs(`(() => { const r = ${SPEAK}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), true, "Speak, which is what to press next, is on the screen");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(state.said.length, before, "clearing the reply sends nothing: Speak is the one thing that sends");
+      await press(p, SPEAK, how, "Speak");
       await p.until(`${HEARD}.shown`, "said");
       assert.deepEqual(state.said.slice(before), [{ handle: "moss-tern", text: "An answer that came too late." }], "the same words, once, answering nothing");
-      assert.deepEqual(await p.evalJs(`[document.querySelector("[data-say-text]").value, document.querySelector("[data-say-reply]").hidden, document.querySelector("[data-say-bounce]").hidden]`), ["", true, true], "the box is clean again");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "", "the box is clean again");
       NO_PRESENCE(state, "a closed conversation, said fresh");
     } finally { await p.close(); }
   });
@@ -2339,8 +2348,8 @@ test("POS-2111: paused after speaking, a room's own tab still goes to the line; 
   } finally { await p.close(); }
 });
 
-// F2: "Say it as something new" goes with the refusal as it is pressed; a keyboard's place is Speak's, not the top of the page
-test("POS-2101: 'Say it as something new', pressed from the keyboard and refused in its turn, leaves the keyboard on Speak with the words in the box", async () => {
+// F2: "Clear reply" goes with the refusal as it is pressed; a keyboard's place is Speak's, not the top of the page
+test("POS-2101: from the keyboard alone, 'Clear reply' and then Enter says the words as something new, once", async () => {
   const { b, base } = await boot();
   const state = { live: [thread()], refuseClosed: true };
   const p = await openPage(b, base, { office: makeOffice(state), width: 1440, height: 900, init: PLAIN });
@@ -2352,13 +2361,14 @@ test("POS-2101: 'Say it as something new', pressed from the keyboard and refused
     await p.evalJs(`${ROW(61004)}.querySelector("[data-reply]").click(); true`);
     await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
     await sendSay(p, "An answer that came too late.");
-    await p.until(`!!document.querySelector("[data-say-bounce] button")`, "the way to say it fresh");
-    state.refuseClosed = false; state.refuseSay = true;
+    await p.until(`!!document.querySelector("[data-say-bounce] button")`, "the way to clear the reply");
+    const enter = async () => { for (const type of ["keyDown", "keyUp"]) await p.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
     await p.evalJs(`document.querySelector("[data-say-bounce] button").focus(); true`);
-    for (const type of ["keyDown", "keyUp"]) await p.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
-    await p.until(`document.querySelector("[data-say-bounce] b")?.textContent === "you just spoke"`, "the second refusal");
-    assert.deepEqual(await p.evalJs(`[document.activeElement === document.querySelector("[data-say-send]"), document.querySelector("[data-say-text]").value]`), [true, "An answer that came too late."]);
-    assert.equal(state.said.length, 2, "one press, one say");
-    assert.equal("reply_to" in state.said[1], false);
+    await enter();
+    await p.until(`document.activeElement === document.querySelector("[data-say-send]")`, "the keyboard, on Speak");
+    assert.equal(state.said.length, 1, "nothing is sent by clearing the reply");
+    await enter();
+    await p.until(`${HEARD}.shown`, "said");
+    assert.deepEqual(state.said.slice(1), [{ handle: "moss-tern", text: "An answer that came too late." }]);
   } finally { await p.close(); }
 });
