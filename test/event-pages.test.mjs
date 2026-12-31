@@ -1953,6 +1953,19 @@ test("BUILT · IN A BROWSER: a host's announcement stays in the box when the off
   } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
 
+test("BUILT · IN A BROWSER: with the office's reads down from the start, the built notices keep whose they are beside the host's new words", async () => {
+  const built = [...ANNOUNCED[LIVE]].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).map((a) => `From the ${a.office === true ? "office" : "host"}: ${a.text}`);
+  assert.ok(built.some((r) => r.startsWith("From the office")) && built.some((r) => r.startsWith("From the host")), "control: both kinds are built in");
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
+  const p = await HOSTED(b, base, LIVE, { cal: () => [503, {}], act: (x) => [200, announceAnswer(x, built.length + 1, "2026-12-01T12:00:00.000Z")] });
+  try {
+    await p.until(shown(`document.querySelector("[data-host-text]")`), "the host's box");
+    await p.evalJs(`document.querySelector("[data-host-text]").value = "one"; true`); await p.press("[data-host-send]");
+    await p.until(`(${ANN}).rows.length === ${built.length + 1}`, "the new one");
+    assert.deepEqual(await p.evalJs(ANN), { rows: ["From the host: one", ...built], none: "" }, "CAN FAIL: each under its own name");
+  } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
 test("BUILT · IN A BROWSER: acts in a row, with reads that are behind or fail: every announcement once, the office's notice never lost, and a gap said", async () => {
   const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
   const A = { at: "2026-11-17T12:00:00.000Z", text: "First words (invented)" }, SHIFT = { at: "2026-11-18T12:00:00.000Z", text: "The office: the time moved (invented).", office: true };
