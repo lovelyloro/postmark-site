@@ -445,3 +445,54 @@ test("POS-1034 · main() writes town_index_as_of into the build.json the sentine
   try { main(["node", "build-stamp.mjs", "--out", out], { env: { PUBLIC_CHANNEL: "release", BUILD_CODE_REF: "r", BUILD_TOWN_DATA_SHA: "b", BUILD_TOWN_SHA: "c".repeat(40), BUILD_CROSSING: "7", BUILD_TOWN_INDEX_AS_OF: INDEX }, exec: () => "a".repeat(40), now: () => new Date(AT), root }); } finally { console.log = realLog; }
   assert.equal(JSON.parse(readFileSync(out, "utf8")).town_index_as_of, INDEX);
 });
+
+// ── the replay's spoken words (POS-2084) ────────────────────────────────────
+//
+// A replay frame says `words_left_out` where its build published it without the words people spoke. Previews and dev are built that
+// way on purpose. The live site isn't, so a release build that did it says so in `problems`, which the office's sentinel rings on.
+function builtReplay(frames, { channel = "release", problems = [] } = {}) {
+  const root = writeManifestAt(mkdtempSync(join(tmpdir(), "build-stamp-words-")), problems);
+  const out = join(root, "dist-town", "build.json"), dir = join(root, "dist-town", "world-engine", "replay");
+  mkdirSync(frames ? dir : join(root, "dist-town"), { recursive: true });
+  for (const [name, body] of Object.entries(frames ?? {})) writeFileSync(join(dir, name), typeof body === "string" ? body : JSON.stringify(body));
+  const real = console.log;
+  console.log = () => {};
+  try { main(["node", "build-stamp.mjs", "--out", out], { env: { PUBLIC_CHANNEL: channel }, exec: () => "a".repeat(40), now: () => new Date(AT), root }); }
+  finally { console.log = real; }
+  return JSON.parse(readFileSync(out, "utf8"));
+}
+const WHOLE = { crossing: 1, voices: [{ handle: "ash", said: "an invented line" }] };
+const BARE = { crossing: 2, voices: [{ handle: "ash", said: null }], words_left_out: true };
+const INDEX_FILE = { crossings: [{ n: 1 }, { n: 2 }] };
+
+test("a release whose replay leaves spoken words out says so in problems, counted, with no crossing named", () => {
+  assert.deepEqual(builtReplay({ "index.json": INDEX_FILE, "1.json": WHOLE, "2.json": BARE }).problems,
+    ["replay: 1 of 2 crossings published without the words people spoke"]);
+  assert.deepEqual(builtReplay({ "index.json": INDEX_FILE, "2.json": BARE }, { problems: ["another thing"] }).problems,
+    ["replay: 1 of 1 crossings published without the words people spoke", "another thing"], "ahead of what the fetch could not get: the sentinel shows three");
+});
+
+test("a release whose replay holds its words has no such problem, even where a line speaks of the mark itself", () => {
+  const talk = { crossing: 3, voices: [{ handle: "ash", said: '"words_left_out":true' }] };
+  const s = builtReplay({ "index.json": INDEX_FILE, "1.json": WHOLE, "3.json": talk });
+  assert.deepEqual(s.problems, []);
+  assert.equal(s.notes.some((n) => /replay/.test(n)), false);
+});
+
+test("previews and dev leave the words out on purpose: no problem there", () => {
+  assert.deepEqual(builtReplay({ "2.json": BARE }, { channel: "snapshot" }).problems, []);
+});
+
+test("it is said even where the manifest's own list could not be read, and that note stands beside it", () => {
+  const s = builtReplay({ "2.json": BARE }, { problems: "not a list" });
+  assert.deepEqual(s.problems, ["replay: 1 of 1 crossings published without the words people spoke"]);
+  assert.ok(s.notes.some((n) => /problems/.test(n)));
+});
+
+test("replay frames that can't be looked at are a note, never a clean answer; a build with no replay has nothing to say", () => {
+  const broken = builtReplay({ "1.json": WHOLE, "2.json": "{" });
+  assert.deepEqual(broken.problems, []);
+  assert.ok(broken.notes.some((n) => /replay/.test(n)));
+  const none = builtReplay(null);
+  assert.deepEqual([none.problems, none.notes.some((n) => /replay/.test(n))], [[], false]);
+});

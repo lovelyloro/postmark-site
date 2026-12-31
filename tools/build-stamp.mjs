@@ -92,7 +92,7 @@
 // comparing `world_sha` against the world repo's settlement tags — the check
 // that was done by hand that night.
 
-import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, writeFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -107,7 +107,7 @@ export const SCHEMA = 1;
  * wrong is worse than one that admits it cannot say, because the watcher
  * downstream believes it.
  */
-export function composeStamp({ channel, codeSha, codeRef, townDataSha, townSha, crossing, townIndexAsOf = null, builtAt, world = null, worldRef = null, problems = null, settlement = null }) {
+export function composeStamp({ channel, codeSha, codeRef, townDataSha, townSha, crossing, townIndexAsOf = null, builtAt, world = null, worldRef = null, problems = null, settlement = null, wordsLeftOut = null }) {
   const notes = [];
   const lane = channel === "release" || channel === "snapshot" ? channel : null;
   if (!lane) notes.push("PUBLIC_CHANNEL was not release or snapshot, so the lane is unknown");
@@ -196,6 +196,13 @@ export function composeStamp({ channel, codeSha, codeRef, townDataSha, townSha, 
   if (settlement && !settled) notes.push(`this build baked no settlement's World${settlement?.note ? ` (${settlement.note})` : ""} — the World it serves is the pinned package's fold, not a settlement`);
   if (!Array.isArray(problems)) notes.push("this build could not read the town manifest's `problems` list (public/atelier/postmark/data/index.json), so the stamp cannot say what the fetch failed to get — a reader must treat that as unread, never as clean");
 
+  // ── THE REPLAY'S SPOKEN WORDS (POS-2084) ──────────────────────────────────
+  // Previews and dev publish the replay without the words people spoke, on purpose. The live site never means to, so a release that did is a problem.
+  // No crossing is named: this file is public.
+  const said = [];
+  if (lane === "release" && wordsLeftOut?.bare > 0) said.push(`replay: ${wordsLeftOut.bare} of ${wordsLeftOut.frames} crossings published without the words people spoke`);
+  if (lane === "release" && wordsLeftOut?.unread) notes.push("this build could not read every replay frame it publishes, so the stamp cannot say whether spoken words were left out");
+
   return {
     schema: SCHEMA,
     channel: lane,
@@ -238,7 +245,8 @@ export function composeStamp({ channel, codeSha, codeRef, townDataSha, townSha, 
     // `null` is NOT `[]`, for the same reason every other unknown on this stamp
     // is a null with a note: a stamp that says "no problems" because it failed
     // to look is the false all-clear this whole file exists to refuse.
-    problems: Array.isArray(problems) ? problems : null,
+    // What the replay left out (above) comes first, since the sentinel shows three, and is said even where the list could not be read.
+    problems: Array.isArray(problems) ? [...said, ...problems] : said.length ? said : null,
     notes,
   };
 }
@@ -303,8 +311,23 @@ export function readSettlement({ root = process.cwd(), read = (p) => readFileSyn
   } catch { return { settlement: null, digest: null, note: "the baked World could not be read" }; }
 }
 
+/**
+ * The replay frames this build publishes, counted: `{ frames, bare, unread }`, `bare` being those that say `words_left_out`
+ * (town/scripts/replay-record.mjs). Null where the build has no replay. `dist` is the built site, the folder the stamp is written into.
+ */
+export function readWordsLeftOut(dist) {
+  const dir = join(dist, "world-engine", "replay");
+  if (!existsSync(dir)) return null;
+  const out = { frames: 0, bare: 0, unread: false };
+  for (const name of readdirSync(dir).filter((f) => /^\d+\.json$/.test(f))) {
+    out.frames += 1;
+    try { if (JSON.parse(readFileSync(join(dir, name), "utf8")).words_left_out) out.bare += 1; } catch { out.unread = true; }
+  }
+  return out;
+}
+
 /** Read what the build knows, tolerating every failure as a null-plus-note. */
-export function gather({ env = process.env, exec = execFileSync, now = () => new Date(), root = process.cwd(), read } = {}) {
+export function gather({ env = process.env, exec = execFileSync, now = () => new Date(), root = process.cwd(), read, dist = null } = {}) {
   let codeSha = null;
   try { codeSha = String(exec("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim() || null; } catch { codeSha = null; }
   // BUILD_CROSSING arrives as a string from the environment and must survive
@@ -327,13 +350,14 @@ export function gather({ env = process.env, exec = execFileSync, now = () => new
     worldRef: env.BUILD_WORLD_REF ?? null,
     problems: readProblems(read ? { root, read } : { root }),
     settlement: readSettlement(read ? { root, read } : { root }),
+    wordsLeftOut: dist ? readWordsLeftOut(dist) : null,
   });
 }
 
 export function main(argv = process.argv, deps = {}) {
   const i = argv.indexOf("--out");
   const out = i > -1 ? argv[i + 1] : "dist-town/build.json";
-  const stamp = gather(deps);
+  const stamp = gather({ dist: dirname(out), ...deps });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(stamp, null, 2) + "\n");
   console.log(`build-stamp: ${out} — ${stamp.channel ?? "unknown lane"}, code ${String(stamp.code_sha).slice(0, 8)} (${stamp.code_ref ?? "?"}), town data ${String(stamp.town_data_sha).slice(0, 8)}, world ${String(stamp.world_sha).slice(0, 8)} (${stamp.world_ref ?? "no tag named"}), settlement ${stamp.world_settlement ?? "none baked"}, problems ${stamp.problems === null ? "unread" : stamp.problems.length}`);

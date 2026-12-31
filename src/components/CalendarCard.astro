@@ -30,6 +30,7 @@ import {
 } from "@/lib/calendar.mjs";
 import ResidentMention from "@/components/ResidentMention.astro";
 import { linkedText } from "@/lib/text-links.mjs";
+import { GUEST_LIST_READ } from "@/lib/rsvp.mjs";
 
 interface Props {
   event: any;
@@ -43,8 +44,10 @@ interface Props {
   past?: boolean;
   /** calendar.json's as_of: the instant the "starts in" count was read at */
   asOf?: string | null;
+  /** when the office read THIS event's guest list (the event page's `readAt`, which may be older than the calendar's `asOf`); null when unknown */
+  guestsAsOf?: string | null;
 }
-const { event: e, roll, full = false, past = false, asOf = null } = Astro.props;
+const { event: e, roll, full = false, past = false, asOf = null, guestsAsOf = null } = Astro.props;
 const place = placeOf(e.place);
 const href = eventHref(e.id);
 const phase = PHASE_WORDS[e.phase] ?? e.phase;
@@ -118,6 +121,14 @@ const times = [
         : <p class="soft" data-guests-none>{e.cancelled ? EVENT_WORDS.guests.cancelledNone : EVENT_WORDS.guests.none}</p>}
     </section>
   )}
+  {/* where the names run out: this list is the build's, so a name may be missing or still here (rsvp.mjs § GUEST_LIST_READ) */}
+  {full && !past && (
+    <p class="cal-guests-read" data-guests-read>
+      {guestsAsOf
+        ? <>{GUEST_LIST_READ.asOf}{" "}<time datetime={guestsAsOf} title={`${guestsAsOf} (UTC)`} data-local>{utcText(guestsAsOf)}</time>.</>
+        : GUEST_LIST_READ.unknown}{" "}{GUEST_LIST_READ.later}
+    </p>
+  )}
   {/* the event page's compact who-was-there, under the RSVPs (CORE-177): the page fills it from the office's participants */}
   <slot name="attendance" />
 </article>
@@ -174,4 +185,5 @@ const times = [
   .cal-revised { color: var(--pm-ink-soft); font-size: 0.85em; }
   .cal-rsvp-list h2 { font-size: 1.05em; margin: 1.2em 0 0.4em; }
   .cal-rsvp-list ul { margin: 0; padding-left: 1.2em; }
+  .cal-guests-read { margin: 0.5em 0 0; color: var(--pm-ink-soft); font-size: 0.85rem; line-height: 1.5; }
 </style>

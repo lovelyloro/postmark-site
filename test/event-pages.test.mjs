@@ -1330,6 +1330,95 @@ for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
   });
 }
 
+// ── WHY THE TWO GUEST LISTS CAN DIFFER, SAID AFTER A REFRESH TOO (CrimsonLace, Testing week 54, item 7; Facet's scope on #766) ─────────────
+// "Who is coming" is the build's; "Already on the guest list" is the office's now. The receipt said so once and a refresh took it away. The built
+// list now ends with a line saying when it was read. Every event, resident and answer here is INVENTED. GUESTS_READ_SHOTS (a directory) saves each
+// refreshed state's whole frame before the assertions judge it, so the same run at the base gives the before pictures.
+const guestsRead = (html) => /<p class="cal-guests-read"[^>]*>([\s\S]*?)<\/p>/.exec(html ?? "")?.[1] ?? "";
+const sentence = (html) => html.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const READ_AT_CAL = "This list and the RSVP count are as of Sat 14 Nov, 21:00 UTC. RSVPs made or taken back after that may not show here until the site is rebuilt.";
+
+test("BUILT · the guest list says when it was read, at its own end, on an open, a running and a cancelled event still to end; an ended event, which draws no list, says nothing", () => {
+  for (const id of [COMING, C_OPEN, C_OLD]) {
+    const html = eventHtml(id), line = guestsRead(html);
+    assert.equal(sentence(line), READ_AT_CAL, `${id}: the calendar's read, one space between each part`);
+    assert.match(line, new RegExp(`<time datetime="${CAL.as_of.replace(/\./g, "\\.")}"[^>]*data-local`), `${id}: the reader's own zone rewrites it, like every other time`);
+    assert.equal(html.split("data-guests-read").length - 1, 1, `${id}: said once`);
+    assert.ok(html.indexOf("cal-rsvp-list") < html.indexOf("data-guests-read") && html.indexOf("data-guests-read") < html.indexOf("</article>"), `${id}: in the card, after the names`);
+    assert.doesNotMatch(html.slice(html.indexOf("data-guests-read"), html.indexOf("data-guests-read") + 60), /hidden|aria-live/, `${id}: there from the start, announced by nothing`);
+  }
+  // the list a page draws can be its OWN one-event read, not the calendar's (calendar.mjs § eventForPage), so the line says that read's time, the footer's
+  const live = eventHtml(LIVE), foot = /data-read-at="([^"]+)"/.exec(live)?.[1] ?? null;
+  const at = /<time datetime="([^"]+)"/.exec(guestsRead(live))?.[1] ?? null;
+  assert.equal(at, foot, "the same instant as the page's footer");
+  // read at an unknown time: it still says the list is older than the page, and names no time
+  assert.equal(at === null, sentence(guestsRead(live)).startsWith(RSVP.GUEST_LIST_READ?.unknown), "no instant is made up");
+  assert.ok(sentence(guestsRead(live)).endsWith(String(RSVP.GUEST_LIST_READ?.later)));
+  for (const id of [SUPPER, C_GONE]) if (!eventHtml(id).includes("cal-rsvp-list")) assert.equal(guestsRead(eventHtml(id)), "", `${id}: no list, no line`);
+  assert.equal(eventHtml(SUPPER).includes("cal-rsvp-list"), false, "control: the ended supper draws no list");
+  assert.doesNotMatch(Object.values(RSVP.GUEST_LIST_READ ?? { none: "minute" }).join(" "), /\bminutes?\b|\bhours?\b|\bwill\b|\bnext\b/, "no wait is promised, and no build is promised to carry it");
+});
+
+for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+  test(`BUILT · IN A BROWSER (${width}): after an RSVP and a refresh, and after a take-back and a refresh, the guest list that hasn't caught up still says why`, async () => {
+    const chrome = findChrome();
+    assert.ok(chrome, "no Chrome/Chromium was found: set CHROME_BIN (this fails rather than skips)");
+    const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`;
+    const b = await launch(chrome);
+    const DIR = process.env.GUESTS_READ_SHOTS;
+    const SHOWN = `(() => { const e = document.querySelector("[data-guests-read]"); return e && e.getClientRects().length ? e.textContent.replace(/\\s+/g, " ").trim() : ""; })()`;
+    const LISTED = `(document.querySelector("[data-rsvp-listed]")?.textContent ?? "").replace(/\\s+/g, " ").trim()`;
+    const NAMES = `(document.querySelector(".cal-rsvp-list")?.textContent ?? "").replace(/\\s+/g, " ").trim()`;
+    const RECEIPT = shown(`document.querySelector("[data-rsvp-receipt]")`);
+    const again = async (p) => { await p.evalJs(`window.__old = true; location.reload(); true`); await p.until(`!window.__old && document.readyState === "complete" && !document.querySelector("time[data-local]")?.textContent.includes("UTC (")`, "the refreshed page"); };
+    const seen = {};
+    try {
+      // the office is stateful; the built list never changes, as between two builds
+      for (const [name, id, start] of [["joined", COMING, []], ["joined-running", LIVE, [...eventOf(LIVE).rsvps.residents]], ["taken-back", C_OPEN, [C_GUEST]]]) {
+        const state = { on: [...start] }, joins = name !== "taken-back", me = joins ? "late-guest-test" : C_GUEST;
+        const office = (path, request) => {
+          if (path === "/api/me") return [200, { handles: [me] }];
+          if (path === `/api/calendar/${id}`) return [200, { event: { ...eventOf(id), rsvps: { total: state.on.length, residents: [...state.on] } } }];
+          if (path === "/api/household" && request.method === "POST") {
+            const { args } = JSON.parse(request.postData || "null");
+            state.on = args.withdraw ? state.on.filter((h) => h !== args.handle) : [...state.on, args.handle];
+            return [200, { did: "rsvp", result: { event: args.event, handle: args.handle, ...(args.withdraw ? { withdrawn: true } : { harness: null }), receipt: "recorded (invented)" } }];
+          }
+          return null;
+        };
+        const p = await openEvent(b, base, id, { width, height, mobile, token: C_TOKEN, office });
+        try {
+          const act = joins ? '[data-rsvp-form] button[type="submit"]' : "[data-rsvp-leave-btns] button";
+          await p.until(shown(`document.querySelector(${JSON.stringify(act)})`), "the act's button");
+          await p.press(act);
+          await p.until(`${RECEIPT} && document.querySelector("[data-rsvp-receipt]").dataset.kind === "recorded"`, "the receipt");
+          await again(p);
+          if (joins) await p.until(`${LISTED}.includes(${JSON.stringify(me)})`, "the office's list, now");
+          else await p.until(`performance.getEntriesByName(location.origin + "/api/calendar/${id}").length > 0`, "the office's list read");
+          await new Promise((r) => setTimeout(r, 300));
+          if (DIR) await p.shot(join(DIR, `refreshed-${name}-${width}.png`));
+          seen[name] = { receipt: await p.evalJs(RECEIPT), listed: await p.evalJs(LISTED), names: await p.evalJs(NAMES), line: await p.evalJs(SHOWN), fits: await p.evalJs(`document.documentElement.scrollWidth <= window.innerWidth`) };
+        } finally { await p.close(); }
+      }
+      // controls: the receipt is gone, and the two lists really do disagree, each its own way
+      assert.deepEqual(Object.values(seen).map((s) => s.receipt), [false, false, false], "control: the refresh took the receipt");
+      for (const k of ["joined", "joined-running"]) {
+        assert.equal(seen[k].listed, "Already on the guest list: late-guest-test");
+        assert.equal(seen[k].names.includes("late-guest-test"), false, `control: ${k}: the built list doesn't have them yet`);
+      }
+      assert.match(seen.joined.names, /No one has RSVPed yet/, "control: the hardest one, an empty list beside somebody who is on it");
+      assert.match(seen["joined-running"].names, /walker-test/, "control: a list with names, read at an unknown time");
+      assert.equal(seen["taken-back"].listed, "", "control: the office's list no longer has them");
+      assert.ok(seen["taken-back"].names.includes(C_GUEST), "control: the built list still does");
+      // CAN FAIL (at the base): nothing on the refreshed page says why
+      for (const [name, s] of Object.entries(seen)) {
+        assert.ok(s.line.startsWith(name === "joined-running" ? "This list and the RSVP count were read before the site's last build." : "This list and the RSVP count are as of ") && s.line.endsWith("RSVPs made or taken back after that may not show here until the site is rebuilt."), `${name}: the refreshed page says why the lists can differ (${JSON.stringify(s.line)})`);
+        assert.equal(s.fits, true, `${name}: nothing runs off the side`);
+      }
+    } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+  });
+}
+
 // ── POS-1722 · WHO IS ALREADY ON THE LIST, AND WHAT EACH TAKE-BACK BUTTON IS CALLED (Kogane and Emily, week 52's K3) ────────────────────────
 // The built page of an event still to come, at 1440 and 390, for an INVENTED household of two (one with a face, one without), signed in with an
 // invented token that only this file's office answers. The office here is stateful: a take-back takes the resident off its list. POS1722_SHOTS (a

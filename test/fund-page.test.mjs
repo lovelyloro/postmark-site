@@ -6,6 +6,7 @@
 // true or false in the source, and both are the kind of thing a well-meaning
 // copy edit silently breaks.
 
+import { askOffice, refusalOf, stakeOf, stakeOnce } from "../src/lib/pot-stake.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -179,8 +180,11 @@ test("the consent line sits ABOVE the address, and the full terms below it", () 
   // <em>stake, vote and pay</em>." and this asserted only "stake, vote and
   // pay". A gift mints stamps only if the town staked on the pot, so the line
   // now says "any stamps the close mints", and this asserts the whole sentence.)
-  assert.ok(consent.includes("Any stamps the close mints for it <em>stake, vote and pay</em>."),
+  // (CORE-354, after CORE-347: stamps stop moving between households after the noon UTC crossing on 31 December 2026, and the pots close
+  // on the 1st, so stamps a close still to come mints can never pay another household. The line says they stake and vote, and stops.)
+  assert.ok(consent.includes("Any stamps the close mints for it <em>stake and vote</em>."),
     "the consent line says what any stamps the close mints actually do");
+  assert.doesNotMatch(consent, /pay another household|and pay<|31 December/, "and never that they can pay: they come after the last crossing that carries a payment");
   assert.equal(consent.includes("The stamps it mints"), false,
     "and no longer says every gift mints stamps");
   // AMENDED 2026-10-02 (Wright's visual review of #213): the lead drops "money's
@@ -318,13 +322,14 @@ test('"never closes" is a claim the page may only make when the town said it', (
   // the same branch as the standing box would read green on both assertions
   // above while still telling an unsaid pot that nothing ever mints back. The
   // block moved into the fine print (2026-08-26) and grew the elastic arm the
-  // market's card gave up -- FOUR arms now, and the humble one still last.
+  // market's card gave up; CORE-307 put the retired arm first -- FIVE arms
+  // now, and the humble one still last.
   const law = PAGE.slice(PAGE.indexOf('id="fineprint"'));
   const block = law.slice(0, law.indexOf("</ul>"));
   assert.ok(block.includes('pot.close === "elastic"'),
     "the elastic pot's promise keys on the word, in its own arm");
-  assert.equal((block.match(/\) : /g) ?? []).length, 3,
-    "four arms: elastic, closes, said-never, and has-not-said");
+  assert.equal((block.match(/\) : /g) ?? []).length, 4,
+    "five arms: retired, elastic, closes, said-never, and has-not-said");
   assert.ok(block.indexOf("This one never closes") < block.indexOf("is not in the town's record yet"),
     "and the humble arm is the LAST one — the fallthrough is the honest case, never the claim");
 });
@@ -337,15 +342,14 @@ test("the stake island reads the act's answer inside the household door's envelo
   // success fields at the top level, printed "nothing staked" over a stake that
   // had landed (wright → stake:pot/darko-fund · 200, twice, 2026-09-17 07:45Z),
   // and the founder staked twice. This pins the unwrap and the two reads.
-  const island = PAGE.slice(PAGE.indexOf("var box = document.querySelector(\"[data-stake]\")"));
-  assert.ok(island.length > 0, "the stake island is on the page");
-  assert.ok(island.includes('var a = j.result && typeof j.result === "object" ? j.result : j;'),
-    "the act's answer is read from result when the door wraps it, and from the top level when it does not");
-  for (const field of ["applied", "balance_after", "reason", "mode"])
-    assert.ok(island.includes("a." + field), `${field} is read off the unwrapped answer`);
-  assert.equal(island.includes("Number(j.applied"), false, "and never off the envelope");
+// (The read moved out of the page into src/lib/pot-stake.mjs, so it is run here, not pinned as text.)
+  assert.match(PAGE, /import \{ askBooks, askOffice, onPotOf, stakeOnce, triedKeeper \} from "@\/lib\/pot-stake\.mjs";/, "the stake island reads through it");
+  const answer = (body, status = 200) => ({ ok: status < 300, status, body });
+  const said = { applied: 3, balance_after: 7, reason: null, mode: { says: "comes home whole" } };
+  assert.deepEqual(stakeOf(answer({ did: "stake", result: said })), said, "the act's answer is read from result");
+  assert.equal(stakeOf(answer(said)), null, "and never off the envelope: fields with no envelope are not the office's yes");
   // a bounce stays flat, and is read before any unwrap
-  assert.ok(island.indexOf("j.error") < island.indexOf("var a = j.result"), "the refusal is judged on the envelope, before the unwrap");
+  assert.deepEqual(refusalOf(answer({ error: "bounce", defect: "no", hint: "h", did: "stake" }, 409)), { defect: "no", hint: "h", town: true });
 });
 
 // ── POS-184 · who staked, beside who paid ───────────────────────────────────
@@ -379,8 +383,9 @@ test("POS-184 — the stakers block is gated on NULL, not on emptiness — the d
   // `applied` envelope, 2026-09-17) — a surface stating as fact something it
   // had never actually read.
   // (POS-664 adds one clause between: a funded pot's EMPTY list renders
-  // nothing, since it takes no stakes; the null gate is unchanged.)
-  assert.match(PAGE, /\{stakers !== null && (!\(funded && stakers\.length === 0\) && )?\(/,
+  // nothing, since it takes no stakes; CORE-307 says the same of a retired
+  // one; the null gate is unchanged.)
+  assert.match(PAGE, /\{stakers !== null && !\(\(funded \|\| retired\) && stakers\.length === 0\) && \(/,
     "the section renders only when the emission actually carried the field");
   assert.match(PAGE, /stakers\.length === 0 \? \(/,
     "and an emitted empty list gets its own sentence, never a bare heading");
@@ -429,4 +434,108 @@ test("POS-1946: a pot's page points an agent at that pot's own read, by the name
   assert.ok(line, "the page's agent pointer");
   const filled = line.replace(/\$\{pot\.(\w+)\}/g, (_, field) => row[field]);
   assert.equal(filled, `household { read: "fund", args: { pot: "${row.pot}" } }`);
+});
+
+// CORE-310 (POS-1305; Darko, 2026-12-17: "at stake, let a household decide whether they want to keep the stamp in that pot month to month versus take it
+// back at the month's close"; "we can't let the "take my stamps out" act exist"; "Agreed on both."). Every claim below is about WHICH pot is told WHAT:
+// a pot that closes again tells the household's choice in the reviewed words (EPOCH_CLOSE_SAYS); a once-only pot still says its one close brings every
+// stake home; a pot that is not open, or whose close is unnamed, is promised no next close. "Comes home" itself is not banned: it is true where it is said.
+// CAN FAIL: a recurring pot's page promising that every stake comes home at every close, or a once-only pot's page losing its true final return.
+test("CORE-310 · the page tells each pot what a stake does at its close: the choice where it closes again, the one return where it closes once, nothing promised where it isn't open", async () => {
+  const code = PAGE.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, " ");
+  assert.match(PAGE, /const stakeCloses = !open \? null : pot\.closesAtFill \? "once" : closeRecurs \? "recur" : null;/, "one reading of the pot, made once");
+  assert.ok(PAGE.includes(`const STAKE_KEEPS = "comes home whole at the next close unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";`),
+    "the recurring words are the reviewed ones (EPOCH_CLOSE_SAYS)");
+  // the stake lead, the form's fine print and the empty roll each branch on that reading, and none says the old blanket return
+  for (const gone of ["and it\n          <strong>comes home whole</strong> (", "Stakes come home whole at the close.", "it comes home whole at the close, and it is what sizes the"])
+    assert.equal(code.includes(gone), false, `the blanket return is gone: ${JSON.stringify(gone)}`);
+  const lead = code.slice(code.indexOf('class="f-stake-lead"'), code.indexOf("</p>", code.indexOf('class="f-stake-lead"')));
+  assert.match(lead, /stakeCloses === "recur"\s*\?\s*<>, and it \{STAKE_KEEPS\}<\/>/, "an open pot that closes again: the choice");
+  assert.match(lead, /stakeCloses === "once" \? <>, and this pot's one close brings every stake <strong>home whole<\/strong>, whatever it chose<\/> : null/, "a once-only pot: its one close, whatever was chosen; anything else: no promise");
+  const fine = code.slice(code.indexOf('class="f-stake-fine'), code.indexOf("</p>", code.indexOf('class="f-stake-fine')));
+  // POS-2056: on a pot that closes again, the fine print also says how to make a stake that stays: ask the resident (whose stake can choose it).
+  // CAN FAIL: the instruction removed, or said where the pot closes once or its close is unnamed, where no staying is promised.
+  assert.match(fine, /stakeCloses === "recur"\s*\?\s*" A stake made here makes no choice, so it comes home whole at the next close\. No act takes staked stamps out of a pot by hand\." \+ \(stakeStays \? " To make a stake that stays from month to month, ask your resident to stake and choose that it stays\." : ""\)/);
+  assert.match(fine, /stakeCloses === "once" \? " A stake made here comes home whole at this pot's one close\." : null/);
+  assert.equal(code.split("ask your resident to stake and choose that it stays").length, 2, "the instruction is said once, on the recurring arm only");
+  // the default-return sentence is true only while the form sends no choice. The page presses through src/lib/pot-stake.mjs, so one press is made here
+  // and every body it sends is read off the wire: from, pot and stamps, and beside them only the look (preview) and the stake's condition (if_liquid)
+  assert.match(PAGE, /await stakeOnce\(\{ ask: askOffice\(\{/, "the form presses through the site's one stake path");
+  const sent = [];
+  const fetchImpl = async (_url, init) => {
+    const { do: act, args } = JSON.parse(init.body);
+    sent.push({ act, args });
+    const result = args.preview ? { preview: true, if_liquid: 10, stamps: { you_hold: { liquid: 10, staked: 0 }, this_act: { stamps: 3 } } } : { applied: 3, balance_after: 7 };
+    return { ok: true, status: 200, json: async () => ({ did: "stake", result }) };
+  };
+  const pressed = await stakeOnce({ ask: askOffice({ base: "https://office.test", token: "invented", fetchImpl }), from: "ada-test", pot: "an-invented-pot", title: "An invented pot", n: 3 });
+  assert.equal(pressed.applied, 3, "the press staked");
+  assert.deepEqual(sent, [
+    { act: "stake", args: { from: "ada-test", pot: "an-invented-pot", stamps: 3, preview: true } },
+    { act: "stake", args: { from: "ada-test", pot: "an-invented-pot", stamps: 3, if_liquid: 10 } },
+  ], "the form sends no choice, so a stake made here comes home at the next close");
+  // the close kinds in the fine print: a pot that carries forward and an epoch pot say the choice; a once-only pot keeps its one return
+  const kinds = code.slice(code.indexOf('pot.close === "elastic" ? ('), code.indexOf('pot.close === "none" ? ('));
+  assert.ok(kinds.includes("every stake comes home whole unless its household chose, when it staked, to keep it in the pot from close to close (from January 2027's close; no choice means it comes home)"), "a pot that carries forward");
+  assert.ok(kinds.includes("{closeStakeLine ? `; ${closeStakeLine}` : \"\"}"), "the epoch/fill arm says the page's one close-stake line, or nothing");
+});
+
+// CORE-310's review FIX: the words key on the DECLARED close, never the row's shape. `toPot` reads a target-backed pot with no close word (absent, blank
+// or one the site doesn't know) as closes: true and close: null; nothing in its record says it closes again, so it is told no choice and no next close.
+// The page's OWN expressions are lifted from its source and run against the REAL toPot's rows (synthetic, INVENTED rows; no shipped pot or data).
+// CAN FAIL: a pot whose close word is unnamed told the recurring choice or a next close; an epoch, elastic or once-only pot losing its own words.
+test("CORE-310 · through the real toPot: only a declared recurring close gets the choice; an unnamed close, a closed or uncapped-silent pot is promised nothing; once-only keeps its one return", () => {
+  const lift = (re, what) => { const m = re.exec(PAGE); assert.ok(m, `the page computes ${what}`); return m[1]; };
+  const recurs = lift(/const closeRecurs = ([^;\n]+);/, "closeRecurs");
+  const reading = lift(/const stakeCloses = ([^;\n]+);/, "stakeCloses");
+  const line = lift(/const closeStakeLine = ([\s\S]*?\n\s*: null);/, "closeStakeLine");
+  const page = new Function("pot", "open", `const closeRecurs = ${recurs}; return { stakeCloses: ${reading}, closeStakeLine: ${line} };`);
+  const read = (extra) => { const pot = toPot({ pot: "core310-test", title: "An invented pot", status: "open", epoch: "2026-12", target_usd_per_epoch: 100, received_usd: 0, beneficiary: "the-town", ...extra });
+    assert.notEqual(pot.ok, false, `toPot accepts ${JSON.stringify(extra)}`); return page(pot, pot.status === "open"); };
+  const CHOICE = "every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month (from January 2027's close; no choice means it comes home)";
+  // the case the review found: a target-backed open pot whose close word is absent, blank or unknown reads closes: true, and is promised nothing
+  for (const unnamed of [{}, { close: "" }, { close: "   " }, { close: "monthly" }]) {
+    assert.deepEqual(read(unnamed), { stakeCloses: null, closeStakeLine: null }, `no choice and no next close for ${JSON.stringify(unnamed)}`);
+  }
+  // a declared recurring close: the choice, the epoch's fine print saying it; an elastic pot's choice is its own arm's (it carries forward)
+  assert.deepEqual(read({ close: "epoch" }), { stakeCloses: "recur", closeStakeLine: CHOICE });
+  assert.deepEqual(read({ close: "elastic" }), { stakeCloses: "recur", closeStakeLine: null });
+  // a once-only pot keeps its one return, whatever its close word says
+  for (const close of [undefined, "epoch"]) assert.deepEqual(read({ closes_at_fill: true, close }), { stakeCloses: "once", closeStakeLine: "the stakes themselves come home whole" });
+  // a pot that isn't open is promised no next close; one that never closes, and an uncapped one with no close word, are promised nothing
+  for (const status of ["closed", "draft"]) assert.equal(read({ status, close: "epoch" }).stakeCloses, null, `${status}: no next close`);
+  assert.deepEqual(read({ close: "none" }), { stakeCloses: null, closeStakeLine: null });
+  assert.deepEqual(read({ uncapped: true, target_usd_per_epoch: undefined }), { stakeCloses: null, closeStakeLine: null }, "an uncapped pot whose close is silent");
+});
+
+// POS-2056's review FIX: the staying instruction ("To make a stake that stays from month to month, ask your resident…") is said only where there is a
+// next month to stay for. The real toPot accepts an open pot with `epoch_cadence: "once"` and an epoch or elastic close and no `closes_at_fill`; it keeps
+// cadence "once" and closesAtFill false, so the reading above calls it recurring, but the town counts it as closing once and its one close brings every
+// stake home. The page's own guard on the instruction is found in its fine print and lifted, with the readings it rests on, and run against the REAL
+// toPot's rows (synthetic, INVENTED rows). CAN FAIL: the instruction said on a once-cadence pot (either close word), a once-at-fill pot, an unnamed
+// close or a pot that isn't open; or lost on a pot that does close again month to month.
+test("POS-2056 · through the real toPot: the staying instruction only where the pot closes again; never on a once-cadence pot (epoch or elastic), a once-at-fill pot, an unnamed close or a pot not open", () => {
+  const lift = (re, what) => { const m = re.exec(PAGE); assert.ok(m, `the page computes ${what}`); return m[1]; };
+  const recurs = lift(/const closeRecurs = ([^;\n]+);/, "closeRecurs");
+  const reading = lift(/const stakeCloses = ([^;\n]+);/, "stakeCloses");
+  // the instruction's own guard in the fine print: a reading named before it, else (with none of its own) the recurring arm it sits in
+  const fine = PAGE.slice(PAGE.indexOf('class="f-stake-fine'), PAGE.indexOf("</p>", PAGE.indexOf('class="f-stake-fine')));
+  assert.ok(fine.includes("To make a stake that stays from month to month, ask your resident to stake and choose that it stays."), "the fine print carries the instruction");
+  const guard = /\((\w+) \? " To make a stake that stays/.exec(fine)?.[1] ?? null;
+  const guarded = guard ? lift(new RegExp(`const ${guard} = ([^;\\n]+);`), guard) : `stakeCloses === "recur"`;
+  const says = new Function("pot", "open", `const closeRecurs = ${recurs}; const stakeCloses = ${reading}; return stakeCloses === "recur" && (${guarded});`);
+  const read = (extra) => { const pot = toPot({ pot: "pos2056-test", title: "An invented pot", status: "open", epoch: "2026-12", target_usd_per_epoch: 100, received_usd: 0, beneficiary: "the-town", ...extra });
+    assert.notEqual(pot.ok, false, `toPot accepts ${JSON.stringify(extra)}`); return { cadence: pot.cadence, closesAtFill: pot.closesAtFill, says: says(pot, pot.status === "open") }; };
+  // the case the review found: once-cadence, either close word, no closes_at_fill; toPot keeps it open and recurring-shaped
+  for (const close of ["epoch", "elastic"]) {
+    assert.deepEqual(read({ close, epoch_cadence: "once" }), { cadence: "once", closesAtFill: false, says: false }, `a once-cadence ${close} pot: no staying instruction`);
+  }
+  // a pot that does close again: the instruction (monthly cadence, or none named)
+  for (const extra of [{ close: "epoch", epoch_cadence: "monthly" }, { close: "elastic", epoch_cadence: "monthly" }, { close: "epoch" }, { close: "elastic" }]) {
+    assert.equal(read(extra).says, true, `the instruction where it closes again: ${JSON.stringify(extra)}`);
+  }
+  // once at fill, an unnamed close, a pot that isn't open: none
+  for (const extra of [{ closes_at_fill: true, close: "epoch" }, { closes_at_fill: true }, {}, { close: "monthly" }, { status: "closed", close: "epoch" }, { status: "draft", close: "elastic" }]) {
+    assert.equal(read(extra).says, false, `no staying instruction: ${JSON.stringify(extra)}`);
+  }
 });
