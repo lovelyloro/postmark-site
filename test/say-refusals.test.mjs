@@ -50,6 +50,10 @@ test("the office's own words stay where they are already plain: only an aside fo
   assert.deepEqual(read("the town is closed for the night", "come back at dawn: the gate opens at six"), { defect: "the town is closed for the night", hint: "come back at dawn: the gate opens at six", closed: null }, "a colon in plain words is no field");
 });
 
+test("a resident who can't be spoken for, or beside: words true of both", () => {
+  for (const i of [7, 8]) assert.deepEqual(read(...OFFICE[i]), { defect: OFFICE[i][0], hint: "choose another of your residents.", closed: null });
+});
+
 test("nothing readable is still said as a refusal, never as an empty one", () => {
   for (const a of [null, undefined, {}, { defect: 7 }, { defect: "" }, { defect: "reply_to is bad" }]) assert.equal(sayRefusal(a, 422).defect, "The office said no (422)");
   assert.equal(sayRefusal(null).defect, "The office said no");

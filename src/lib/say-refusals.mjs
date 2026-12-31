@@ -31,7 +31,7 @@ export function sayRefusal(answer, status = null) {
   if (defect === "this office is not keeping say ids, so a reply has nothing to point at")
     return { defect: "A reply can't be sent just now", hint: "stop replying to say this as something new.", closed: null };
   if (/^".+" is not one of your residents$/.test(defect) || /^the world doesn't know where \S+ stands yet$/.test(defect))
-    return { defect, hint: "choose another of your residents to speak beside.", closed: null };
+    return { defect, hint: "choose another of your residents.", closed: null };
   // the office's own words, without an aside for agents ("a voice every 15 seconds — try again in 9s (listening is free: call with no arguments)")
   const kept = hint.replace(/\s*\([^()]*\)/g, (aside) => (forAgent(aside) ? "" : aside));
   return {

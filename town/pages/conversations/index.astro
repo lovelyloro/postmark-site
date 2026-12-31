@@ -1403,6 +1403,7 @@ for (const r of residentRoll as any[]) {
         if (tg && tg.rid === String(t.id) && !tg.cid) return;        // the tab is that room already, and still to be drawn
         var href = FULL ? roomPageHref(t) : "/conversations/";
         try { history.pushState(null, "", href); } catch (e) { location.href = href; return; }
+        if (paused) setPaused(false);        // a paused page paints nothing, so the room moved to would not be drawn; asking to see a line resumes, as speaking does
         syncSelected();
       }
 
@@ -3373,7 +3374,8 @@ for (const r of residentRoll as any[]) {
       fresh.type = "button";
       fresh.className = "c-say-btn ghost";
       fresh.textContent = "Say it as something new";
-      fresh.addEventListener("click", () => { clearReply(); form.requestSubmit(); });
+      // this button goes with the refusal as it is pressed: the keyboard's place is Speak's, which the answer gives back (speak, below)
+      fresh.addEventListener("click", () => { clearReply(); sendBtn.focus({ preventScroll: true }); form.requestSubmit(); });
       row.append(fresh, conversationLink(id, "Read the closed conversation"));
       bounceEl.appendChild(row);
     }

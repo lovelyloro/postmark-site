@@ -2320,3 +2320,45 @@ test(`POS-2111 (${READER_FILE ? "the pinned World reader" : "NO reader"}): in th
     console.log("# reached at " + await p.evalJs("location.pathname + location.search + location.hash"));
   } finally { await p.close(); }
 });
+
+// the independent review of Site #801, F1: a paused page paints nothing, so the tab moved and the old room stayed on the screen
+test("POS-2111: paused after speaking, a room's own tab still goes to the line; asking to see it resumes the page", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const p = await openPage(b, base, { office: officeWithAway(state), width: 1440, height: 900, ...VIEWS["a room's own tab"] });
+  try {
+    const MINE = await sayAway(p, state, "mouse", 1440);
+    const PAUSED = `document.querySelector("[data-pause]").getAttribute("aria-pressed")`;
+    await new Promise((r) => setTimeout(r, 600));                       // the say's own poll has brought the line
+    await press(p, `document.querySelector("[data-pause]")`, "mouse", "Pause updates");
+    await p.until(`${PAUSED} === "true"`, "paused");
+    await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, "mouse", "Show my line");
+    await p.until(`${LINE_SEEN(MINE)}?.on && ${LINE_SEEN(MINE)}.marked`, "THE LINE, on the screen and marked", 3000);
+    assert.equal(await p.evalJs(PAUSED), "false", "the page updates again, as it does after speaking");
+    assert.equal(await p.evalJs(`!!document.querySelector("[data-say-elsewhere]")`), false);
+  } finally { await p.close(); }
+});
+
+// F2: "Say it as something new" goes with the refusal as it is pressed; a keyboard's place is Speak's, not the top of the page
+test("POS-2101: 'Say it as something new', pressed from the keyboard and refused in its turn, leaves the keyboard on Speak with the words in the box", async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()], refuseClosed: true };
+  const p = await openPage(b, base, { office: makeOffice(state), width: 1440, height: 900, init: PLAIN });
+  try {
+    await p.until(SAY, "the speak box");
+    await p.styled();
+    await chooseVoice(p, "moss-tern");
+    await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the line");
+    await p.evalJs(`${ROW(61004)}.querySelector("[data-reply]").click(); true`);
+    await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+    await sendSay(p, "An answer that came too late.");
+    await p.until(`!!document.querySelector("[data-say-bounce] button")`, "the way to say it fresh");
+    state.refuseClosed = false; state.refuseSay = true;
+    await p.evalJs(`document.querySelector("[data-say-bounce] button").focus(); true`);
+    for (const type of ["keyDown", "keyUp"]) await p.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    await p.until(`document.querySelector("[data-say-bounce] b")?.textContent === "you just spoke"`, "the second refusal");
+    assert.deepEqual(await p.evalJs(`[document.activeElement === document.querySelector("[data-say-send]"), document.querySelector("[data-say-text]").value]`), [true, "An answer that came too late."]);
+    assert.equal(state.said.length, 2, "one press, one say");
+    assert.equal("reply_to" in state.said[1], false);
+  } finally { await p.close(); }
+});
