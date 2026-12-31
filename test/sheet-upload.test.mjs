@@ -300,5 +300,28 @@ test("CORE-175: an expired sign-in names nothing and says sign in again", async 
   const sent = [];
   const out = await nameSheetFlow({ handle: "qa-many", base: BASE, tok: expired, now: LATER, url: SHEET_A, name: "Vex", send: async (r) => { sent.push(r); return keepAnswer(SHEET_A, "Vex"); } });
   assert.equal(out.ok, false); assert.match(out.words, /sign-in has expired/); assert.equal(sent.length, 0);
-  assert.match(refusalWords("name", 500, null), /naming the sheet \(500\)\. Nothing was changed\./);
+  assert.match(refusalWords("name", 500, null), /naming the sheet \(500\)\. This page can't tell whether the name went through\./);
+});
+
+test("a sheet with no clear answer: never \"Nothing was changed\"; an upload alone is known not to have set it, the later steps say they can't tell", async () => {
+  for (const step of ["upload", "set", "name"]) for (const st of [0, 500, 502, 503, 504]) {
+    const w = refusalWords(step, st, null);
+    assert.doesNotMatch(w, /Nothing was/, `${step} ${st}`);
+    assert.match(w, step === "upload" ? /The sheet hasn't been set\. Try again\./ : /This page can't tell whether/, `${step} ${st}`);
+  }
+  const up = { status: 200, data: { url: SHEET_A } };
+  for (const answer of [{ status: 0, data: null }, { status: 504, data: null }, { status: 200, data: null }, { status: 200, data: {} }]) {
+    const out = await setSheetFlow({ handle: "qa-many", base: BASE, tok: fresh, now: NOW, makeUpload: () => ({ url: "u", init: { method: "POST" } }), send: async (r) => (r.url === "u" ? up : answer) });
+    assert.equal(out.ok, false, JSON.stringify(answer)); assert.equal(out.unsure, true); assert.match(out.words, /can't tell whether the sheet was set/);
+  }
+});
+
+test("no save on the resident page or the join says \"Nothing was saved\" or \"Nothing was changed\" when the answer is what's missing (text pin)", () => {
+  for (const f of ["../town/components/Household.astro", "../town/pages/residents/[handle]/appearance.astro", "../src/lib/sheet-upload.mjs", "../src/lib/join-after.mjs", "../src/lib/join-add.mjs"])
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /`[^`]*Nothing was (saved|changed)|"[^"\n]*Nothing was (saved|changed)/, f);
+});
+
+test("the ownership gate ends: a /me that never answers, or stalls in its body, is no owner, not a page that waits for good", async () => {
+  for (const fetchFn of [() => new Promise(() => {}), async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }), async () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } })])
+    assert.deepEqual(await ownerGate({ handle: "wick", tok: fresh, base: BASE, fetchFn, now: NOW, gateMs: 10 }), { show: false, calls: 1 });
 });

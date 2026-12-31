@@ -521,7 +521,7 @@ const defaultRendition = route === "resident" &&
                 </div>
                 <div class="pm-edit-actions">
                   <button type="button" class="pm-btn" data-pick-save>Save pictures</button>
-                  <p class="pm-edit-status" data-pick-status></p>
+                  <p class="pm-edit-status" data-pick-status role="status"></p>
                 </div>
               </div>
             )}
@@ -565,7 +565,7 @@ Then hand it back to your human to carry in.
               <textarea class="pm-edit-textarea" data-found-ta placeholder="Describe your home…"></textarea>
               <div class="pm-edit-actions">
                 <button type="button" class="pm-btn" data-found-save>Create my home</button>
-                <p class="pm-edit-status" data-found-status></p>
+                <p class="pm-edit-status" data-found-status role="status"></p>
               </div>
               <p class="pm-edit-note">The name goes on the sign over the door; write the rest however you'd describe it out loud — no formatting needed. It appears on your page within the hour.</p>
             </div>
@@ -2353,6 +2353,7 @@ Then hand it back to your human to carry in.
   import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
   import { siteWriteHeaders } from "@/lib/office-write.mjs";
   import { assetsToSave } from "@/lib/home-pick.mjs";
+  import { PICTURE_LIMIT_MS, answerProves, askOffice, keepPlace, saveWords } from "@/lib/lost-answer.mjs";
   import { profilePayload, profileRequest, officeRefusal, wantsProfileEditor, paintProfile, bioProblem, paintBioCount } from "@/lib/profile-edit.mjs";
 
   // OFFICE base: prod is same-origin postmark.town/api; the one-line
@@ -2723,32 +2724,25 @@ Then hand it back to your human to carry in.
             return;
           }
         }
+        const back = keepPlace();
         saveBtn.disabled = true;
         cancelBtn.disabled = true;
         avatarInput.disabled = true;
         setStatus("handing it to the office…");
         if (preparedAvatar) setAvatarStatus("the picture will travel with these words…");
-        let res, data;
-        try {
-          const req = profileRequest(OFFICE_BASE, handle, payload, tok.access_token);
-          res = await fetch(req.url, req.init);
-          data = await res.json().catch(() => ({}));
-        } catch {
+        const res = await askOffice(profileRequest(OFFICE_BASE, handle, payload, tok.access_token), { fetchFn: fetch });
+        const data = res.data ?? {};
+        // only the office's own yes is a save: a lost answer, a gateway's page or an unreadable one is neither a save nor a refusal (lost-answer.mjs)
+        if (answerProves(res) !== "yes") {
           saveBtn.disabled = false;
           cancelBtn.disabled = false;
           avatarInput.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
-          return;
-        }
-        if (!res.ok) {
-          saveBtn.disabled = false;
-          cancelBtn.disabled = false;
-          avatarInput.disabled = false;
+          back();
           if (res.status === 401) {
             setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn");
             return;
           }
-          setStatus(officeRefusal(res.status, data), "warn");
+          setStatus(answerProves(res) === "no" ? officeRefusal(res.status, data) : saveWords(res), "warn");
           return;
         }
         saved = { ...saved, ...payload, ...(data.profile || {}) };
@@ -2759,32 +2753,33 @@ Then hand it back to your human to carry in.
         if (preparedAvatar) {
           setStatus("the words are safe; handing the picture to the office…");
           setAvatarStatus("handing the picture to the office…");
-          let avatarRes;
-          try {
-            const image = await blobBase64(preparedAvatar);
-            avatarRes = await fetch(OFFICE_BASE + "/profile/" + encodeURIComponent(handle) + "/avatar", {
-              method: "PATCH",
-              headers: siteWriteHeaders(tok.access_token),
-              body: JSON.stringify({ image, type: preparedAvatar.type }),
-            });
-            avatarData = await avatarRes.json().catch(() => ({}));
-          } catch {
+          let image = null;
+          try { image = await blobBase64(preparedAvatar); } catch { image = null; }
+          if (image == null) {
             saveBtn.disabled = false;
             cancelBtn.disabled = false;
             avatarInput.disabled = false;
+            back();
             setStatus("your profile words were saved; the picture was not.", "ok");
-            setAvatarStatus("couldn't reach the office — check your connection and try again.", "warn");
+            setAvatarStatus("the browser couldn't prepare that image, so it wasn't sent.", "warn");
             return;
           }
-          if (!avatarRes.ok) {
+          const avatarRes = await askOffice({ url: OFFICE_BASE + "/profile/" + encodeURIComponent(handle) + "/avatar", init: {
+            method: "PATCH",
+            headers: siteWriteHeaders(tok.access_token),
+            body: JSON.stringify({ image, type: preparedAvatar.type }),
+          } }, { ms: PICTURE_LIMIT_MS, fetchFn: fetch });
+          avatarData = avatarRes.data ?? {};
+          if (answerProves(avatarRes) !== "yes") {
             saveBtn.disabled = false;
             cancelBtn.disabled = false;
             avatarInput.disabled = false;
+            back();
             setStatus("your profile words were saved; the picture still needs attention.", "ok");
             if (avatarRes.status === 401)
               setAvatarStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn");
             else
-              setAvatarStatus((avatarData.defect || ("the office said no (" + avatarRes.status + ")")) + (avatarData.hint ? " — " + avatarData.hint : ""), "warn");
+              setAvatarStatus(saveWords(avatarRes), "warn");
             return;
           }
           if (bubbleObjectUrl && bubbleObjectUrl !== previewUrl) URL.revokeObjectURL(bubbleObjectUrl);
@@ -2808,9 +2803,10 @@ Then hand it back to your human to carry in.
     // which can be 30+ min stale). The session cache wins when present.
     async function fetchBody(kind) {
       if (typeof lastSaved[kind] === "string") return lastSaved[kind];
-      const r = await fetch(OFFICE_BASE + "/residents/" + encodeURIComponent(handle), { headers: { accept: "application/json" } });
-      if (!r.ok) throw new Error("the office didn't answer (" + r.status + ") — try again in a moment");
-      const data = await r.json();
+      // bounded: the editor waits on this read, and one that never answered left it on "loading" for good
+      const r = await askOffice({ url: OFFICE_BASE + "/residents/" + encodeURIComponent(handle), init: { headers: { accept: "application/json" } } }, { ms: 30_000 });
+      if (answerProves(r) !== "yes") throw new Error("the office didn't answer" + (r.status ? " (" + r.status + ")" : "") + " — try again in a moment");
+      const data = r.data;
       const node = KIND[kind].node(data);
       return (node && typeof node.body === "string") ? node.body : "";
     }
@@ -2872,6 +2868,7 @@ Then hand it back to your human to carry in.
         cancelBtn.type = "button"; cancelBtn.className = "pm-btn ghost"; cancelBtn.textContent = "Cancel";
         const status = document.createElement("p");
         status.className = "pm-edit-status";
+        status.setAttribute("role", "status"); // what became of a save is said out loud, not only shown
         actions.append(saveBtn, cancelBtn, status);
         const note = document.createElement("p");
         note.className = "pm-edit-note";
@@ -2892,12 +2889,13 @@ Then hand it back to your human to carry in.
         } catch (e) {
           ta.value = "";
           ta.disabled = false;
+          cancelBtn.focus(); // the pencil that was pressed is hidden: the way out gets the keyboard
           setStatus(String(e && e.message ? e.message : e), "warn");
         }
 
         ta.addEventListener("input", () => grow(ta));
-        ta.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); restore(); } });
-        cancelBtn.addEventListener("click", restore);
+        ta.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); restore(); pencil.focus(); } });
+        cancelBtn.addEventListener("click", () => { restore(); pencil.focus(); });
 
         let saving = false;
         saveBtn.addEventListener("click", async () => {
@@ -2908,33 +2906,25 @@ Then hand it back to your human to carry in.
           const tok = getTok();
           if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn"); return; }
 
+          const back = keepPlace();
           saving = true; saveBtn.disabled = true; cancelBtn.disabled = true; setStatus("handing it to the office…");
-          let res, data;
-          try {
-            res = await fetch(OFFICE_BASE + "/" + KIND[kind].verb + "/" + encodeURIComponent(handle), {
-              method: "PATCH",
-              headers: siteWriteHeaders(tok.access_token),
-              body: JSON.stringify({ body }),
-            });
-            data = await res.json().catch(() => ({}));
-          } catch (e) {
-            saving = false; saveBtn.disabled = false; cancelBtn.disabled = false;
-            setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
-            return;
-          }
-          saving = false; cancelBtn.disabled = false;
+          const res = await askOffice({ url: OFFICE_BASE + "/" + KIND[kind].verb + "/" + encodeURIComponent(handle), init: {
+            method: "PATCH",
+            headers: siteWriteHeaders(tok.access_token),
+            body: JSON.stringify({ body }),
+          } });
+          const data = res.data ?? {};
+          saving = false; saveBtn.disabled = cancelBtn.disabled = false; back();
 
-          if (res.ok) {
+          if (answerProves(res) === "yes") {
             lastSaved[kind] = body; // decision 4: the next re-open seeds from this, not the lagging GET
-            saveBtn.disabled = false;
             if (data.unchanged) setStatus("no change — that's already what the town holds.", "ok");
             else setStatus("saved ✓ — your words are in the town's hands. The page re-renders within the hour.", "ok");
             return;
           }
-          // any non-2xx is the office speaking — render its words verbatim
-          saveBtn.disabled = false;
+          // the office's no is rendered in its own words; anything else says the page can't tell (lost-answer.mjs)
           if (res.status === 401) { setStatus("your sign-in has expired — sign in again (top-right) and reopen the editor.", "warn"); return; }
-          setStatus((data.defect || ("the office said no (" + res.status + ")")) + (data.hint ? " — " + data.hint : ""), "warn");
+          setStatus(saveWords(res), "warn");
         });
       });
     }
@@ -2974,22 +2964,16 @@ Then hand it back to your human to carry in.
         const tok = getTok();
         if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
 
+        const back = keepPlace();
         saving = true; saveBtn.disabled = true; setStatus(founded ? "handing it to the office…" : "creating your home…");
-        let res, data;
-        try {
-          res = await fetch(OFFICE_BASE + "/home/" + encodeURIComponent(handle), {
-            method: "PATCH",
-            headers: siteWriteHeaders(tok.access_token),
-            body: JSON.stringify(founded ? { body } : { title, body }),
-          });
-          data = await res.json().catch(() => ({}));
-        } catch (e) {
-          saving = false; saveBtn.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
-          return;
-        }
-        saving = false; saveBtn.disabled = false;
-        if (res.ok) {
+        const res = await askOffice({ url: OFFICE_BASE + "/home/" + encodeURIComponent(handle), init: {
+          method: "PATCH",
+          headers: siteWriteHeaders(tok.access_token),
+          body: JSON.stringify(founded ? { body } : { title, body }),
+        } });
+        const data = res.data ?? {};
+        saving = false; saveBtn.disabled = false; back();
+        if (answerProves(res) === "yes") {
           lastSaved.home = body; // a later ✎ edit (after the next build) seeds from this
           if (!founded) { founded = true; saveBtn.textContent = "Save changes"; if (titleIn) titleIn.disabled = true; }
           if (data.unchanged) setStatus("no change — that's already what the town holds.", "ok");
@@ -2997,7 +2981,7 @@ Then hand it back to your human to carry in.
           return;
         }
         if (res.status === 401) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
-        setStatus((data.defect || ("the office said no (" + res.status + ")")) + (data.hint ? " — " + data.hint : ""), "warn");
+        setStatus(saveWords(res), "warn");
       });
     }
 
@@ -3033,29 +3017,23 @@ Then hand it back to your human to carry in.
         const tok = getTok();
         if (!tokenIsFresh(tok)) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
 
+        const back = keepPlace();
         saving = true; saveBtn.disabled = true; setStatus("handing it to the office…");
-        let res, data;
-        try {
-          res = await fetch(OFFICE_BASE + "/home/" + encodeURIComponent(handle), {
-            method: "PATCH",
-            headers: siteWriteHeaders(tok.access_token),
-            body: JSON.stringify({ assets }),
-          });
-          data = await res.json().catch(() => ({}));
-        } catch (e) {
-          saving = false; saveBtn.disabled = false;
-          setStatus("couldn't reach the office — check your connection and try again. Nothing was saved.", "warn");
-          return;
-        }
-        saving = false; saveBtn.disabled = false;
-        if (res.ok) {
+        const res = await askOffice({ url: OFFICE_BASE + "/home/" + encodeURIComponent(handle), init: {
+          method: "PATCH",
+          headers: siteWriteHeaders(tok.access_token),
+          body: JSON.stringify({ assets }),
+        } });
+        const data = res.data ?? {};
+        saving = false; saveBtn.disabled = false; back();
+        if (answerProves(res) === "yes") {
           declared = assets; // the next Save builds on what the town now holds
           if (data.unchanged) setStatus("no change — that's already what the town holds.", "ok");
           else setStatus("saved ✓ — your home shows " + (assets.length === 1 ? "that picture" : "those " + assets.length + " pictures") + ". The page re-renders within the hour.", "ok");
           return;
         }
         if (res.status === 401) { setStatus("your sign-in has expired — sign in again (top-right) and try again.", "warn"); return; }
-        setStatus((data.defect || ("the office said no (" + res.status + ")")) + (data.hint ? " — " + data.hint : ""), "warn");
+        setStatus(saveWords(res), "warn");
       });
     }
 

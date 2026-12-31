@@ -118,6 +118,15 @@ test("§ 2 a save whose outcome is not known says so: no answer, or a success th
   assert.deepEqual(await save(ok200(async () => ({ hearth: null }))), { ok: true, status: 200, hearth: null });
 });
 
+test("§ 3 a gateway's page, its JSON, a fault in words and a save that never answers are unconfirmed, never \"could not keep that\" (the Key-Swallowing Swallowtail)", async () => {
+  const save = (fetchImpl) => saveHearth({ slug: "ember-lane", id: "ledger", token: "tok", api: "/api", fetchImpl, limitMs: 20 });
+  const office = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
+  const html = async (status) => ({ ok: false, status, json: async () => { throw new Error("html"); } });
+  for (const [why, f] of [["502", () => html(502)], ["504", () => html(504)], ["gateway 403", office(403, { error: "forbidden" })], ["503 in words", office(503, { defect: "the record tripped" })], ["never", () => new Promise(() => {})], ["a stalled body", async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) })]]) {
+    const r = await save(f); assert.deepEqual([r.ok, r.unconfirmed], [false, true], why); assert.match(r.message, /could not be confirmed\. Reload/, why);
+  }
+});
+
 test("§ 3 an unconfirmed save is said as one by the picker: the office's state is not claimed either way, and the shown choice is not moved", async () => {
   const { picker, log } = harness({ result: { ok: false, unconfirmed: true, status: 0, message: UNCONFIRMED_SAVE.noAnswer }, opts: { saved: "ledger" } });
   picker.preview("orchard");

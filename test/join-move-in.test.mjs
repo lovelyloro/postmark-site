@@ -297,7 +297,7 @@ test("the writing desk no longer holds the join form or its POST /residency", ()
   assert.match(DESK, /href="\/join\/move-in\/"/, "the desk's no-address state is a dead end again");
 
   // the letter half is untouched — the desk still sends letters
-  assert.match(DESK, /OFFICE_BASE \+ "\/letters"/, "the desk stopped being able to send a letter");
+  assert.match(DESK, /sendOnce\(\{ letter: payload, ask: askOffice\(wire\)/, "the desk stopped being able to send a letter");
   assert.match(DESK, /function only\(/, "the only\\(\\) machinery went with the form");
   assert.match(DESK, /data-desk-form/, "the letter form left with the join form");
 });
@@ -832,11 +832,11 @@ test("the page marks the door's required fields and shares ONE error slot", () =
   // the send refuses on the first problem across every step, and takes the reader to it, before anything is called
   assert.match(PAGE, /const probs = allProblems\(plan, judged\(v\)\);\s*if \(probs\.length\) return refuse\(probs\[0\]\);[\s\S]*?submitAct\(/,
     "the send no longer checks the card's required pieces and limits before it calls");
-  assert.match(PAGE, /form: \{ read: \(\) => \(\{ args, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args");
+  assert.match(PAGE, /form: \{ read: \(\) => \(\{ args: \{ \.\.\.args, \.\.\.own \}, errors: \[\] \}\) \}/, "the send hands submitAct something other than the plan's args and its own retry key");
 
   // one slot, two speakers — the whole "one look for both": the page's own refusal and the office's both go through showError
   assert.match(PAGE, /function refuse\(p\) \{[\s\S]*?showError\(problemWords\(p\), null\);/, "the page's own refusal no longer uses the one slot");
-  assert.match(PAGE, /if \(!said\.ok\) \{[^\n]*showError\(said\.defect, said\.hint\); \}/, "the office's refusal no longer uses the one slot");
+  assert.match(PAGE, /if \(out\.say !== "in" && out\.say !== "waiting"\) \{[^\n]*showError\(\.\.\.addWords\(out, args\.handle\)\); \}/, "the office's refusal no longer uses the one slot");
   assert.match(PAGE, /data-form-error role="alert"/,
     "the shared error slot no longer announces itself, so a reader stopped on a press is not told");
 
@@ -962,7 +962,7 @@ test("required still rides a titled textarea: the door's three required boxes ca
 // CORE-116: the bare household read the page's tier, `next` and `acts` come from is v1's shape. The connector's default becomes v2's
 // glance (no top-level tier, next or acts), so the page must ask for v1 by name; this fails if the call goes back to bare.
 test("the page's bare household read asks for read_shape v1 by name, so a v2 default cannot change what it reads", () => {
-  const bare = PAGE.match(/bareEntry = await P\.callTool\("household",\s*(\{[^}]*\})\)/);
+  const bare = PAGE.match(/bareEntry = await bounded\(\(\) => P\.callTool\("household",\s*(\{[^}]*\})\)/);
   assert.ok(bare, "the page no longer makes its bare household read through P.callTool(\"household\", {...})");
   assert.match(bare[1], /read_shape:\s*"v1"/, `the bare read is unshaped, so it follows the connector's default: ${bare[1]}`);
   assert.doesNotMatch(PAGE, /callTool\("household",\s*\{\s*\}\)/, "no other household call is left unshaped");
@@ -1026,6 +1026,6 @@ test("an answer without the declaration's schema draws no form: the page says th
   // the page reads the front door, and only when there is no sign-in: a signed-in reader still reads the household door's card
   // (a lapsed token is noted first, so her first line can say it: until 2026-11-27 this pinned the bare `return bootNewHouse();`)
   assert.match(PAGE, /if \(!tokenIsFresh\(tok\)\) \{ lapsed = Boolean\(tok && tok\.access_token\); return bootNewHouse\(\); \}/);
-  assert.match(PAGE, /fetch\(officeBase\(\) \+ "\/join", \{ headers: \{ accept: "application\/json" \} \}\)/);
+  assert.match(PAGE, /fetch\(officeBase\(\) \+ "\/join", \{ headers: \{ accept: "application\/json" \}, signal: AbortSignal\.timeout\(OPEN_LIMIT_MS\) \}\)/);
 });
 
