@@ -60,11 +60,17 @@ export async function sendAct({ base, door, body, token, fetchImpl = globalThis.
 const said = (v) => typeof v === "string" && v.trim() !== "";
 const plainObject = (v) => (v && typeof v === "object" ? v : null);
 
+/** What the office puts on a refusal of its own: its doors', and its rate limit's. */
+const OFFICE_NO = Object.freeze(["bounce", "rate"]);
+
 /**
  * What an answer SAYS, for an act whose receipt the office always words (the event page's: rsvp, cancel-event, announce, host). `r` is sendAct's.
  *
  *   { say: "yes", result }           a 2xx carrying the act's own `receipt`, flat or inside the household door's `result`
- *   { say: "no", defect, hint }      the office's own readable refusal: a 4xx with its words. It refuses before it writes.
+ *   { say: "no", defect, hint }      the office's own readable refusal: a 4xx with its `defect` and its mark: `error: "bounce"` from its doors, "rate"
+ *                                    from its rate limit. It refuses
+ *                                    before it writes. Any other `error` (a gateway's), a `defect` alone, or a refusal's words on another status
+ *                                    is somebody else's
  *   { say: "unsure", why, defect }   everything else: `silent` (nothing came back), `slow` (given up on), `unreadable` (a body that isn't the
  *                                    office's: a gateway's page, null, {}, another program's JSON), `tripped` (a 5xx in the office's words)
  *
@@ -77,8 +83,8 @@ export function officeSays(r) {
   const defect = said(j?.defect) ? j.defect : said(j?.error) ? j.error : null;
   if (r.status >= 500) return defect ? { say: "unsure", why: "tripped", defect } : { say: "unsure", why: "unreadable" };
   if (!j) return { say: "unsure", why: "unreadable" };
-  if (defect) return { say: "no", defect, hint: said(j.hint) ? j.hint : "" };
+  if (r.status >= 400 && OFFICE_NO.includes(j.error) && said(j.defect)) return { say: "no", defect: j.defect, hint: said(j.hint) ? j.hint : "" };
   const result = plainObject(j.result) ?? j;
-  if (r.ok && said(result.receipt)) return { say: "yes", result };
+  if (r.ok && !defect && said(result.receipt)) return { say: "yes", result };
   return { say: "unsure", why: "unreadable" };
 }

@@ -209,3 +209,9 @@ test("census (text pin): every office write in the site's pages, components and 
   // every exception still names a live write, so a stale one cannot hide a new write
   for (const x of EXCEPTIONS) assert.ok(found.some((w) => verdict(w) === "exception: " + x.why), `the exception for ${x.why} names a write that is still there`);
 });
+
+test("WHITEFLY · a no is the office's 4xx with its defect: a refusal's words on any other status, or an error word alone, are nobody's no and never a yes", async () => {
+  const { officeSays } = await import("../src/lib/office-write.mjs"); const say = (status, body) => officeSays({ ok: status >= 200 && status < 300, status, body }).say;
+  for (const status of [400, 401, 403, 404, 409, 413, 422, 429, 499]) assert.equal(say(status, { error: status === 429 ? "rate" : "bounce", defect: "no" }), "no", `${status}`);
+  for (const [status, body] of [[200, { error: "x" }], [200, { error: "bounce", defect: "no" }], [200, { defect: "no", receipt: "r" }], [302, { defect: "moved" }], [408, { error: "timeout" }], [403, { message: "blocked" }], [403, { error: "blocked", defect: "blocked at the edge" }], [422, { defect: "no" }], [500, { error: "bounce", defect: "no" }]]) assert.equal(say(status, body), "unsure", `${status} ${JSON.stringify(body)}`);
+});

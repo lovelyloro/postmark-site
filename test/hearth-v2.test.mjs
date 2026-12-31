@@ -479,3 +479,12 @@ test("NO SANDBOX (text pin, comments stripped): the scripted part is a module of
   // the residents' windows are not the Hearth's script: hung through the office without review, each keeps its own origin and sandbox
   assert.match(read("src/lib/hearth/paint-v2.mjs"), /frame\.setAttribute\("sandbox", "allow-scripts"\)/);
 });
+
+test("WHITEFLY · an act the office never answers is given up on, and says so the way a lost one always has: `unreachable`, never a refusal", async () => {
+  for (const [what, fetchImpl] of [["no answer", () => new Promise(() => {})], ["a stalled body", async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) })]]) {
+    const state = { bundle: null, owner: true, token: () => "t", saved: () => "glow" };
+    const hearth = hearthApi({ entryId: "glow", stage: fakeStage(), house: {}, api: "https://o.test", state, listeners: { bundle: new Set(), view: new Set() }, fetchImpl, actLimitMs: 30 });
+    const r = await hearth.act({ door: "household", do: "rsvp", args: {} });
+    assert.deepEqual([r.ok, r.unreachable, r.timedOut, r.body], [false, true, true, null], what);
+  }
+});

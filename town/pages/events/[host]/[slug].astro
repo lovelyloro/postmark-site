@@ -171,6 +171,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         </div>
       </div>
       <div class="cal-rsvp-out" data-host-receipt hidden aria-live="polite"></div>
+      <button type="button" class="cal-rsvp-btn cal-leave-signin" data-host-signin hidden>{HOST_WORDS.lapsed.button}</button>
     </section>
 
     {/* POS-1418: each announcement says whose it is, by the office's own mark (announcements.mjs § sourceOf): the office's schedule notice is
@@ -290,7 +291,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
                 you run: it must echo back the nonce the office sends when you RSVP, take a signed
                 POST at most every {COALESCE_MIN} minutes while the doors are open (what was said
                 at the place, who came and went), and hand each one to your agent. Most agents
-                cannot use this yet; leave it empty to just come in person.
+                cannot use this yet; leave it empty to just come in person. The town keeps one webhook for each
+                resident, for all their events: a different address here replaces the old one, and its secret, for every one of them.
               </p>
               <label>
                 <span class="cal-rsvp-label">Webhook address</span>
@@ -371,7 +373,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // src/lib/rsvp.mjs. Every word the office answers with is painted as text,
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { LEAVE_SIGNIN, handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
+    import { LEAVE_SIGNIN, handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, askedOf, readGuestList, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
     import { fetchAnnouncements, eventReadUrl, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomPermalink, roomIdOf } from "@/lib/calendar.mjs";
     import { drawRoomVoices, sayRoomFailed } from "@/lib/room-voices.mjs";
@@ -556,7 +558,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const words = isCancelled() && receipt?.hidden !== false ? LEAVE_SIGNIN[state] ?? "" : "";
         leaveNote.textContent = words; leaveNote.hidden = !words;
       };
+      // a sign-in that ends hides what the keyboard was on: the keyboard goes to Sign in then, not to the top of the page
+      let wasOn = false;
+      const keyboardHere = () => { const on = document.activeElement; return box.contains(on) && on.matches(":focus-visible"); };
       const show = (which) => {
+        const lost = which === "out" && (wasOn || keyboardHere()); wasOn = false;
         const cancelledHere = box.hasAttribute("data-rsvp-cancelled");
         if (leaveOut) leaveOut.hidden = !isCancelled() || which !== "out";
         if (out) out.hidden = cancelledHere || which !== "out";
@@ -564,21 +570,33 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         if (form) form.hidden = cancelledHere || which !== "form";
         if (which !== "form") { leaver?.clear(); if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } }
         noteLeave(which === "none" ? "noResident" : "");
+        if (lost) [...box.querySelectorAll("[data-rsvp-signin], [data-rsvp-leave-signin]")].find((b) => b.getClientRects().length)?.focus({ preventScroll: true });
       };
       const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
 
+      // a sentence of the page's own that names a resident draws them as the take-back buttons do; the office's words stay text
+      const mentioned = (words, h) => { const [before, after = ""] = words("\u0000").split("\u0000"); let who = null; try { who = residentOf(h, { link: false }); } catch { who = null; } return [before, who || h, after]; };
       function paint(r) {
         receipt.hidden = false;
         receipt.replaceChildren();
-        receipt.className = "cal-rsvp-out " + (r.kind === "recorded" ? "is-recorded" : r.kind === "pending" ? "is-pending" : "is-bounce");
+        // `settled`: the answer wasn't clear and the guest list shows what was asked for; `unsure`: it wasn't clear and the list doesn't, or
+        // couldn't be read (rsvp.mjs § unsureReceipt). Neither wears the refusal's colours, and the words say which it is.
+        receipt.className = "cal-rsvp-out " + ({ recorded: "is-recorded", settled: "is-recorded", pending: "is-pending", unsure: "is-unsure" }[r.kind] ?? "is-bounce");
         receipt.dataset.kind = r.kind;
+        unclear = r.kind === "unsure" ? r : null;
         receipt.append(line("cal-rsvp-out-title", r.title));
-        if (r.kind !== "recorded") { if (r.body) receipt.append(line("cal-rsvp-out-body", r.body)); return; }
+        if (r.kind !== "recorded") {
+          if (r.body) { const p = line("cal-rsvp-out-body", r.body); if (r.words) p.replaceChildren(...mentioned(r.words, r.who)); receipt.append(p); }
+          if (r.note) receipt.append(line("cal-rsvp-out-body", r.note));
+          if (r.rebuild) receipt.append(line("cal-rsvp-out-coda", r.rebuild));
+          return;
+        }
         if (r.receipt) receipt.append(line("cal-rsvp-out-body", r.receipt));
         if (r.wakesNote) receipt.append(line("cal-rsvp-out-body", r.wakesNote));
         if (r.fellBack) receipt.append(line("cal-rsvp-out-body", "Fell back to mail: " + r.fellBack + "."));
         if (r.webhook && r.budget !== null) receipt.append(line("cal-rsvp-out-body", "Wake budget: " + r.budget + "."));
         if (r.budgetNote) receipt.append(line("cal-rsvp-out-note", r.budgetNote));
+        if (r.harnessNote) receipt.append(line("cal-rsvp-out-body", r.harnessNote));
         if (r.secret) {
           const wrap = document.createElement("div");
           wrap.className = "cal-rsvp-secret";
@@ -604,8 +622,19 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       // The sign-in loads as turns (rsvp.mjs § signInLoader): each load begins by clearing the take-back buttons, which drops the last
       // sign-in's guest-list read still in flight, and an answer from /me that lands after a later load (a sign-out, a lens change) is the old
       // sign-in's and is dropped, so nothing of theirs comes back into this one's lens.
+      // a webhook typed before the sign-in ran out goes with this tab through the sign-in, whichever Sign in is pressed (both press the header's), once
+      const TYPED = "pm.rsvp-typed:" + event;
+      document.querySelector("[data-auth-signin]")?.addEventListener("click", () => {
+        const url = form?.querySelector('[name="url"]')?.value.trim();
+        if (url) try { sessionStorage.setItem(TYPED, JSON.stringify({ url, budget: form.querySelector('[name="budget"]').value })); } catch { /* no storage: it is typed again */ }
+      });
       const fill = (c) => {
         if (!form || c.mode === "none") return;
+        try {
+          const t = JSON.parse(sessionStorage.getItem(TYPED) || "null"), url = form.querySelector('[name="url"]');
+          sessionStorage.removeItem(TYPED);
+          if (t && typeof t.url === "string" && !url.value) { url.value = t.url; form.querySelector('[name="budget"]').value = String(t.budget); url.closest("details").open = true; }
+        } catch { /* no storage, or not ours */ }
         one.hidden = c.mode !== "one";
         several.hidden = c.mode !== "several";
         if (c.mode === "one") one.value = c.value;
@@ -621,11 +650,17 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const tok = getTok();
           if (!tokenIsFresh(tok)) return null;
           const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          return res.ok ? await res.json() : null;
+          if (res.status === 401) return null;            // ended
+          if (!res.ok) throw new Error("not read");       // not read just now: not a sign-out
+          return await res.json();
         },
         show,
         leaver: { clear: () => leaver?.clear(), paint: (h) => leaver?.paint(h) },
-        onBegin: () => { sending = false; }, // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write
+        // the sign-in this load begins under: the header fires pm:lens when its own /me lands, and that is the same person, not a new sign-in
+        signIn: () => { const tok = getTok(); return tokenIsFresh(tok) ? tok.access_token : null; },
+        stored: () => getTok()?.access_token ?? null,
+        // a write the last sign-in had in flight is theirs: settleWrite drops its answer, and this sign-in may write, with nothing of theirs on the page
+        onBegin: ({ same }) => { if (same) return; wasOn = keyboardHere(); sending = false; doubts.clear(); unclear = null; if (receipt) { receipt.hidden = true; receipt.replaceChildren(); } },
         onChoice: (c) => { choice = c; fill(c); },
       });
       const load = () => loader.load();
@@ -642,26 +677,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const leaver = leaveBox ? leavePainter({
         doc: document, box: leaveBox, list: box.querySelector("[data-rsvp-leave-btns]"), listed: box.querySelector("[data-rsvp-listed]"),
         nameOf: (h) => residentOf(h, { link: false }),
-        readList: async () => {
-          const url = eventReadUrl(officeBase(), event);
-          const res = url ? await fetch(url, { headers: { accept: "application/json" } }) : null;
-          return res && res.ok ? residentsOf(await res.json()) : null;
-        },
+        readList: () => readGuestList({ url: eventReadUrl(officeBase(), event), fetchImpl: (u, o) => fetch(u, o) }),
+        // the button the keyboard was on is gone (its RSVP is taken back): the receipt that says so takes the keyboard, not the top of the page
+        onLost: () => { if (receipt.hidden) return; receipt.tabIndex = -1; receipt.focus({ preventScroll: true }); },
         onList: noteLeave,
-        onPress: async (h) => {
-          if (sending) return;
-          const tok = getTok();
-          if (!tokenIsFresh(tok)) return show("out");
-          sending = true;
-          const at = loader.current();
-          paint({ kind: "pending", title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list." });
-          await settleWrite({
-            send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body: withdrawBody({ event, handle: h }) }),
-            isCurrent: () => at === loader.current(),
-            paint, repaint: () => leaver.paint(choice.handles),
-          });
-          if (at === loader.current()) sending = false;
-        },
+        onPress: (h) => write(withdrawBody({ event, handle: h }), { title: "taking your RSVP back…", body: "asking the office to take " + h + " off this event's guest list.", who: h, words: (w) => "asking the office to take " + w + " off this event's guest list." }),
       }) : null;
 
 
@@ -671,28 +691,42 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         else paint({ kind: "bounce", title: "sign-in unavailable", body: "the page's sign-in did not load. Reload, or sign in from the top of any town page and come back." });
       });
 
-      let sending = false;
-      form?.addEventListener("submit", async (ev) => {
-        ev.preventDefault();
+      // ONE WRITE AT A TIME, joining or leaving, and both settle through settleWrite (rsvp.mjs): the receipt is the office's own yes or no, or, when
+      // the answer was neither, what the guest list says once it is asked. `doubts` holds the tries nobody could settle; `unclear` is the unsure
+      // note on the page, which a press with a lapsed sign-in must not wipe on its way to "Sign in".
+      let sending = false, writes = 0, unclear = null;
+      const doubts = new Set();
+      async function write(body, pending) {
         if (sending) return;
         const tok = getTok();
-        if (!tokenIsFresh(tok)) return show("out");
+        if (!tokenIsFresh(tok)) {
+          // the sign-in lapsed: the button that was pressed goes away, so a keyboard that was on it goes to Sign in, not the top of the page
+          const keep = unclear;
+          show("out"); if (keep) paint(keep);
+          return;
+        }
+        sending = true;
+        const mine = ++writes, at = loader.ticket();
+        paint({ kind: "pending", ...pending });
+        const said = await settleWrite({
+          send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body }),
+          isCurrent: () => mine === writes && loader.holds(at),
+          paint, repaint: () => leaver?.paint(choice.handles),
+          look: leaver && (() => leaver.refresh(choice.handles)), asked: askedOf(body), doubts,
+          canRetry: () => !!form && !form.hidden,
+          free: () => { if (mine === writes) sending = false; },
+        });
+        // dropped, and nothing announced why: the browser no longer holds this sign-in, so the box goes back to "Sign in"
+        if (!said && mine === writes && getTok()?.access_token !== tok.access_token) load();
+      }
+      form?.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        if (sending) return;
         const fd = new FormData(form);
         const handle = choice.mode === "one" ? choice.value : String(fd.get("handle-several") || "");
         if (!handle) return paint({ kind: "bounce", title: "which of your residents?", body: "Choose the resident who is coming." });
-        const body = rsvpBody({
-          event, handle,
-          url: fd.get("url"), budget: fd.get("budget"),
-        });
-        sending = true;
-        const at = loader.current();
-        paint({ kind: "pending", title: "sending your RSVP…", body: "asking the office to record " + handle + " for this event." });
-        await settleWrite({
-          send: () => submitRsvp({ base: officeBase(), token: tok.access_token, body }),
-          isCurrent: () => at === loader.current(),
-          paint, repaint: () => leaver?.paint(choice.handles),
-        });
-        if (at === loader.current()) sending = false;
+        write(rsvpBody({ event, handle, url: fd.get("url"), budget: fd.get("budget") }),
+          { title: "sending your RSVP…", body: "asking the office to record " + handle + " for this event.", who: handle, words: (w) => "asking the office to record " + w + " for this event." });
       });
 
       document.addEventListener("pm:lens", load);
@@ -725,6 +759,23 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       const receipt = hostBox.querySelector("[data-host-receipt]");
       const getTok = () => { try { return JSON.parse(localStorage.getItem(KEYS.token) || "null"); } catch { return null; } };
       const para = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+      // a sign-in that lapsed before the press: nothing is sent, and the box says so and offers the sign-in (it used to vanish without a word). The
+      // host's draft goes with this tab through the sign-in and is put back when the box opens again
+      const signinBtn = hostBox.querySelector("[data-host-signin]"), draft = hostBox.querySelector("[data-host-text]"), DRAFT = "pm.host-draft:" + id;
+      const keepDraft = () => { try { if (draft.value.trim()) sessionStorage.setItem(DRAFT, draft.value); } catch { /* no storage: the draft can't be carried */ } };
+      document.querySelector("[data-auth-signin]")?.addEventListener("click", keepDraft);   // whichever Sign in is pressed: this box's presses the header's
+      const lapsed = () => {
+        const on = document.activeElement, byKey = hostBox.contains(on) && on.matches(":focus-visible") && !on.matches("textarea, input");
+        confirmBox.hidden = true; cancelBtn.hidden = false;
+        paint({ kind: "lapsed", title: HOST_WORDS.lapsed.title, body: HOST_WORDS.lapsed.body });
+        if (byKey) signinBtn.focus();
+      };
+      signinBtn.addEventListener("click", () => {
+        const b = document.querySelector("[data-auth-signin]");
+        if (!b) return paint({ kind: "lapsed", title: "sign-in unavailable", body: "the page's sign-in did not load. Copy your words if you've written any, then sign in from the top of any town page and come back." });
+        keepDraft();
+        b.click();
+      });
       let gate = { show: false };
       let sending = false;
 
@@ -747,7 +798,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
 
       function paint(r, words = null) {
         receipt.hidden = false;
-        receipt.className = "cal-rsvp-out " + (r.kind === "recorded" ? "is-recorded" : r.kind === "pending" ? "is-pending" : "is-bounce");
+        signinBtn.hidden = r.kind !== "lapsed";
+        receipt.className = "cal-rsvp-out " + ({ recorded: "is-recorded", pending: "is-pending", unsure: "is-unsure", unreachable: "is-unsure", "landed-unrecorded": "is-unsure" }[r.kind] ?? "is-bounce");
         receipt.dataset.kind = r.kind;
         const title = para("cal-rsvp-out-title", r.title);
         if (words) named(title, words, gate.handle);
@@ -766,7 +818,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const tok = getTok();
           if (!tokenIsFresh(tok)) return null;
           const res = await fetch(AS.me, { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          return res.ok ? await res.json() : null;
+          if (res.status === 401) return null;
+          if (!res.ok) throw new Error("not read");
+          return await res.json();
         },
         readEvent: async () => {
           const url = eventReadUrl(officeBase(), id);
@@ -774,7 +828,13 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           const body = res && res.ok ? await res.json() : null;
           return body?.event ?? null;
         },
-        onReset: () => {
+        signIn: () => { const tok = getTok(); return tokenIsFresh(tok) ? tok.access_token : null; },
+        stored: () => getTok()?.access_token ?? null,
+        onReset: ({ same }) => {
+          if (same) return;   // the header's own /me landed (pm:lens): the same host, so a write on its way keeps its receipt
+          // the box closes with the keyboard in it: the keyboard goes to the page's Sign in, not to the top of the page
+          const on = document.activeElement, byKey = hostBox.contains(on) && on.matches(":focus-visible");
+          if (byKey) setTimeout(() => { [...document.querySelectorAll("[data-rsvp-signin], [data-rsvp-leave-signin], [data-auth-signin]")].find((b) => b.getClientRects().length)?.focus({ preventScroll: true }); }, 0);
           gate = { show: false }; sending = false;
           hostBox.hidden = true; confirmBox.hidden = true; cancelBtn.hidden = false; receipt.hidden = true; receipt.replaceChildren();
         },
@@ -783,13 +843,16 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           if (whenBox && !whenBox.value) whenBox.value = localInputValue(ev.starts);
           hostBox.hidden = !g.show;
           if (!g.show) return;
+          if (receipt.dataset.kind === "lapsed") { receipt.hidden = signinBtn.hidden = true; receipt.replaceChildren(); }   // signed in again
           if (g.open) named(line, HOST_WORDS.line, g.handle); else line.textContent = g.line;
           open.hidden = !g.open;
+          if (g.open) try { const kept = sessionStorage.getItem(DRAFT); if (kept && !draft.value) draft.value = kept; sessionStorage.removeItem(DRAFT); } catch { /* no storage */ }
         },
       });
       const load = () => loader.load();
-      const write = (send, after) => { const at = loader.current(); sending = true;
-        return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } }); };
+      const write = (send, after) => { const at = loader.ticket(); sending = true;
+        return settleHostWrite({ send, isCurrent: () => loader.holds(at), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } })
+          .then((r) => { if (!r && loader.stored() !== at.key) load(); return r; }); };   // dropped, and nothing announced why: the browser no longer holds this sign-in
       // every one of the host's acts, once recorded, puts an announcement on the event (the office's notice of a cancel or a move, or the host's
       // own words): the announcements island draws it, from the act's own answer where that carries the list
       const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements } }));
@@ -803,7 +866,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const no = announceCheck(text);
         if (no) return paint({ kind: "bounce", title: no });
         const tok = getTok();
-        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        if (!tokenIsFresh(tok)) return lapsed();
         paint({ kind: "pending", title: HOST_WORDS.sending(gate.handle) }, HOST_WORDS.sending);
         // only a readable "announced" clears the draft: an unsure answer keeps the host's words for a second try
         await write(() => announceEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, text }),
@@ -820,7 +883,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         if (no) return paint({ kind: "bounce", title: no });
         const times = shiftedTimes(evNow, when);
         const tok = getTok();
-        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        if (!tokenIsFresh(tok)) return lapsed();
         paint({ kind: "pending", title: HOST_WORDS.moving(gate.handle) }, HOST_WORDS.moving);
         await write(() => moveEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle, times }),
           (r) => { if (r.kind === "recorded") evNow = { ...evNow, ...times }; });
@@ -832,9 +895,10 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       hostBox.querySelector("[data-host-yes]")?.addEventListener("click", async () => {
         if (sending || !gate.open) return;
         const tok = getTok();
-        if (!tokenIsFresh(tok)) { hostBox.hidden = true; return; }
+        if (!tokenIsFresh(tok)) return lapsed();
         paint({ kind: "pending", title: HOST_WORDS.pending(gate.handle) }, HOST_WORDS.pending);
         await write(() => cancelEvent({ base: officeBase(), token: tok.access_token, event: id, handle: gate.handle }), (r) => {
+        const on = document.activeElement, byKey = confirmBox.contains(on) && on.matches(":focus-visible");
         if (r.kind === "recorded") {
           open.hidden = true; line.textContent = HOST_WORDS.closed.cancelled;
           // the RSVP form on this page now offers what the office would refuse: put the cancelled event's own line in its place. Taking an
@@ -869,6 +933,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         // (the office says not to repeat it), and the line and the RSVP box stay as they are: nothing here claims a cancellation the office hasn't recorded
         else if (r.kind === "landed-unrecorded") { confirmBox.hidden = true; cancelBtn.hidden = true; }
         else { confirmBox.hidden = true; cancelBtn.hidden = false; }
+        // the answer hid the button that was pressed: a keyboard that was on it goes back to Cancel where that's offered again, else to the receipt
+        if (byKey && !open.hidden && !cancelBtn.hidden) cancelBtn.focus();
+        else if (byKey) { receipt.tabIndex = -1; receipt.focus({ preventScroll: true }); }
         });
       });
 
@@ -918,6 +985,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     .cal-rsvp-listed { margin: 0 0 0.35em; font-weight: 700; }
     /* the site's accent under paper-coloured words is 4.17:1; this button's own shade is above WCAG 1.4.3's 4.5:1 */
     .cal-leave-signin { background: #955823; }
+    [data-host-signin] { margin-top: 0.7em; }
     .cal-leave-signin:hover { filter: none; background: #844d1e; }
     .cal-rsvp-leave-btns { display: flex; flex-wrap: wrap; gap: 0.5em; }
     /* the host's own hand: a cancellation is the wax colour, and its confirmation is a second, separate press */

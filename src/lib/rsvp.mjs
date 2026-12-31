@@ -27,7 +27,7 @@
 // § The RSVP (office e085051) shows it at the top level beside `secret_note`.
 // Either one renders; the harness's wins when both are present.
 
-import { siteWriteHeaders } from "./office-write.mjs";
+import { officeSays, sendAct } from "./office-write.mjs";
 
 export const OPEN_PHASES = Object.freeze(["announced", "doors-open", "underway"]);
 export const BUDGET_DEFAULT = 6;
@@ -177,26 +177,46 @@ export const HOW_CANCELLED = Object.freeze({
 });
 
 /**
- * The page's sign-in, loaded as turns (Facet's third read on site #558). Each `load()` is a new turn, and it begins by clearing the take-back
+ * The page's sign-in, loaded as turns (Facet's third read on site #558). Each `load()` is a new turn, and a new sign-in's begins by clearing the take-back
  * buttons, which also drops any guest-list read the last sign-in still has in flight: switching household A to B while A's list is pending,
  * with B's `/me` still on its way, used to let A's list land and draw A's button in B's lens until B's `/me` answered. Then `readMe()` answers
  * the signed-in `/me` body, or null for no fresh sign-in; an answer that lands after a later load is the old sign-in's and is dropped. A sign-in
  * reaches `onChoice(choice)` (handleChoice of its residents), then `show("none")`, or `show("form")` and the buttons painted for its residents.
- * `onBegin()` runs as each turn starts; `current()` is the turn, for a write to check it still belongs to the sign-in that sent it.
+ * `current()` is the turn.
+ *
+ * THE SAME SIGN-IN, READ AGAIN, IS NOT A NEW ONE. The page's header reads `/me` too and fires `pm:lens` when its read lands, so a second load can
+ * begin while an RSVP is on its way for the very person still signed in; judged by the turn alone, the office's yes was dropped and the page said
+ * "sending your RSVP…" for good. `signIn()` names the sign-in a load begins under (the page's access token; null for none). `ticket()` is taken as a
+ * write is sent, and `holds(ticket)` answers whether its answer is still this sign-in's: the same turn, or a later one under the same name.
+ * `onBegin({ same })` runs as each turn starts and says which kind it is. A sign-out or a switch is never `same`.
+ *
+ * NOT READ IS NOT SIGNED OUT. `readMe` answers null for a sign-in that has ended (none, or the office's 401) and throws for one it couldn't read. When
+ * the same sign-in can't be read again, the page keeps what it has. A sign-in can also end with no event at all: the page's header forgets a token the
+ * office answers 401 to. So `holds` also asks `stored()`, the token the browser has now, whatever its age: a write that outlives its sign-in's hour is
+ * still that person's, and one whose sign-in is gone is nobody's here (Facet's review of site #766).
  *
  * @param {{ readMe: () => Promise<object|null>, show: (which: string) => void, leaver?: { clear(): void, paint(h: string[]): unknown } | null,
- *   onChoice?: (choice: object) => void, onBegin?: () => void }} o
+ *   onChoice?: (choice: object) => void, onBegin?: (o: { same: boolean }) => void, signIn?: () => string|null, stored?: () => string|null }} o
  */
-export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {} }) {
-  let turn = 0;
+export function signInLoader({ readMe, show, leaver = null, onChoice = () => {}, onBegin = () => {}, signIn = () => null, stored = signIn }) {
+  let turn = 0, key = null, known = null;   // known: the sign-in whose residents the page has read
   async function load() {
-    const mine = ++turn;
-    onBegin();
-    leaver?.clear();
-    let me = null;
-    try { me = await readMe(); } catch { me = null; }
+    const mine = ++turn, was = key;
+    key = signIn() ?? null;
+    onBegin({ same: key !== null && key === was });
+    if (!(key !== null && key === was)) leaver?.clear();
+    let me = null, unread = false;
+    try { me = await readMe(); } catch { unread = true; }
     if (mine !== turn) return null;
-    if (!me) { show("out"); return null; }
+    // the same sign-in couldn't be read just now: what it already has on the page (a receipt, a secret shown once) stays
+    if (unread && key !== null && key === known) return null;
+    if (!me) {
+      known = null;
+      if (!unread && key !== null) { key = null; onBegin({ same: false }); }      // the office says this sign-in has ended: nothing of its own settles here
+      show("out");
+      return null;
+    }
+    known = key;
     const choice = handleChoice(me.visitor ? [] : (me.handles || me.residents || []));
     onChoice(choice);
     if (choice.mode === "none") { show("none"); return choice; }
@@ -204,7 +224,7 @@ export function signInLoader({ readMe, show, leaver = null, onChoice = () => {},
     leaver?.paint(choice.handles);
     return choice;
   }
-  return { load, current: () => turn };
+  return { load, stored, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => (t.key === null || stored() === t.key) && (t.turn === turn || (t.key !== null && t.key === key)) };
 }
 
 /**
@@ -212,14 +232,41 @@ export function signInLoader({ readMe, show, leaver = null, onChoice = () => {},
  * whether the page is still on that sign-in when the answer lands. If it isn't (signed out, or switched households, while the write was
  * in flight), the answer is dropped: no receipt painted and no take-back buttons repainted from the old household's residents (Facet's
  * second read on site #558: a success arriving after a sign-out redrew a button). Otherwise the receipt is painted and, on a recorded
- * write, the buttons repainted. Answers the result, or null when it was dropped.
+ * write, the buttons repainted. Answers what was painted, or null when it was dropped.
+ *
+ * WHEN THE ANSWER ISN'T CLEAR, THE PAGE LOOKS. `look()` reads the office's guest list as it is now (null when it can't be had) and keeps the buttons
+ * in step with it; `asked` is what was sent ({ act, handle, webhook }). An unsure answer is not painted until the list is read, and then says what
+ * the list says (unsureReceipt). A refusal is painted at once, in the office's words, and the list is read after it: a browser may send a dropped
+ * request again by itself, so the refusal can be the second sending's, of an act the first one did.
+ *
+ * `doubts` (a Set of handles, the page's) remembers a try nobody could settle. A later refusal is about that later try only, so while the list
+ * can't be read either, it says the earlier one may have gone through. Only a receipt or a list that was read ends the doubt.
+ * `free()` runs once the reader may press again.
  */
-export async function settleWrite({ send, isCurrent, paint, repaint }) {
+export async function settleWrite({ send, isCurrent, paint, repaint, look = null, asked = null, doubts = null, canRetry = () => true, free = () => {} }) {
   const r = await send();
   if (!isCurrent()) return null;
+  const list = async () => { try { return (await look()) ?? null; } catch { return null; } };
+  if (r?.kind === "unsure" && look && asked) {
+    const residents = await list();
+    if (!isCurrent()) return null;
+    const told = unsureReceipt(r, asked, residents, { canRetry: canRetry() });
+    if (told.kind === "settled") doubts?.delete(asked.handle); else doubts?.add(asked.handle);
+    paint(told);
+    free();
+    return told;
+  }
   paint(r);
-  if (r?.kind === "recorded") repaint();
-  return r;
+  free();
+  if (r?.kind === "recorded") { if (asked) doubts?.delete(asked.handle); repaint(); return r; }
+  if (!look || !asked) return r;
+  const residents = await list();
+  if (!isCurrent()) return r;
+  if (residents) { doubts?.delete(asked.handle); return r; }
+  if (!doubts?.has(asked.handle)) return r;
+  const told = { ...r, note: EARLIER_LINE };
+  paint(told);
+  return told;
 }
 
 /**
@@ -260,18 +307,41 @@ export function leaveLabels(handles, shown) {
  * read as the buttons and emptied with them, so the two never disagree. `onList(state)` hears what the read said: "listed", "notListed" or
  * "unread" (no answer, never taken for "not listed"). Answers whether the paint landed.
  *
- * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, listed?: HTMLElement|null, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void, onList?: (state: string) => void }} o
+ * `refresh(handles)` is the look after an answer nobody could read: the same read and the same drawing, except that a list that can't be had leaves
+ * what is drawn where it is (the button to press again must not vanish with the network). It answers the residents read, or null.
+ * Either way a list that names the same residents as the buttons already there redraws nothing, so the keyboard keeps its place on them. When a
+ * redraw does replace the button the keyboard is on, the same resident's new button takes it; if there is none, `onLost()` says where it goes.
+ *
+ * @param {{ doc: Document, box: HTMLElement, list: HTMLElement, listed?: HTMLElement|null, readList: () => Promise<string[]|null>, nameOf?: (h: string) => Node|null, onPress: (h: string) => void, onList?: (state: string) => void, onLost?: () => void }} o
  */
-export function leavePainter({ doc, box, list, listed = null, readList, nameOf = () => null, onPress, onList = () => {} }) {
+export function leavePainter({ doc, box, list, listed = null, readList, nameOf = () => null, onPress, onList = () => {}, onLost = () => {} }) {
   let turn = 0;
   const draw = (h) => { try { return nameOf(h) || null; } catch { return null; } };
   const clear = () => { turn++; list.replaceChildren(); listed?.replaceChildren(); box.hidden = true; };
+  const read = async () => { try { return (await readList()) ?? null; } catch { return null; } };
   async function paint(handles) {
     const mine = ++turn;
-    let residents = null;
-    try { residents = await readList(); } catch { residents = null; }
+    const residents = await read();
     if (mine !== turn) return false;
     const on = residents ? onListOf(handles, residents) : [];
+    drawList(on);
+    onList(residents ? (on.length ? "listed" : "notListed") : "unread");
+    return true;
+  }
+  async function refresh(handles) {
+    const mine = ++turn;
+    const residents = await read();
+    if (mine === turn && residents) {
+      const on = onListOf(handles, residents);
+      drawList(on);
+      onList(on.length ? "listed" : "notListed");
+    }
+    return residents;
+  }
+  function drawList(on) {
+    const there = [...list.children].map((b) => b.dataset?.rsvpLeaveAs);
+    if (on.length > 0 && there.length === on.length && on.every((h, i) => h === there[i])) { box.hidden = false; return; }
+    const held = [...list.children].find((b) => b === doc.activeElement), byKey = !!held?.matches?.(":focus-visible");
     const drawn = on.map(draw);
     const labels = leaveLabels(on, on.map((h, i) => shownFor(h, drawn[i])));
     list.replaceChildren(...on.map((h, i) => {
@@ -284,25 +354,105 @@ export function leavePainter({ doc, box, list, listed = null, readList, nameOf =
     }));
     listed?.replaceChildren(...(on.length ? [LISTED_LEAD, ...on.flatMap((h, i) => [i ? ", " : "", draw(h) || h])] : []));
     box.hidden = on.length === 0;
-    onList(residents ? (on.length ? "listed" : "notListed") : "unread");
-    return true;
+    const again = held && [...list.children].find((b) => b.dataset.rsvpLeaveAs === held.dataset.rsvpLeaveAs);
+    if (again) again.focus({ preventScroll: true }); else if (byKey) onLost();
   }
-  return { clear, paint };
+  return { clear, paint, refresh };
+}
+
+// ── AN ANSWER THAT ISN'T CLEAR (the White-Lie Whitefly) ─────────────────────
+//
+// THE BUG. A dropped connection said "nothing was recorded", and a gateway's 504 said "refused (504)", though either can come after the office has
+// recorded the RSVP. A 200 that wasn't the office's said "you're on the guest list", though nobody had been added; taking an RSVP back said the
+// same three things, the last one in the wrong act's words. The host's half of the page learned this on site #559; this is the guest's.
+//
+// THE RULE is office-write.mjs § officeSays: only the office's own receipt is a yes, only its own readable 4xx is a no. For anything else the page
+// asks the office for the guest list, which is public, and says what the LIST says now. It never says what became of the press, because it can't know.
+
+/** How long the page waits for an answer and its body. A webhook is challenged first (the office gives it 10 s), so it gets longer. */
+export const RSVP_LIMIT_MS = 20_000;
+export const WEBHOOK_LIMIT_MS = 45_000;
+/** How long the page waits for the guest list (the site's other anonymous reads of the office give up at the same eight seconds). */
+export const LIST_LIMIT_MS = 8_000;
+
+/** Why the answer isn't clear, as the start of the line. */
+export const UNSURE_WHY = Object.freeze({
+  silent: () => "No answer came back from the town",
+  slow: () => "The town took too long to answer",
+  unreadable: () => "The town's answer couldn't be read",
+  tripped: (defect) => `The office ran into trouble (“${defect}”)`,
+});
+/**
+ * An unclear answer to a webhook RSVP. The office keeps ONE webhook a resident, for all their events (its registerHarness), and shows a new one's secret
+ * on one receipt only. Whether this one was already theirs is the resident's to know: neither the guest list nor this page can say, so the line doesn't
+ * guess. The same address again is always safe: a webhook the office has is kept as it is, and one it doesn't have gets its secret then. A different
+ * address replaces the address AND the secret everywhere (Truey's and Facet's reviews of site #766: the line used to tell everyone to change it), and
+ * it does so in the same write as the RSVP: if THIS press sent a new address and the office took it (its challenge answered), the secret they held is gone already; if the challenge wasn't
+ * answered, the RSVP falls back to mail and the old webhook stays, so "it still
+ * works" is said only of the address it was made for (Facet's lead read at 39550364).
+ */
+export const WEBHOOK_UNSURE_LINE = "If you sent the same address your webhook already had, the secret you have still works. If you sent a new address and the town took it for this RSVP, it made a new secret, which replaced your old one for all your events; it's shown only once, and it may have been in that answer.";
+export const WEBHOOK_AGAIN_LINE = "RSVP again with the same address. If the town doesn't have that address yet, the secret comes with that answer. If the town says it's already registered and you never got a secret, only a different address gets you a new one. The town keeps one webhook for all your events, so that replaces the address and the secret for every one of them.";
+export const EARLIER_LINE = "That answer is about this try. The one before it got no clear answer, so it may have gone through; the guest list can't be read just now to check.";
+
+/**
+ * A sentence of the page's own that names a resident: the words as text, and as a function of the name, so the page can draw the site's one mention in
+ * it. A sentence that doesn't name them is only text: nothing is drawn into it (Facet's lead read at 39550364: an unread list's sentence got a stray name).
+ */
+const MARK = "\u0000";
+const named = (handle, words) => (words(MARK).includes(MARK) ? { body: words(handle), who: handle, words } : { body: words(handle) });
+
+/**
+ * An unsure answer as the page says it, once the guest list has been asked for. `asked` is { act: "join" | "leave", handle, webhook }; `residents` is the
+ * list, or null when it couldn't be read. `settled` when the list already shows what was asked for, else `unsure`, with what to do next. Pressing
+ * again is safe both ways: the office keeps one row a resident, and refuses a second take-back by name. `canRetry` is false when the form is gone
+ * from the page (the host cancelled meanwhile), so nobody is told to press what isn't there.
+ */
+export function unsureReceipt(r, { act, handle, webhook = false }, residents, { canRetry = true } = {}) {
+  const why = UNSURE_WHY[r?.why]?.(r?.defect) ?? UNSURE_WHY.unreadable();
+  const leaving = act === "leave";
+  const on = residents ? residents.includes(handle) : null;
+  const note = webhook ? [WEBHOOK_UNSURE_LINE, canRetry ? WEBHOOK_AGAIN_LINE : ""].filter(Boolean).join(" ") : "";
+  if (on !== null && on !== leaving) {
+    return { kind: "settled", why: r.why, title: leaving ? WITHDRAWN_TITLE : "you're on the guest list", note,
+      ...named(handle, (who) => `${why}, so this page asked for the guest list: ${who} is ${leaving ? "off it" : "on it"} now.`), rebuild: leaving ? WITHDRAWN_REBUILD_LINE : REBUILD_LINE };
+  }
+  const title = leaving ? "not sure your RSVP was taken back" : "not sure your RSVP went through";
+  const now = (who) => on === null ? "and the guest list couldn't be read either" : leaving ? `and the guest list still has ${who} on it` : `and the guest list doesn't have ${who} on it yet`;
+  const next = leaving
+    ? on === null ? "Try again in a moment. If the office says you're not on the list, the first try worked." : "Press the button again to take it back."
+    : !canRetry ? "Reload the page to look again."
+      : `Press “I'm coming” again${on === null ? " in a moment" : ""}. It's safe to do twice: the list only holds your name once.`;
+  return { kind: "unsure", why: r?.why, title, ...named(handle, (who) => `${why}, ${now(who)}. ${next}`), note };
+}
+
+/** The guest list as the office answers it now, or null when it can't be had in time. Never cached: it is read to settle what just happened. */
+export async function readGuestList({ url, fetchImpl = globalThis.fetch, limitMs = LIST_LIMIT_MS }) {
+  if (!url) return null;
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const ask = (async () => {
+    const res = await fetchImpl(url, { headers: { accept: "application/json" }, cache: "no-store", ...(ctl ? { signal: ctl.signal } : {}) });
+    return res.ok ? residentsOf(await res.json()) : null;
+  })().catch(() => null);
+  const limit = new Promise((done) => { timer = setTimeout(() => { done(null); ctl?.abort(); }, limitMs); });
+  try { return await Promise.race([ask, limit]); } finally { clearTimeout(timer); }
 }
 
 /**
- * What a response becomes on the page. Every string is the office's own,
- * shown as text. `secret` is shown only when the answer carries one.
+ * What a response becomes on the page: `recorded`, `bounce` (the office's refusal) or `unsure` (unsureReceipt words it once the list is read).
+ * Every string is the office's own, shown as text. `secret` is shown only when the answer carries one. `withdraw` is what was asked: a receipt for
+ * the other act is no answer to this one.
  */
-export function receiptOf({ ok, status, json }) {
-  const j = json && typeof json === "object" ? json : {};
-  if (!ok || j.error) {
-    return { kind: "bounce", title: j.defect || `refused (${status ?? "no status"})`, body: j.hint || "" };
-  }
-  const a = j.result && typeof j.result === "object" ? j.result : j;
+export function receiptOf({ ok, status, json, unreachable = false, timedOut = false, withdraw = undefined }) {
+  const says = officeSays({ ok, status, body: json, unreachable, timedOut });
+  if (says.say === "no") return { kind: "bounce", title: says.defect, body: says.hint };
+  if (says.say === "unsure") return { kind: "unsure", why: says.why, ...(says.defect ? { defect: says.defect } : {}) };
+  const a = says.result;
+  if (withdraw !== undefined && withdraw !== (a.withdrawn === true)) return { kind: "unsure", why: "unreadable" };
   if (a.withdrawn === true) {
     return { kind: "recorded", withdrawn: true, title: WITHDRAWN_TITLE, webhook: false,
-      receipt: typeof a.receipt === "string" ? a.receipt : "", fellBack: null, budget: null, budgetNote: "", wakesNote: "",
+      receipt: a.receipt, fellBack: null, budget: null, budgetNote: "", wakesNote: "", harnessNote: "",
       secret: null, secretNote: "", rebuild: WITHDRAWN_REBUILD_LINE };
   }
   const harness = a.harness && typeof a.harness === "object" ? a.harness : {};
@@ -311,11 +461,13 @@ export function receiptOf({ ok, status, json }) {
     kind: "recorded",
     title: harness.kind === "webhook" ? "you're coming, with an experimental webhook" : "you're on the guest list",
     webhook: harness.kind === "webhook",
-    receipt: typeof a.receipt === "string" ? a.receipt : "",
+    receipt: a.receipt,
     fellBack: typeof a.fell_back === "string" && a.fell_back ? a.fell_back : null,
     budget: a.budget ?? null,
     budgetNote: typeof a.budget_note === "string" ? a.budget_note : "",
     wakesNote: typeof a.wakes_note === "string" ? a.wakes_note : "",
+    // the office's word that this address was already registered, so no new secret is on this receipt
+    harnessNote: typeof a.harness_note === "string" ? a.harness_note : "",
     secret,
     secretNote: secret && typeof a.secret_note === "string" ? a.secret_note : "",
     rebuild: REBUILD_LINE,
@@ -323,25 +475,19 @@ export function receiptOf({ ok, status, json }) {
 }
 
 /**
- * Post the RSVP and read the answer. `base` is the office base (auth.mjs's
- * officeBase), `token` the signed-in access token. The network failing is its
- * own receipt: nothing was recorded.
+ * Post the RSVP (or take it back) and read the answer. `base` is the office base (auth.mjs's officeBase), `token` the signed-in access token.
+ * The site's one write path carries it (office-write.mjs § sendAct), so the record reads "by <House>'s human for <resident>" (POS-1028).
+ * The wait is bounded, the answer and its body both; giving up says nothing about what the office did. Never throws.
  */
-export async function submitRsvp({ base, token, body, fetchImpl = globalThis.fetch }) {
-  let res;
-  try {
-    res = await fetchImpl(`${base}/household`, {
-      method: "POST",
-      // the site's header, so the record reads "by <House>'s human for <resident>" (office-write.mjs; POS-1028)
-      headers: siteWriteHeaders(token),
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return { kind: "unreachable", title: "the town could not be reached", body: "nothing was recorded. Try again shortly." };
-  }
-  let json = null;
-  try { json = await res.json(); } catch { json = null; }
-  return receiptOf({ ok: res.ok, status: res.status, json });
+export async function submitRsvp({ base, token, body, fetchImpl = globalThis.fetch, limitMs = body?.args?.harness ? WEBHOOK_LIMIT_MS : RSVP_LIMIT_MS }) {
+  const r = await sendAct({ base, door: "household", body, token, fetchImpl, limitMs });
+  return receiptOf({ ok: r.ok, status: r.status, json: r.body, unreachable: r.unreachable, timedOut: r.timedOut, withdraw: body?.args?.withdraw === true });
+}
+
+/** What a body asks for, as settleWrite and unsureReceipt read it. */
+export function askedOf(body) {
+  const { handle, withdraw, harness } = body.args;
+  return { act: withdraw === true ? "leave" : "join", handle, webhook: harness?.kind === "webhook" };
 }
 
 // The earpiece's coalescing period, for the experimental webhook's line.

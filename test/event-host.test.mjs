@@ -262,8 +262,9 @@ test("FACET · a slow event read is dropped too, and a write settles only for th
 test("FACET · the page loads the host's sign-in through hostLoader, resets on every sign-in change, and settles each write by its turn", () => {
   const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
   assert.match(island, /const loader = hostLoader\(\{/);
-  assert.match(island, /onReset: \(\) => \{\n\s+gate = \{ show: false \}; sending = false;\n\s+hostBox\.hidden = true; confirmBox\.hidden = true; cancelBtn\.hidden = false;/);
-  assert.match(island, /isCurrent: \(\) => at === loader\.current\(\)/);
+  assert.match(island, /onReset: \(\{ same \}\) => \{\n\s+if \(same\) return;[\s\S]{0,700}?\n\s+gate = \{ show: false \}; sending = false;\n\s+hostBox\.hidden = true; confirmBox\.hidden = true; cancelBtn\.hidden = false;/);
+  assert.match(island, /const at = loader\.ticket\(\); sending = true;/);
+  assert.match(island, /isCurrent: \(\) => loader\.holds\(at\)/);
   assert.equal((island.match(/await write\(/g) || []).length, 3, "announce, move and cancel");
   assert.equal(/async function load\(\)/.test(island), false);
 });
@@ -401,4 +402,60 @@ test("POS-1662 · the office's receipt is painted as it comes, in both states, f
   assert.deepEqual([no.kind, no.title, no.body], ["bounce", "\"june/x\" was cancelled", "a cancelled event takes no announcements"]);
   const gone = await need("announceEvent")({ base: "https://o.test", token: "tok", event: "june/x", handle: "june", text: "x", fetchImpl: async () => { throw new Error("offline"); } });
   assert.equal(gone.kind, "unreachable"); assert.equal(gone.body, need("HOST_WORDS").unsure.announce);
+});
+
+// ── THE WHITE-LIE WHITEFLY, THE HOST'S HALF (2026-12-27) ────────────────────────────────────────────────────────────────────────────────────
+// Our own #559 read any JSON object without an `error` as done: a 200 of `{}` said "cancelled. The office has it now." And a 5xx in the office's own
+// words read as a refusal, though a fault can come after the write: a host told their announcement was refused sends it to everyone twice.
+const HOST_ACTS = { cancel: (f, o = {}) => need("cancelEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", fetchImpl: f, ...o }),
+  announce: (f, o = {}) => need("announceEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", text: "invented", fetchImpl: f, ...o }),
+  move: (f, o = {}) => need("moveEvent")({ base: "https://o.test", token: "t", event: "x/y", handle: "june", times: { starts: "a", ends: "b", doors_open: "c" }, fetchImpl: f, ...o }) };
+
+test("WHITEFLY · a host's act is done only on the office's own receipt: a readable nothing is unsure, for all three acts", async () => {
+  const W = need("HOST_WORDS");
+  for (const act of Object.keys(HOST_ACTS)) {
+    for (const body of [{}, [], { message: "ok" }, { result: {} }, { did: "cancel-event" }, { result: { receipt: "" } }]) {
+      const r = await HOST_ACTS[act](answer({ ok: true, body }));
+      assert.deepEqual([r.kind, r.title, r.body], ["unsure", W.unreadable, W.unsure[act]], `${act}, a 200 of ${JSON.stringify(body)}`);
+    }
+    const tripped = await HOST_ACTS[act](answer({ ok: false, status: 500, body: { error: "bounce", defect: "the household door tripped", hint: "logged" } }));
+    assert.equal(tripped.kind, "unsure", `${act}: the office's own 500 is not a refusal`);
+    assert.match(tripped.body, /the household door tripped/, "its words are shown"); assert.match(tripped.body, /may or may not/);
+    const gateway = await HOST_ACTS[act](answer({ ok: false, status: 502, body: { message: "x" } }));
+    assert.equal(gateway.kind, "unsure", `${act}: a gateway's JSON is nobody's refusal`);
+    const slow = await HOST_ACTS[act](() => new Promise(() => {}), { limitMs: 30 });
+    assert.deepEqual([slow.kind, slow.title, slow.body], ["unreachable", W.slow, W.unsure[act]], `${act}: the wait is bounded`);
+    const stalled = await HOST_ACTS[act](async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }), { limitMs: 30 });
+    assert.equal(stalled.title, W.slow, `${act}: and the body's`);
+  }
+  assert.ok(need("HOST_LIMIT_MS") > 0);
+});
+
+test("WHITEFLY · the header's own /me landing mid-write is the same host: the receipt is kept; a sign-out still drops it", async () => {
+  const hostLoader = need("hostLoader"), settleHostWrite = need("settleHostWrite");
+  for (const [what, after, kept] of [["read again", "tok", true], ["signed out", null, false], ["switched", "tok-b", false]]) {
+    let key = "tok"; const resets = [];
+    const loader = hostLoader({ built: EVENT, readMe: async () => (key ? { handles: ["june"] } : null), readEvent: async () => EVENT, signIn: () => key, onReset: ({ same }) => resets.push(same) });
+    await loader.load(); const at = loader.ticket(), office = later(), painted = [];
+    const w = settleHostWrite({ send: () => office.p, isCurrent: () => loader.holds(at), paint: (r) => painted.push(r) });
+    key = after; await loader.load(); office.done({ kind: "recorded" }); await w;
+    assert.equal(painted.length, kept ? 1 : 0, what); assert.deepEqual(resets, [false, kept], what);
+  }
+});
+
+test("WHITEFLY · the host's page names its sign-in to the loader (a text pin; the loader's own arms are above)", () => {
+  const island = PAGE.slice(PAGE.indexOf("THE HOST'S ISLAND"));
+  assert.match(island, /signIn: \(\) => \{ const tok = getTok\(\); return tokenIsFresh\(tok\) \? tok\.access_token : null; \}/);
+});
+
+test("WHITEFLY · the host's box: a sign-in that can't be read just now keeps the box and its receipt; one that has ended closes it, said or not", async () => {
+  let me = { handles: ["june"] }, stored = "tok"; const resets = [], gates = [];
+  const loader = need("hostLoader")({ built: EVENT, readMe: async () => { if (me === "503") throw new Error("not read"); return me; }, readEvent: async () => EVENT, signIn: () => "tok", stored: () => stored, onReset: ({ same }) => resets.push(same), onGate: (g) => gates.push(g.show) });
+  await loader.load(); const at = loader.ticket(); me = "503"; await loader.load(); assert.deepEqual([resets, gates, loader.holds(at)], [[false, true], [true], true]);
+  stored = null; assert.equal(loader.holds(at), false, "the header let the token go without a word"); stored = "tok";
+  me = null; await loader.load(); assert.deepEqual([resets, loader.holds(at)], [[false, true, true, false], false]);
+});
+
+test("WHITEFLY · both boxes hand their loader the token the browser has now (a text pin; the loaders' own arms are above and in rsvp.test.mjs)", () => {
+  assert.equal(PAGE.split("stored: () => getTok()?.access_token ?? null,").length - 1, 2);
 });

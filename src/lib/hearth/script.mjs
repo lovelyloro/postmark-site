@@ -68,12 +68,15 @@ export function isChosenDesign(entryId, saved) {
   return typeof entryId === "string" && entryId === chosen;
 }
 
+/** How long an act waits for the office's answer and its body: a design's button must not wait for good on an office that never answers. */
+export const ACT_LIMIT_MS = 45_000;
+
 /**
  * The object a script is handed. `state` is the stage's live view of the page: { bundle, owner, token, saved }, read through getters so the script
  * always sees the newest (`saved()` is the house's saved Hearth choice, which decides whether this design is chosen or only previewed); `listeners`
  * is where on() keeps its callbacks.
  */
-export function hearthApi({ entryId, stage, house, api, state, listeners, fetchImpl = globalThis.fetch }) {
+export function hearthApi({ entryId, stage, house, api, state, listeners, fetchImpl = globalThis.fetch, actLimitMs = ACT_LIMIT_MS }) {
   const on = (event, fn) => {
     if (typeof fn !== "function" || !listeners[event]) return () => {};
     listeners[event].add(fn);
@@ -102,7 +105,7 @@ export function hearthApi({ entryId, stage, house, api, state, listeners, fetchI
       if (!isChosenDesign(entryId, state.saved?.())) return PREVIEW_ONLY;   // POS-1029/a: previews read-only, checked at each act (a save can change it)
       const token = state.token?.();
       if (!token) return NOT_YOUR_HOUSE;
-      return sendAct({ base: api, door, body: { do: verb, args: args ?? {} }, token, fetchImpl });
+      return sendAct({ base: api, door, body: { do: verb, args: args ?? {} }, token, fetchImpl, limitMs: actLimitMs });   // given up on: the same `unreachable` a design already reads
     },
   });
 }

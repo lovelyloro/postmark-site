@@ -12,11 +12,14 @@
 // ended", a staked event's stake coming home), and its words are the receipt. The rules are here, pure; the page's island paints.
 
 import { newestFirst } from "./announcements.mjs";
-import { sendAct } from "./office-write.mjs";
+import { officeSays, sendAct } from "./office-write.mjs";
 import { OPEN_PHASES } from "./rsvp.mjs";
 
 /** The office's own cap on an announcement (office src/events.mjs § ANNOUNCE_TEXT_MAX); the office judges again. */
 export const ANNOUNCE_MAX = 1000;
+
+/** How long a host's act waits for the office's answer and its body before the page stops waiting and says it isn't sure. */
+export const HOST_LIMIT_MS = 30_000;
 
 /** The two earpiece cases, said the same way in the tell and move hints (POS-1662): what the receipt counts, and the off state's plain words. */
 export const EARPIECE_ON = "Where the town's earpiece is on, the office's receipt counts how many guests asked, in their RSVP, for a webhook wake or for mail: their stored preferences, not a promised delivery.";
@@ -62,10 +65,15 @@ export const HOST_WORDS = Object.freeze({
   rebuildMoved: "The office has it now, and its notice of the new time is under Announcements. This page and the calendar show the new time on the site's next build.",
   // the RSVP form's own line for a cancelled event (rsvp.mjs § rsvpGate), drawn in its place once the host has cancelled
   rsvpClosed: "Cancelled: there is nothing to RSVP to.",
+  // the sign-in ran out before the press: nothing left the page
+  lapsed: { title: "your sign-in has run out", body: "Nothing was sent. Sign in again to go on as the host.", button: "Sign in with GitHub to go on" },
   // an answer that never came, or came and could not be read: the act may or may not have landed, so nothing is taken as done, the
   // host's draft is kept, and what to check is the act's own (Facet's read of #559: an unreadable 200 was taken as success)
   unreachable: "the town could not be reached",
   unreadable: "the office answered, but its answer could not be read",
+  slow: "the office is taking too long to answer",
+  tripped: "the office ran into trouble answering",
+  trippedSaid: (defect) => `The office said: “${defect}”. `,
   unsure: {
     cancel: "the office may or may not have cancelled it. Reload the page to see whether the event shows as cancelled before trying again.",
     announce: "your words may or may not have been posted. Reload the page and look under Announcements for your words (labelled From the host) before sending them again; they're kept here.",
@@ -101,24 +109,25 @@ export function cancelBody({ event, handle }) {
 
 /**
  * The office's answer as the page paints it, for one of the host's acts (`cancel`, `announce`, `move`): its receipt, or its refusal in its own
- * words. Only a readable answer counts as done: no answer at all (unreachable), and an answer that came but could not be read (a body
- * that is not the office's JSON), are both `unsure`, said in the act's own words (Facet's read of #559). The latter holds WHATEVER the
- * status (Site584 FIX-1): a gateway's 502 or 504, or a proxy's page, may come after the office has acted, so it is never said as a refusal;
- * a non-2xx one carries its status in the title. Only the office's own readable refusal is a refusal.
+ * words. What the answer says is office-write.mjs § officeSays: only the office's own receipt is done and only its own readable 4xx is a refusal.
+ * No answer at all (`unreachable`, given up on included) and an answer that is neither (`unsure`: a gateway's page whatever its status, a 2xx
+ * that is JSON and carries no receipt, a 5xx in the office's own words) may each come after the office has acted, so each is said in the act's own
+ * words for what to check (Facet's read of #559; Site584 FIX-1).
  */
 export function receiptOf(r, act = "cancel") {
   const unsure = HOST_WORDS.unsure[act] ?? HOST_WORDS.unsure.cancel;
-  if (r?.unreachable) return { kind: "unreachable", title: HOST_WORDS.unreachable, body: unsure };
-  const j = r?.body && typeof r.body === "object" && !Array.isArray(r.body) ? r.body : null;
-  if (!j) return { kind: "unsure", title: r?.ok ? HOST_WORDS.unreadable : `${HOST_WORDS.unreadable} (${r?.status ?? "no status"})`, body: unsure };
-  const k = j ?? {};
-  if (!r?.ok || k.error) return { kind: "bounce", title: k.defect || `refused (${r?.status ?? "no status"})`, body: k.hint || "" };
-  const a = k.result && typeof k.result === "object" ? k.result : k;
   // a readable 200 that landed but isn't recorded (recorded: false, landed: true, unrecorded, note; no event view): the office's note as its
   // words, and never "recorded" (POS-1505)
-  if (a.recorded === false && (a.landed === true || a.unrecorded?.code === "landed-unrecorded"))
+  const j = r?.body && typeof r.body === "object" && !Array.isArray(r.body) ? r.body : {};
+  const a = j.result && typeof j.result === "object" ? j.result : j;
+  if (r?.ok && !j.error && a.recorded === false && (a.landed === true || a.unrecorded?.code === "landed-unrecorded"))
     return { kind: "landed-unrecorded", title: HOST_WORDS.landed.title, body: typeof a.note === "string" ? a.note : "", rebuild: HOST_WORDS.landed.again };
-  return { kind: "recorded", title: HOST_WORDS.done, body: typeof a.receipt === "string" ? a.receipt : "", rebuild: HOST_WORDS.rebuild, ...announcedIn(a) };
+  const says = officeSays(r);
+  if (says.say === "yes") return { kind: "recorded", title: HOST_WORDS.done, body: says.result.receipt, rebuild: HOST_WORDS.rebuild, ...announcedIn(says.result) };
+  if (says.say === "no") return { kind: "bounce", title: says.defect, body: says.hint };
+  if (says.why === "silent" || says.why === "slow") return { kind: "unreachable", title: says.why === "slow" ? HOST_WORDS.slow : HOST_WORDS.unreachable, body: unsure };
+  if (says.why === "tripped") return { kind: "unsure", title: HOST_WORDS.tripped, body: HOST_WORDS.trippedSaid(says.defect) + unsure[0].toUpperCase() + unsure.slice(1) };
+  return { kind: "unsure", title: r?.ok ? HOST_WORDS.unreadable : `${HOST_WORDS.unreadable} (${r?.status ?? "no status"})`, body: unsure };
 }
 
 /**
@@ -135,8 +144,8 @@ export function announcedIn(a) {
 export const cancelReceiptOf = (r) => receiptOf(r, "cancel");
 
 /** Send the cancellation and read the answer. Never throws. */
-export async function cancelEvent({ base, token, event, handle, fetchImpl = globalThis.fetch }) {
-  const r = await sendAct({ base, door: "household", body: cancelBody({ event, handle }), token, fetchImpl });
+export async function cancelEvent({ base, token, event, handle, fetchImpl = globalThis.fetch, limitMs = HOST_LIMIT_MS }) {
+  const r = await sendAct({ base, door: "household", body: cancelBody({ event, handle }), token, fetchImpl, limitMs });
   return cancelReceiptOf(r);
 }
 
@@ -156,8 +165,8 @@ export function announceCheck(text) {
 }
 
 /** Send the announcement and read the answer, in the office's words. Never throws. */
-export async function announceEvent({ base, token, event, handle, text, fetchImpl = globalThis.fetch }) {
-  const r = await sendAct({ base, door: "household", body: announceBody({ event, handle, text }), token, fetchImpl });
+export async function announceEvent({ base, token, event, handle, text, fetchImpl = globalThis.fetch, limitMs = HOST_LIMIT_MS }) {
+  const r = await sendAct({ base, door: "household", body: announceBody({ event, handle, text }), token, fetchImpl, limitMs });
   const out = receiptOf(r, "announce");
   return out.kind === "recorded" ? { ...out, title: HOST_WORDS.sent, rebuild: null } : out;
 }
@@ -194,8 +203,8 @@ export function moveBody({ event, handle, times }) {
 }
 
 /** Move it and read the answer, in the office's words. Never throws. */
-export async function moveEvent({ base, token, event, handle, times, fetchImpl = globalThis.fetch }) {
-  const r = await sendAct({ base, door: "household", body: moveBody({ event, handle, times }), token, fetchImpl });
+export async function moveEvent({ base, token, event, handle, times, fetchImpl = globalThis.fetch, limitMs = HOST_LIMIT_MS }) {
+  const r = await sendAct({ base, door: "household", body: moveBody({ event, handle, times }), token, fetchImpl, limitMs });
   const out = receiptOf(r, "move");
   return out.kind === "recorded" ? { ...out, title: HOST_WORDS.moved, rebuild: HOST_WORDS.rebuildMoved } : out;
 }
@@ -215,16 +224,25 @@ export function localInputValue(when) {
  * forgotten, because the sign-in has changed (the header's sign-out fires `pm:lens`). Then it reads `/me` (`readMe()`: the body, or null for
  * no fresh sign-in) and the office's event (`readEvent()`: the event, or null for the build's own `built`). A result from either read that
  * lands after a later load began is the old sign-in's and is dropped, so a slow answer can't bring the controls back after a sign-out. The
- * surviving turn reaches `onGate(gate, event)`. `current()` is the turn, so a write can settle only for the sign-in that sent it.
+ * surviving turn reaches `onGate(gate, event)`. `current()` is the turn.
+ *
+ * THE SAME SIGN-IN, READ AGAIN, IS NOT A NEW ONE. The page's header reads `/me` too and fires `pm:lens` when its read lands, so a second load can
+ * begin in the middle of a write that belongs to the very person still signed in. `signIn()` names the sign-in a load begins under (the page's
+ * access token; null for none); `ticket()` is taken as a write is sent and `holds(ticket)` answers whether its answer is still this sign-in's: the
+ * same turn, or a later one under the same name. `onReset({ same })` says which kind of load began. A sign-out or a switch is never `same`.
+ * `readMe` answers null for a sign-in that has ended and throws for one it couldn't read; `stored()` is the token the browser has now, whatever its age
+ * (rsvp.mjs § signInLoader says why).
  */
-export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGate = () => {} }) {
-  let turn = 0;
+export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGate = () => {}, signIn = () => null, stored = signIn }) {
+  let turn = 0, key = null;
   async function load() {
-    const mine = ++turn;
-    onReset();
-    let me = null;
-    try { me = await readMe(); } catch { me = null; }
-    if (mine !== turn || !me) return null;
+    const mine = ++turn, was = key;
+    key = signIn() ?? null;
+    onReset({ same: key !== null && key === was });
+    let me = null, unread = false;
+    try { me = await readMe(); } catch { unread = true; }
+    if (mine !== turn || unread) return null;                                     // couldn't be read just now: the section stays as it is
+    if (!me) { if (key !== null) { key = null; onReset({ same: false }); } return null; }   // the office says this sign-in has ended
     let ev = built;
     try { const got = await readEvent(); if (got?.host) ev = got; } catch { ev = built; }
     if (mine !== turn) return null;
@@ -232,7 +250,7 @@ export function hostLoader({ readMe, readEvent, built, onReset = () => {}, onGat
     onGate(gate, ev);
     return gate;
   }
-  return { load, current: () => turn };
+  return { load, stored, current: () => turn, ticket: () => ({ turn, key }), holds: (t) => (t.key === null || stored() === t.key) && (t.turn === turn || (t.key !== null && t.key === key)) };
 }
 
 /** A host's write settles only for the sign-in that sent it: an answer that lands after a sign-out or a switch is dropped unpainted. */

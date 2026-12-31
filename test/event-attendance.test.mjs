@@ -174,7 +174,7 @@ test("PIN the island repaints from the read it already makes (no new fetch), onl
   const island = PAGE.slice(PAGE.indexOf("<script>"), PAGE.indexOf("</script>"));
   // week 52's take-back buttons (postmark#5191) read the guest list for the signed-in reader's residents in this same script (rsvp.mjs § leavePainter's
   // readList); apart from that one, the island's one-event read is the only read (carried onto week 52)
-  const takeBack = island.slice(island.indexOf("readList: async () => {"), island.indexOf("residentsOf(await res.json())"));
+  const takeBack = island.match(/readList: \(\) => readGuestList\([^\n]*/)?.[0] ?? "";
   assert.match(takeBack, /eventReadUrl\(/, "the take-back reader's own read");
   assert.equal((island.replace(takeBack, "").match(/eventReadUrl\(/g) ?? []).length, 1, "one one-event read on the page for the conversation and the roster");
   const start = island.slice(island.indexOf("const start = async"), island.indexOf("start();"));
