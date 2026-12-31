@@ -1235,7 +1235,7 @@ for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) 
   });
 }
 
-test("POS-1622: a refusal never lands on a reply it wasn't about (cleared or replaced while the say was out); a closed conversation keeps the office's words, and Clear takes it too", async () => {
+test("POS-1622: a refusal never lands on a reply it wasn't about (cleared or replaced while the say was out); a closed conversation is said for a person (POS-2101), and Clear takes it too", async () => {
   const { b, base } = await boot();
   const state = { live: [thread()], refuseH2: true };
   const p = await openPage(b, base, { office: makeOffice(state), actAs: "moss-tern" });
@@ -1275,12 +1275,13 @@ test("POS-1622: a refusal never lands on a reply it wasn't about (cleared or rep
     await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
     await reply(61004);
     assert.equal((await p.evalJs(BOUNCE)).shown, false, "another Reply takes the last reply's refusal");
-    // (d) a CLOSED conversation is not this case: the office's own words stay, and Clear takes them with the reply
+    // (d) a CLOSED conversation is not this case: it says so (until 31 December 2026 in the office's own words, an agent's; POS-2101), and Clear takes it with
+    // the reply
     state.refuseH2 = false; state.refuseClosed = true;
     await sendSay(p, "a reply to a closed conversation");
     await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the closed refusal");
     const closed = await p.evalJs(BOUNCE);
-    assert.equal(closed.b, "say 61004 is in a conversation that has closed", "the office's own words");
+    assert.equal(closed.b, "That conversation has closed");
     assert.equal(closed.all.includes("isn't in this room"), false, "never worded as the room refusal");
     await p.evalJs(`document.querySelector("[data-say-reply-clear]").click(); true`);
     assert.equal((await p.evalJs(BOUNCE)).shown, false, "Clear takes a reply's refusal, whatever its kind");
@@ -2159,3 +2160,147 @@ for (const view of ["flat", "circles"]) for (const pinned of [false, true]) for 
     } finally { await p.close(); }
   });
 }
+
+// ── AFTER A SAY THAT WENT TO ANOTHER ROOM (POS-2111) ─────────────────────────
+//
+// Crimson Lace, testing week 54, 30 December 2026: "When a test message was sent from the conversation page, the 'Show my line' control did not visibly
+// take me to the message." They read one conversation and spoke beside a resident who stood in another place, so the line was said there. In a room's
+// own tab, and in the one-conversation view, every other room is out of sight, and the button found no line to show.
+const AWAY = "t9-aboard-the-post-office";
+const away = (lines) => ({ ...thread(lines), id: AWAY, place: "aboard the Post Office", at: { x: 1400, y: 5600 } });
+/** The office with that other room in it: the say lands there, and its named reads (`?circle=`, `?room=`) answer for the room that holds the line. */
+function officeWithAway(state) {
+  state.onSaid = (body, id) => { state.live = [away([line(id, body.handle, body.text, 9)]), thread()]; };
+  const office = makeOffice(state);
+  return (method, path, body) => {
+    const m = /^\/world\/conversations\?(circle|room)=([^&]+)/.exec(path);
+    if (!m) return office(method, path, body);
+    const want = decodeURIComponent(m[2]), t = state.live.find((x) => (m[1] === "room" ? x.id === want : x.voices.some((v) => String(v.id) === want)));
+    if (state.noRead || !t) return { status: 200, body: { now: 1, find: { [m[1]]: want, history: "unavailable", source: "record", note: "no conversation in the record holds it" } } };
+    const { voices, ...room } = t, lines = voices.filter((v) => String(v.circle) === want).map((v) => ({ ...v, depth: v.reply_to ? 1 : 0 }));
+    return { status: 200, body: { now: 1, find: { circle: Number(want), history: "complete", source: "record", room,
+      circle_read: { circle: Number(want), path: [Number(want)], says: lines.length, people: 1, lines, next: null, complete: true, budget: { bytes: 8192, used: 1 } }, sparks: null } } };
+  };
+}
+const FULL_MODE = `if (document.documentElement) { document.documentElement.classList.add("c-full"); } else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); document.documentElement.classList.add("c-full"); } }); mo.observe(document, { childList: true }); }`;
+const VIEWS = { "a room's own tab": { hash: `?room=${encodeURIComponent(ROOM)}&full=1`, init: FULL_MODE }, "the one-conversation view": { hash: "#circle-61001" }, "the list of every room": {} };
+/** The line, wherever the page draws it: is it on the screen, and is it marked as the reader's? */
+const LINE_SEEN = (id) => `(() => { const r = [...document.querySelectorAll('[data-say="${id}"]')].find((x) => x.tagName === "LI" && x.getClientRects().length); if (!r) return null;
+  const a = r.getBoundingClientRect(); return { on: a.bottom > 0 && a.top < innerHeight, marked: r.classList.contains("is-mine-flash"), words: r.textContent }; })()`;
+/** Ink Wren, who stands aboard the Post Office, says a line while the page shows the Swallets; answers its id. */
+async function sayAway(p, state, how, width) {
+  await p.until(SAY, "the speak box");
+  await p.styled();
+  await AS_THE_SITE(p);
+  await atWidth(p, width);
+  await p.until(`document.querySelector("[data-say-text]").getClientRects().length > 0`, "the box, laid out where this view puts it");
+  await chooseVoice(p, "ink-wren");
+  await press(p, `document.querySelector("[data-say-text]")`, how, "the box");
+  await p.S("Input.insertText", { text: "A line said aboard, while the Swallets is on the screen." });
+  await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+  await p.until(`${HEARD}.shown`, "the success");
+  return 61100 + state.said.length;
+}
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) for (const [view, open] of Object.entries(VIEWS)) {
+  test(`POS-2111 (${how}, ${width} wide, from ${view}): Show my line opens the conversation the line went to, at the line`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread()] };
+    const p = await openPage(b, base, { office: officeWithAway(state), width, height, ...open });
+    try {
+      const MINE = await sayAway(p, state, how, width);
+      assert.match((await p.evalJs(HEARD)).text, /aboard the Post Office/, "the page says where it was heard, as before");
+      await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line");
+      await new Promise((r) => setTimeout(r, 900));
+      await shot1762(p, `2111-${Object.keys(VIEWS).indexOf(view)}-${width}`);
+      await p.until(`${LINE_SEEN(MINE)}?.on && ${LINE_SEEN(MINE)}.marked`, "THE LINE, on the screen and marked", 6000);
+      assert.match((await p.evalJs(LINE_SEEN(MINE))).words, /A line said aboard/);
+      assert.equal(await p.evalJs(`!!document.querySelector("[data-say-elsewhere]")`), false, "found, so nothing says where else it is");
+      // the browser's Back returns to what was being read (the list was never left)
+      if (open.hash) {
+        const now = await p.evalJs("location.pathname + location.search + location.hash");
+        assert.equal(now, view === "a room's own tab" ? `/conversations/?room=${AWAY}&full=1` : "/conversations/", "the address says what is on the screen");
+        await p.evalJs("history.back(); true");
+        await p.until(`location.search + location.hash === ${JSON.stringify(open.hash)} && !document.querySelector('[data-say="${MINE}"]')?.getClientRects().length`, "Back: the conversation that was being read");
+      }
+    } finally { await p.close(); }
+  });
+}
+
+for (const [how, width, height] of [["mouse", 1440, 900], ["touch", 390, 844]]) {
+  test(`POS-2111 (${how}, ${width} wide): a line the page is never told of is not a press answered by nothing: the box says where it is, with a link to its conversation`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread()] };
+    const office = officeWithAway(state);
+    state.onSaid = () => {};                                 // the lists never bring the line
+    const p = await openPage(b, base, { office, width, height, ...VIEWS["a room's own tab"] });
+    try {
+      const MINE = await sayAway(p, state, how, width);
+      await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line");
+      const ELSE = `document.querySelector("[data-say-elsewhere]")`;
+      await p.until(`!!${ELSE}`, "where the line is", 8000);
+      await shot1762(p, `2111-nowhere-${width}`);
+      assert.match(await p.evalJs(`${ELSE}.textContent`), /^Your line is aboard the Post Office\. This page can't show it just now\. Open that conversation/);
+      assert.deepEqual(await p.evalJs(`(() => { const a = ${ELSE}.querySelector("a"); return [a.getAttribute("href"), a.target, a.getAttribute("aria-label")]; })()`),
+        [`/conversations/?full=1#circle-${MINE}`, "_blank", "Open that conversation, in a new tab"]);
+      assert.equal(await p.evalJs("location.search"), `?room=${ROOM}&full=1`, "the reader is still where they were reading");
+      await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, how, "Show my line, again");
+      await new Promise((r) => setTimeout(r, 4600));
+      assert.equal(await p.evalJs(`document.querySelectorAll("[data-say-elsewhere]").length`), 1, "said once, however often it is pressed");
+    } finally { await p.close(); }
+  });
+
+  // POS-2101 (Emily and Kogane of Shard House, testing week 54): "A human on the page has no reply_to and no braces to type."
+  test(`POS-2101 (${how}, ${width} wide): a reply to a closed conversation is refused in a person's words, with a press that says it as something new and a link to the closed one`, async () => {
+    const { b, base } = await boot();
+    const state = { live: [thread()], refuseClosed: true };
+    const p = await openPage(b, base, { office: makeOffice(state), width, height });
+    try {
+      await p.until(SAY, "the speak box");
+      await p.styled();
+      await atWidth(p, width);
+      await chooseVoice(p, "moss-tern");
+      await OPEN(p);
+      await p.until(`!!${ROW(61004)}?.querySelector("[data-reply]")`, "Reply on the line");
+      await press(p, `${ROW(61004)}.querySelector("[data-reply]")`, how, "Reply");
+      await p.until(`!document.querySelector("[data-say-reply]").hidden`, "the reply target");
+      await p.S("Input.insertText", { text: "An answer that came too late." });
+      await press(p, `document.querySelector("[data-say-send]")`, how, "Speak");
+      await p.until(`!document.querySelector("[data-say-bounce]").hidden`, "the refusal");
+      await shot1762(p, `2101-${width}`);
+      const said = (await p.evalJs(BOUNCE)).all;
+      assert.match(said, /^Not said\. That conversation has closed — it can still be read, but not answered\./);
+      assert.doesNotMatch(said, /reply_to|[{}]|61004/, "no field, no braces, no number");
+      assert.equal(await p.evalJs(`document.querySelector("[data-say-text]").value`), "An answer that came too late.", "the draft is kept");
+      const LINK = `document.querySelector("[data-say-bounce] a")`, FRESH = `document.querySelector("[data-say-bounce] button")`;
+      assert.deepEqual(await p.evalJs(`[${LINK}.getAttribute("href"), ${LINK}.target, ${LINK}.getAttribute("aria-label")]`), ["/conversations/?full=1#circle-61004", "_blank", "Read the closed conversation, in a new tab"]);
+      assert.equal(state.said.at(-1).reply_to, 61004);
+      const before = state.said.length;
+      await press(p, FRESH, how, "Say it as something new");
+      await p.until(`${HEARD}.shown`, "said");
+      assert.deepEqual(state.said.slice(before), [{ handle: "moss-tern", text: "An answer that came too late." }], "the same words, once, answering nothing");
+      assert.deepEqual(await p.evalJs(`[document.querySelector("[data-say-text]").value, document.querySelector("[data-say-reply]").hidden, document.querySelector("[data-say-bounce]").hidden]`), ["", true, true], "the box is clean again");
+      NO_PRESENCE(state, "a closed conversation, said fresh");
+    } finally { await p.close(); }
+  });
+}
+
+test(`POS-2111 (${READER_FILE ? "the pinned World reader" : "NO reader"}): in the one-conversation view, a reply said in that very conversation is reached too, though the reader keeps its replies folded`, async () => {
+  const { b, base } = await boot();
+  const state = { live: [thread()] };
+  const office = makeOffice(state);
+  state.onSaid = (body, id) => { state.live = [thread([...LINES(), line(id, body.handle, body.text, 9, { reply_to: 61001 })])]; };
+  const p = await openPage(b, base, { office, width: 1440, height: 900, hash: "#circle-61001" });
+  try {
+    await p.until(SAY, "the speak box");
+    await p.styled(); await AS_THE_SITE(p); await atWidth(p, 1440);
+    await p.until(`!!document.querySelector("[data-selected-card] li.cr-say[data-say='61001']")`, "the reader's conversation");
+    await chooseVoice(p, "moss-tern");
+    await sendSay(p, "Another answer, in the conversation on the screen.");
+    await p.until(`${HEARD}.shown`, "the success");
+    const MINE = 61100 + state.said.length;
+    await press(p, `document.querySelector("[data-say-heard] .c-say-find")`, "mouse", "Show my line");
+    await p.until(`${LINE_SEEN(MINE)}?.on && ${LINE_SEEN(MINE)}.marked`, "THE LINE, on the screen and marked", 6000);
+    console.log("# reached at " + await p.evalJs("location.pathname + location.search + location.hash"));
+  } finally { await p.close(); }
+});

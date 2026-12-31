@@ -31,6 +31,7 @@ import { orientingHandle } from "./world-cockpit-door.mjs";
 // default, the ruled sentence and its place words off the apex's bare read, and the office's out-of-room refusal. Nothing of it is re-derived here.
 import { ACT_AS_KEY, actAsOf, besidePlace, besideSentence, notHereWords, notInRoom, placeOf, PLACE_UNREAD, PLACE_WAITING } from "./speak-beside.mjs";
 import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome, sayReply } from "./say-once.mjs";
+import { sayRefusal } from "./say-refusals.mjs"; // POS-2101: a refused line, in words for a person
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -4208,6 +4209,13 @@ export function mountCockpit(o) {
    *  is `text`: the chat line draws a note's `text` alone, never its `hint`, and what to do next must be read. */
   const unsureSaid = (words) => ({ ok: false, text: [SAY_WORDS.unsureVerdict, SAY_WORDS.unsure, SAY_WORDS.againByEnter, ...(words ? [`(The door's answer: ${words})`] : [])].join(" ") });
 
+  /** POS-2101: a refused line, in words for a person (say-refusals.mjs): no field's name, no braces. The chat line draws a note's `text` alone, so what to do
+   *  about a closed conversation is in it. */
+  const refusedSaid = (answer, status) => {
+    const w = sayRefusal(answer, status);
+    return { ok: false, text: w.closed ? `${w.defect}. It can still be read, but not answered: clear the reply to say this as something new.` : w.defect, hint: w.hint };
+  };
+
   /** Sends the act and paints its answer. Answers true when a spoken line did not land, or may not have: the chat line brings its words back. */
   async function sendAct(action, args, form = null) {
     // READ BEFORE THE ACT, because after it the answer is the new standpoint and
@@ -4275,8 +4283,8 @@ export function mountCockpit(o) {
         pullVoices();
       } else if (outcome === "refused" && res.ok && !defect) {
         // the say verb's own refusal inside the apex's wrapper
-        const b = readBounce(sayReply(res.body), res.status);
-        back = comeBack(say, { ok: false, text: b.defect, hint: b.hint, terms: b.terms }, true, b.defect);
+        const refusal = refusedSaid(sayReply(res.body), res.status);
+        back = comeBack(say, refusal, true, refusal.text);
       } else if (res.ok && !defect) {
         // THE OFFICE'S OWN WORDS ABOUT THE REPLY LINK ("linked by name", or why there is no act number), exactly as served and never composed
         // here. They sit under the receipt line, and in the feed too, because a chat line closes its form the moment it is sent.
@@ -4350,6 +4358,7 @@ export function mountCockpit(o) {
         // UI-9 point 8 (POS-1517): ONLY the office's own refusal of a reply aimed outside the room this resident's say would be heard in
         // (speak-beside.mjs § notInRoom, its words) is said as "<name> isn't in this room."; every other refusal keeps the office's words
         if (beside && notInRoom(res.body)) state.said = { ok: false, text: `${notHereWords(residentLabel(beside))} Nothing was said.`, hint: b.defect, terms: b.terms };
+        else if (spoken) state.said = refusedSaid(res.body, res.status);
         // a spoken line's refusal is that line's: the box takes it only when it is this line's to take
         if (spoken) { const refusal = state.said; state.said = held; back = comeBack(say, refusal, true, refusal.text); }
       }

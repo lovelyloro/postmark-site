@@ -1384,7 +1384,27 @@ for (const r of residentRoll as any[]) {
           var st = card.__room, node = st && st.shape && Object.prototype.hasOwnProperty.call(st.shape.byId, id) ? st.shape.byId[id] : null;
           if (node) r.revealLine(card, node.key);
         });
+        openMine(id);
       });
+      // POS-2111 (Crimson Lace, testing week 54: "the 'Show my line' control did not visibly take me to the message"): a line is said where the speaker
+      // stands, which can be another room than the one being read. A room's own tab and the one-conversation view keep every other room out of sight, so a
+      // line the lists hold but nothing on the screen shows is opened: the tab moves to that room, the one-conversation view gives way to the lists. The
+      // address moves with it, so the browser's Back returns to what was being read. Nothing is asked of the office: the say's own poll brought the line.
+      function openMine(id) {
+        var shown = Array.prototype.some.call(document.querySelectorAll('li[data-say="' + id + '"]'), function (n) { return n.getClientRects().length > 0; });
+        if (shown || (!FULL && !selected)) return;
+        var t = null;
+        [].concat(lastLive || [], closedList || []).some(function (x) {
+          if (x && (x.voices || []).some(function (v) { return v && String(v.id) === id; })) t = x;
+          return !!t;
+        });
+        if (!t) return;
+        var tg = FULL ? fullTarget() : null;
+        if (tg && tg.rid === String(t.id) && !tg.cid) return;        // the tab is that room already, and still to be drawn
+        var href = FULL ? roomPageHref(t) : "/conversations/";
+        try { history.pushState(null, "", href); } catch (e) { location.href = href; return; }
+        syncSelected();
+      }
 
       function atBottom(list) {
         return list.scrollHeight - list.scrollTop - list.clientHeight <= PIN_SLACK_PX;
@@ -3008,6 +3028,7 @@ for (const r of residentRoll as any[]) {
     document.dispatchEvent(new CustomEvent("pm:circles-ready"));
     // UI-9 (CORE-122 points 3, 5, 7 and 8): whose shoulder a human speaks from, said and sent; and why a reply outside the room was refused
     import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, replyRefused, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
+    import { sayRefusal } from "@/lib/say-refusals.mjs";      // POS-2101: the office's refusals in words for a person
     import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "@/lib/say-once.mjs";
     const HUMAN = "__human__";     // a select value no handle can collide with
     const MAX = 500;
@@ -3335,6 +3356,28 @@ for (const r of residentRoll as any[]) {
       if (words) bounceEl.appendChild(document.createTextNode(" (The office's answer: " + words + ")"));
     }
 
+    // a conversation in a tab of its own (circlePageHref, above): a link that says it opens one
+    function conversationLink(id, words) {
+      const a = document.createElement("a");
+      a.href = "/conversations/?full=1#circle-" + encodeURIComponent(String(id));
+      a.target = "_blank"; a.rel = "noopener";
+      a.textContent = words + " ↗";
+      a.setAttribute("aria-label", words + ", in a new tab");
+      return a;
+    }
+    // POS-2101: a reply to a conversation that has closed: the words can be said as something new with one press, and the closed one can be read
+    function offerFresh(id) {
+      const row = document.createElement("span");
+      row.className = "c-say-fresh";
+      const fresh = document.createElement("button");
+      fresh.type = "button";
+      fresh.className = "c-say-btn ghost";
+      fresh.textContent = "Say it as something new";
+      fresh.addEventListener("click", () => { clearReply(); form.requestSubmit(); });
+      row.append(fresh, conversationLink(id, "Read the closed conversation"));
+      bounceEl.appendChild(row);
+    }
+
     function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; bounceOf = null; }
     // POS-1762 (testers, week 53: "The green "Said. Heard..." confirmation from an earlier submitted message was still visible while composing the new,
     // unsent draft"): the confirmation is about words already said, so it goes, with the office's note on that say, when new words begin: typing in the
@@ -3375,7 +3418,7 @@ for (const r of residentRoll as any[]) {
         find.type = "button";
         find.className = "c-say-btn ghost c-say-find";
         find.textContent = "Show my line";
-        find.addEventListener("click", () => showMine(String(id)));
+        find.addEventListener("click", () => showMine(String(id), data));
         heardEl.append(document.createTextNode(" "), find);
       }
       heardEl.hidden = false;
@@ -3383,13 +3426,31 @@ for (const r of residentRoll as any[]) {
     }
     // your own line, marked by the inline script (markMine) once the room has drawn it: brought into view, its pane scrolled to it
     // POS-1762: asked for first (pm:show-mine), so a reply inside a folded circle is drawn, its circle opened, before it is looked for
-    function showMine(id) {
-      document.dispatchEvent(new CustomEvent("pm:show-mine", { detail: { id } }));
-      const rows = [...document.querySelectorAll('.c-voice.is-mine[data-say="' + id + '"]')].filter((r) => r.getClientRects().length);
-      const row = rows[0];
-      if (!row) return;
-      row.scrollIntoView({ block: "center", behavior: "smooth" });
-      row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
+    // POS-2111: a line said in another room is opened there by the same ask (openMine, above). Pressed before the page has been told of the line, it is
+    // looked for a few seconds more; still nowhere, the box says where the line is, with a link to its conversation: a press is never answered by nothing
+    const FIND_MS = 4000;
+    let finding = 0;                      // the newest press; another press, or the "Said." it belongs to going, ends the older one
+    function showMine(id, data) {
+      const press = ++finding, until = Date.now() + FIND_MS;
+      const look = () => {
+        if (press !== finding || heardEl.hidden) return;
+        document.dispatchEvent(new CustomEvent("pm:show-mine", { detail: { id } }));
+        const row = [...document.querySelectorAll('li[data-say="' + id + '"]')].find((r) => r.getClientRects().length);
+        if (row) {
+          heardEl.querySelector("[data-say-elsewhere]")?.remove();
+          row.scrollIntoView({ block: "center", behavior: "smooth" });
+          row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
+          return;
+        }
+        if (Date.now() < until) { setTimeout(look, 250); return; }
+        if (heardEl.querySelector("[data-say-elsewhere]")) return;
+        const said = document.createElement("span");
+        said.className = "c-say-fresh";
+        said.setAttribute("data-say-elsewhere", "");
+        said.append("Your line is " + (besidePlace(data?.where) || "in another conversation") + ". This page can't show it just now. ", conversationLink(id, "Open that conversation"));
+        heardEl.appendChild(said);
+      };
+      look();
     }
 
     let speaking = false;
@@ -3469,7 +3530,12 @@ for (const r of residentRoll as any[]) {
         const ofReply = !!sentFor && replyRefused(data);
         if (ofReply && replyTarget !== sentFor) return;
         if (ofReply && notInRoom(data)) showBounce(notHereWords(nameOf(speaker)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.", sentFor);
-        else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
+        else {
+          // POS-2101: said for a person at the page; the office keeps its own words for an agent (say-refusals.mjs)
+          const said = sayRefusal(data, res.status);
+          showBounce(said.defect, said.hint, ofReply ? sentFor : null);
+          if (said.closed && ofReply) offerFresh(said.closed);
+        }
         return;
       }
       // the say landed: its draft leaves the box and this browser. POS-1762 (P2): only if the box still holds THAT draft, its words and the reply they
@@ -3673,6 +3739,10 @@ for (const r of residentRoll as any[]) {
     .convo [data-say-bounce] .c-say-verdict { color: #ffc2ae; }
     .convo .c-say-find { margin-left: 0.2em; padding: 0.3em 0.9em; color: #e9f0dc; border-color: rgba(132, 190, 120, 0.7); }
     .convo .c-say-kept { color: #f0d9cf; }
+    /* POS-2101, POS-2111: what to press next, on a row of its own under the sentence */
+    .convo .c-say-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; margin-top: 0.6em; }
+    .convo .c-say-fresh a { color: inherit; display: inline-flex; align-items: center; min-height: 24px; }
+    @media (max-width: 34rem) { .convo .c-say-fresh a, .convo .c-say-fresh button { min-height: 2.75rem; } }
     /* POS-1726 row 3: the sentence that says who, beside whom and where, over the controls that change it */
     .convo .c-say-who { margin: 0 0 0.7em; font-size: 0.98rem; line-height: 1.5; color: #efe4cc; }
     .convo .c-say-who:empty { display: none; }
@@ -3685,9 +3755,9 @@ for (const r of residentRoll as any[]) {
     /* POS-1726 row 5: your own line, marked in the room (the inline script's markMine) */
     .convo .c-voice.is-mine { background: rgba(96, 150, 92, 0.14); box-shadow: inset 4px 0 0 #8cc47c; border-radius: 4px; padding: 0.5em 0.5em 0.45em 0.75em; }
     .convo .c-voice.is-mine > .c-said::before { content: "your line · "; font: 0.72rem/1 var(--pm-mono); letter-spacing: 0.06em; color: #bfe6b0; }
-    .convo .c-voice.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
+    .convo .c-voice.is-mine-flash, .convo .cr-say.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
     @keyframes c-mine-flash { 0% { background: rgba(140, 196, 124, 0.45); } 100% { background: rgba(96, 150, 92, 0.14); } }
-    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash, .convo .cr-say.is-mine-flash { animation: none; } }
 
     /* the pinned notice — the office's word, hung above the threads: louder
        than a card, quieter than an alarm */

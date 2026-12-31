@@ -95,6 +95,7 @@ function office(method, path, body, opts) {
     let env = null; try { env = JSON.parse(body ?? "null"); } catch { /* not JSON */ }
     if (env && env.read) return [200, { read: env.read, terms: null }];
     if (opts.refuse === "room" && env?.args?.reply_to) return [422, { error: "bounce", code: 422, defect: OUT_OF_ROOM, hint: "reply from where that conversation can hear you" }];
+    if (opts.refuse === "closed") return [422, { error: "bounce", code: 422, defect: "say 71001 is in a conversation that has closed", hint: "that conversation has closed, and a reply cannot reopen it. Say it fresh, with no reply_to, and it starts or joins a conversation where you are. The closed one is still there to read: say { circle: 71001 }" }];
     if (opts.refuse === "other") return [422, { error: "bounce", code: 422, defect: "the reed ring is quiet while the heron is still", hint: "wait for the heron" }];
     // a say whose answer never gets back, and the office's retry key: a spent key answers with the first say's receipt (`result`, the apex's wrapper)
     // (`hold`, a promise by the line's words, keeps that say's answer until the test lets it go)
@@ -443,7 +444,15 @@ for (const vp of [{ name: "desktop", width: 1440, height: 900, mobile: false }, 
       await p.press(Q.line, "the chat line");
       await p.key("Enter", "Enter", 13);
       await p.until(`${Q.said}?.textContent.includes("the reed ring is quiet")`, "the office's own words");
-      assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /isn't in this room/, "only the office's out-of-room refusal is reworded");
+      assert.doesNotMatch(await p.evalJs(`${Q.said}.textContent`), /isn't in this room/, "the office's plain words stay");
+      // POS-2101: a closed conversation, in words for a person: no field's name, no braces, no number
+      p.opts.refuse = "closed";
+      await p.press(Q.line, "the chat line");
+      await p.key("Enter", "Enter", 13);
+      await p.until(`${Q.said}?.textContent.includes("has closed")`, "the closed conversation");
+      assert.equal(await p.evalJs(`${Q.said}.textContent.trim()`), "That conversation has closed. It can still be read, but not answered: clear the reply to say this as something new.");
+      assert.equal(await p.evalJs(`${Q.line}.value`), "Over here, by the reeds.", "the draft came back");
+      await p.shot(`${vp.name}-box-conversation-closed`);
     } finally { await p.close(); }
   });
 
