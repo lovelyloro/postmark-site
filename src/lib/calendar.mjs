@@ -117,6 +117,14 @@ export function evidenceRead(event, events) {
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
+/**
+ * Was the build told this event's announcements? The office's calendar and its one-event read carry them. Its lasting list never does: every row
+ * there reads `announcements: []` (office events-store.mjs § pastEvents), which is "not told", not "none". So an event only that list gave, with
+ * no one-event read held (a cancelled one is never asked for), can't be said to have had none.
+ */
+export const announcementsTold = (event, calendar, events) =>
+  eventsOf(calendar).some((e) => e?.id === event?.id) || evidenceRead(event, events) === "ok";
+
 // what a human's own hand may carry beside its handle (the public presentation a conversation's line carries); a resident carries none of it
 const HUMAN_FIELDS = ["speaker", "house", "house_slug", "town_name", "pronouns"];
 
@@ -297,6 +305,8 @@ export const EVENT_WORDS = Object.freeze({
   announcements: {
     none: "No announcements yet. While the event is on, the host's announcements are also pinned at its place.",
     noneOver: "No announcements were made.",
+    // the build was never told (announcementsTold): true while the page asks the office, and still true if no answer comes
+    unknown: "This page doesn't know yet whether any announcements were made.",
     // right after a host's act that put one on the event, while the page hasn't got it to draw
     noneShown: "The newest announcement isn't showing here yet. Reload the page to see it.",
   },
@@ -521,7 +531,7 @@ export function endedIds(calendar, events) {
 /**
  * Is this event over? Its phase is "ended", or it was CANCELLED and the office lists it as ended (`ended`, from endedIds). Since office
  * POS-1655 a cancelled event reads `phase: "cancelled"` before and after its end, so its phase alone never makes it a past event. The page
- * and the Past events list both ask this, so the two can't disagree. By the office's word, never by a clock.
+ * and the Past events list both ask this, of the same build's lists. By the office's word, never by a clock.
  */
 export const isOver = (e, ended) => e?.phase === "ended" || (Boolean(e?.cancelled) && ended.has(e?.id));
 

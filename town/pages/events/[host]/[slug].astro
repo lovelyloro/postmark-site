@@ -37,7 +37,7 @@ import residents from "@/data/postmark/residents.json";
 import { mentionAliases, publicFaces } from "@/lib/resident-mentions.mjs";
 import { attendanceNote, attendeeLabel, unplacedLine } from "@/lib/event-attendance.mjs";
 import {
-  EVENT_WORDS, allEventViews, endedIds, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isOver, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
+  EVENT_WORDS, allEventViews, announcementsTold, endedIds, eventForPage, eventParams, eventSections, eventsOf, evidenceRead, isOver, isRoomId, legacyEventHref, roomPermalink, roomIdOf, utcText,
 } from "@/lib/calendar.mjs";
 import { eventReadAt, GALLERY_PHASES } from "@/lib/event-archive.mjs";
 import { rsvpGate, leaveGate, HOW_CANCELLED, LEAVE_SIGNIN, BUDGET_DEFAULT, BUDGET_MAX, COALESCE_MIN } from "@/lib/rsvp.mjs";
@@ -105,6 +105,8 @@ const openAt = event.doors_open ?? event.starts;
 // THE HOST'S ANNOUNCEMENTS (POS-281), newest first. Baked from calendar.json;
 // the island below repaints them from the office's one-event read.
 const announcements = newestFirst(event.announcements);
+// an empty list is "none" only where the build was told (calendar.mjs § announcementsTold)
+const announcementsKnown = announcements.length > 0 || announcementsTold(event, calendar, eventsData);
 // A shared link previews with the host's face, else the calendar's card
 // (POS-616, og-image.mjs).
 // The page in one sentence, for a search or a shared link: a cancelled event is nothing to come to, and nothing came of it.
@@ -185,7 +187,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           </li>
         ))}
       </ol>
-      <p class="soft" data-ann-none hidden={announcements.length > 0}>{sections.after || sections.cancelled ? EVENT_WORDS.announcements.noneOver : EVENT_WORDS.announcements.none}</p>
+      {announcementsKnown
+        ? <p class="soft" data-ann-none hidden={announcements.length > 0}>{sections.after || sections.cancelled ? EVENT_WORDS.announcements.noneOver : EVENT_WORDS.announcements.none}</p>
+        : <p class="soft" data-ann-none="unknown">{EVENT_WORDS.announcements.unknown}</p>}
     </section>
 
     {/* THE AFTER-PAGE (and, while it runs, its conversation). Each section is the office's own field and says which state it is in.
@@ -372,6 +376,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     // never HTML: textContent throughout.
     import { AS, KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
     import { LEAVE_SIGNIN, handleChoice, rsvpBody, submitRsvp, SECRET_LINE, withdrawBody, residentsOf, leavePainter, settleWrite, signInLoader } from "@/lib/rsvp.mjs";
+    import { withAnnounced } from "@/lib/event-host.mjs";
     import { fetchAnnouncements, eventReadUrl, sourceOf, SOURCE_WORDS } from "@/lib/announcements.mjs";
     import { EVENT_WORDS, LOCAL_FORMAT, eventSections, isRoomId, roomPermalink, roomIdOf } from "@/lib/calendar.mjs";
     import { drawRoomVoices, sayRoomFailed } from "@/lib/room-voices.mjs";
@@ -487,6 +492,8 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     if (annBox) {
       const none = annBox.querySelector("[data-ann-none]");
       let turn = 0;   // the page's own read can land after a host's act: whatever was asked for last is what stays
+      const recorded = [];   // the host's own announcements, from the answers that recorded them
+      let owed = 0;          // an act put one more on the event and its answer didn't carry it: the list isn't whole until it is this long
       const draw = (list) => {
         const ol = annBox.querySelector("[data-ann-list]");
         ol.replaceChildren(...list.map((a) => {
@@ -513,17 +520,24 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         const mine = ++turn;
         fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
           if (!list) return;
-          if (mine === turn) draw(list);
+          if (mine !== turn) return;
+          // the office has answered: an empty list is none now (only an event that is over is ever built without being told)
+          if (none.dataset.annNone === "unknown") { none.dataset.annNone = ""; none.textContent = EVENT_WORDS.announcements.noneOver; }
+          draw(withAnnounced(list, recorded));
+          if (list.length < owed) none.hidden = false;
         });
       };
       read();
       // A host's cancel or move puts the office's own notice on the event, and an announcement their own words. A cancel's and a move's answer
-      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came; an announce's doesn't, so the office is asked again. Until
-      // one is drawn, the box says to reload, never that there were none.
+      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came. An announce's carries the one it recorded: that is drawn on
+      // top of what the box holds, and the office is asked again for the rest. An answer with neither says to reload, never that there were none.
+      const held = () => [...annBox.querySelectorAll("[data-ann-list] > li")].map((li) => ({ at: li.querySelector("time").dateTime, text: li.querySelector(".cal-ann-text").textContent, office: li.dataset.annSource === "office" }));
       annBox.addEventListener("pm:announced", (ev) => {
         none.textContent = EVENT_WORDS.announcements.noneShown; none.hidden = false;
-        const list = ev.detail?.announcements;
-        if (Array.isArray(list)) { turn++; draw(list); } else read();
+        const list = ev.detail?.announcements, one = ev.detail?.announced;
+        if (Array.isArray(list)) { turn++; owed = 0; draw(list); return; }
+        if (one) { recorded.push(one); draw(withAnnounced(held(), recorded)); } else owed = held().length + 1;
+        read();
       });
     }
 
@@ -551,7 +565,9 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
       // On a cancelled event, built so or cancelled in this page, a signed-out guest is told to sign in to take an RSVP back, and a sign-in with
       // nothing to take back is told that. On an open event the form and "Take back" speak for themselves, so neither is drawn.
       const isCancelled = () => !form || box.hasAttribute("data-rsvp-cancelled");
+      let leaveState = "";   // the last thing known of this sign-in and the guest list, kept so a cancel in the page can say it with no second read
       const noteLeave = (state) => {
+        leaveState = state;
         if (!leaveNote) return;
         const words = isCancelled() && receipt?.hidden !== false ? LEAVE_SIGNIN[state] ?? "" : "";
         leaveNote.textContent = words; leaveNote.hidden = !words;
@@ -695,6 +711,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         if (at === loader.current()) sending = false;
       });
 
+      box.addEventListener("pm:event-cancelled", () => noteLeave(leaveState));
       document.addEventListener("pm:lens", load);
       load();
     }
@@ -792,7 +809,7 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         return settleHostWrite({ send, isCurrent: () => at === loader.current(), paint, after: (r) => { sending = false; after(r); if (r.kind === "recorded") announced(r); } }); };
       // every one of the host's acts, once recorded, puts an announcement on the event (the office's notice of a cancel or a move, or the host's
       // own words): the announcements island draws it, from the act's own answer where that carries the list
-      const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements } }));
+      const announced = (r) => document.querySelector("[data-announcements]")?.dispatchEvent(new CustomEvent("pm:announced", { detail: { announcements: r.announcements, announced: r.announced } }));
 
       // the host's word to the guests: checked here, judged again by the office, its receipt painted as text
       const tell = hostBox.querySelector("[data-host-tell]");
@@ -848,12 +865,16 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
             const leaveLine = rsvpBox.querySelector("[data-rsvp-leave-line]");
             if (leaveLine) leaveLine.textContent = LEAVE_LINE_CANCELLED;
             rsvpBox.append(para("soft", HOST_WORDS.rsvpClosed));
+            // whoever is signed in and not on the guest list is told so now, not at the next sign-in read
+            rsvpBox.dispatchEvent(new CustomEvent("pm:event-cancelled"));
           }
           // and the card's guest list says what the built cancelled page says: nobody is coming
           const say = (sel, text) => { const el = document.querySelector(sel); if (el) el.textContent = text; };
           say("[data-guests-title]", EVENT_WORDS.guests.cancelledTitle);
           say("[data-guests-none]", EVENT_WORDS.guests.cancelledNone);
           say('[data-ev-circles] [data-ev-note="before"]', EVENT_WORDS.circles.cancelled);
+          // cancelled while it was on: "the event is still on" goes. The sparks and the talk that happened stay until the next build
+          document.querySelector('[data-ev-gallery] [data-ev-complete="so-far"]')?.remove();
           const badge = document.querySelector("[data-called-off]"), phaseLine = document.querySelector(".cal-card .cal-phase:not([data-called-off])");
           if (badge && phaseLine) { badge.hidden = false; phaseLine.hidden = true; badge.closest(".cal-card")?.classList.add("is-cancelled"); }
           // the harness box becomes the cancelled page's (POS-1657): no call that joins, only taking an RSVP back, said as that

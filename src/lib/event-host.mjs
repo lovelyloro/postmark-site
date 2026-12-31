@@ -122,13 +122,23 @@ export function receiptOf(r, act = "cancel") {
 }
 
 /**
- * The event's announcements as a recorded cancel or move answers them, newest first: `{ announcements }`, or nothing when the answer carries
- * no list. The office writes its own notice in the same transaction and answers with the event as it now stands (events-store.mjs, POS-1656
- * and POS-1393), so the page can draw the notice from the answer it already has. An announce answers its receipt only.
+ * What a recorded act put on the event, as its own answer says it. A cancel or a move answers with the event as it now stands, the office's notice
+ * included (events-store.mjs, POS-1656 and POS-1393): `{ announcements }`, the whole list, newest first. An announce answers with the one it
+ * recorded and its place in the list: `{ announced: { n, at, text } }`. Nothing when the answer carries neither.
  */
 export function announcedIn(a) {
   const list = a?.event?.announcements;
-  return Array.isArray(list) ? { announcements: newestFirst(list) } : {};
+  if (Array.isArray(list)) return { announcements: newestFirst(list) };
+  const [one] = newestFirst([a?.announcement]);
+  return one && Number.isInteger(a.announcement.n) ? { announced: { n: a.announcement.n, at: one.at, text: one.text } } : {};
+}
+
+/**
+ * A list, newest first, with each announcement the office has recorded (`announced`, from announcedIn) that it doesn't hold yet. `n` is the
+ * office's count with that one in it, so a list shorter than `n` was read before it. A slow read can't take the host's own words off the page.
+ */
+export function withAnnounced(list, announced) {
+  return newestFirst([...list, ...announced.filter((a) => list.length < a.n)]);
 }
 
 /** The cancellation's reading of an answer (kept: the name the page and its tests know). */

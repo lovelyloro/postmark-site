@@ -84,6 +84,10 @@ CAL.ended.push(cancelledEvent(C_GONE, "Cancelled supper (invented)", "2026-11-14
 const C_KNOWN = "rowkeeper-test/called-off-reading-test";
 CAL.ended.push({ ...cancelledEvent(C_KNOWN, "Called-off reading (invented)", "2026-11-14T17:00:00.000Z", "2026-11-14T18:00:00.000Z", "cancelled"), host: "rowkeeper-test" });
 
+// a cancelled event only the lasting list still gives, whose rows never carry announcements (office events-store.mjs § pastEvents) (INVENTED)
+const C_AGED = "cancelkeeper-test/cancelled-in-august-test";
+EVENTS.past.events.push({ ...cancelledEvent(C_AGED, "Cancelled in August (invented)", "2026-08-20T19:00:00.000Z", "2026-08-20T20:00:00.000Z", "cancelled"), announcements: [] });
+
 // ── (1) the pure rules ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 test("an event's address is permanent at /events/, the old /calendar/ address is only a forward, and an id that is not <host>/<slug> has none", () => {
@@ -562,7 +566,7 @@ test("BUILT: /events/ lists every ended event once, newest end first, past the c
   const html = built("events");
   assert.ok(html, "/events/ is not built");
   const items = [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]).filter((id) => id.includes("/"));
-  assert.deepEqual(items, [C_GONE, C_KNOWN, SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test"], "newest end first, each once");
+  assert.deepEqual(items, [C_GONE, C_KNOWN, SORBET, SUPPER, QUIET, LOST, OLD, "legacykeeper-test/legacy-draft-test", C_AGED], "newest end first, each once");
   assert.match(html, /data-past-more data-before="2026-10-01T00:00:00.000Z"/, "the office's own continuation, never a guess");
   assert.ok(textOf(html).includes(EVENT_WORDS.past.more));
   assert.equal(html.includes('data-past-note="unavailable"'), false, "the lasting list was read, so the page does not say it is unavailable");
@@ -1143,6 +1147,8 @@ const NOTICE = 'The office: "Reading by the lamp (invented)" is cancelled.';
 const OFFICE_NOTICE = { at: "2026-11-20T12:00:00.000Z", text: NOTICE, office: true };
 const cancelAnswer = (body, before = []) => ({ did: "cancel-event", result: { event: { ...eventOf(body.args.event), cancelled: true, state: "cancelled", phase: "cancelled", starts_in_s: null, ends_in_s: null, announcements: [...before, OFFICE_NOTICE] },
   receipt: `cancelled: ${body.args.event}, invented: it stays on the calendar, marked cancelled. The office recorded a cancellation notice: nobody asked for a wake` } });
+/** An announce's answer in the office's own shape (events-store.mjs § announceAtOffice): the one it recorded, and its place in the list. */
+const announceAnswer = (body, n, at = "2026-11-19T12:00:00.000Z") => ({ did: "announce", result: { event: body.args.event, handle: body.args.handle, act_id: n, announcement: { n, at, text: body.args.text }, receipt: `announced on ${body.args.event} (announcement ${n}) (invented)` } });
 /** The announcements box as a reader sees it: each row's source and words, and the line under them when it shows. */
 const ANN = `(() => { const box = document.querySelector("[data-announcements]"), n = box.querySelector("[data-ann-none]"), ol = box.querySelector("[data-ann-list]"); return { rows: ol.hidden ? [] : [...ol.children].map((li) => li.querySelector(".cal-ann-from").textContent + ": " + li.querySelector(".cal-ann-text").textContent), none: n.hidden ? "" : n.textContent }; })()`;
 const SEEN = `document.body.innerText.replace(/\\s+/g, " ")`;
@@ -1740,7 +1746,7 @@ test("BUILT · IN A BROWSER: a past event's host is the site's one mention where
 
 // ── (9) the announcements box after a host's act (Truey's read of site #754, note 1). The office writes its own notice in the cancel's own
 // transaction and answers with the event, notice included. The box said "No announcements were made." beside the receipt that named one ──
-const HOSTED = async (b, base, id, { cal, act }) => openEvent(b, base, id, { token: C_TOKEN, office: (path, q) => {
+const HOSTED = async (b, base, id, { cal, act, ...size }) => openEvent(b, base, id, { ...size, token: C_TOKEN, office: (path, q) => {
   if (path === "/api/me") return [200, { handles: [id.split("/")[0]] }];
   if (path === `/api/calendar/${id}`) return cal();
   if (path === "/api/household" && q.method === "POST") return act(JSON.parse(q.postData || "null"));
@@ -1814,7 +1820,7 @@ test("BUILT · IN A BROWSER: a host's announcement and the office's notice of a 
   const st = { list: [], reads: 0 }, sent = [];
   const p = await HOSTED(b, base, COMING, { cal: () => { st.reads++; return [200, { event: { ...eventOf(COMING), announcements: st.list } }]; }, act: (x) => {
     sent.push(x.do);
-    if (x.do === "announce") { st.list = [...st.list, { at: "2026-11-19T12:00:00.000Z", text: x.args.text }]; return [200, { did: "announce", result: { event: COMING, handle: x.args.handle, act_id: 1, receipt: "announced (invented)" } }]; }
+    if (x.do === "announce") { st.list = [...st.list, { at: "2026-11-19T12:00:00.000Z", text: x.args.text }]; return [200, announceAnswer(x, st.list.length)]; }
     st.list = [...st.list, { at: "2026-11-20T12:00:00.000Z", text: MOVED, office: true }];
     return [200, { did: "host", result: { event: { ...eventOf(COMING), announcements: st.list }, act_id: 2, receipt: "amended (invented)" } }]; } });
   try {
@@ -1831,4 +1837,116 @@ test("BUILT · IN A BROWSER: a host's announcement and the office's notice of a 
     assert.equal(st.reads, reads, "drawn from the move's own answer, with no second read");
     assert.deepEqual(sent, ["announce", "host"], "each act sent once");
   } finally { await p.close(); await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+// ── (10) the Stonefly's follow-up: three sentences these pages could still get wrong (our own second read of site #754) ─────────────────────
+const NOTE = `(() => { const e = document.querySelector("[data-rsvp-leave-note]"); return e && !e.hidden ? e.textContent : ""; })()`;
+const settle = (p, n = 500) => p.evalJs(`new Promise((r) => setTimeout(r, ${n}))`);
+
+test("the build is told an event's announcements by the calendar or the one-event read, never by the lasting list; an announce's answer is its own words, kept on top of a list read before it", async () => {
+  const told = (id, events = EVENTS) => CALENDAR.announcementsTold(byId(id), CAL, events);
+  assert.equal(told(C_GONE), true, "on the calendar"); assert.equal(told(COMING), true);
+  assert.equal(told(C_AGED), false, "only on the lasting list"); assert.equal(told(LOST), false, "and its one-event read failed");
+  const read = (event) => ({ ...EVENTS, evidence: { ...EVENTS.evidence, [LOST]: { read: "ok", event } } });
+  assert.equal(told(LOST, read({ announcements: [] })), true, "the one-event read's empty list is none");
+  const { announcedIn, withAnnounced } = await import("../src/lib/event-host.mjs");
+  const one = { n: 2, at: "2026-11-19T12:00:00.000Z", text: "New" }, old = { at: "2026-11-18T12:00:00.000Z", text: "Old" }, now = { at: one.at, text: one.text };
+  assert.deepEqual(announcedIn({ announcement: one }), { announced: one });
+  for (const bad of [null, {}, { announcement: null }, { announcement: { ...one, n: "2" } }, { announcement: { ...one, text: " " } }, { announcement: { ...one, at: "soon" } }]) assert.deepEqual(announcedIn(bad), {}, JSON.stringify(bad));
+  assert.deepEqual(withAnnounced([old], [one]), [now, old], "a list read before it gets it back");
+  assert.deepEqual(withAnnounced([now, old], [one]), [now, old], "and a list that has it isn't given it twice");
+  assert.deepEqual(withAnnounced([], []), []);
+});
+
+test("BUILT · IN A BROWSER: an event the build was never told the announcements of doesn't say there were none until the office does", async () => {
+  const W = EVENT_WORDS.announcements;
+  for (const id of [C_AGED, LOST]) { const t = textOf(section(eventHtml(id), "data-announcements")); assert.ok(t.includes(W.unknown) && !t.includes(W.noneOver), `CAN FAIL: ${id} says it can't say`); }
+  for (const id of [C_GONE, QUIET]) if (CALENDAR.announcementsTold(byId(id), CAL, EVENTS)) assert.ok(textOf(section(eventHtml(id), "data-announcements")).includes(W.noneOver), `${id}: told, so none`);
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
+  try {
+    for (const [name, answer, want] of [
+      ["the office is down", [503, {}], { rows: [], none: W.unknown }],
+      ["the office says none", [200, { event: { ...byId(C_AGED), announcements: [] } }], { rows: [], none: W.noneOver }],
+      ["the office has its notice", [200, { event: { ...byId(C_AGED), announcements: [OFFICE_NOTICE] } }], { rows: [`From the office: ${NOTICE}`], none: "" }],
+    ]) for (const [width, mobile] of [[1440, false], [320, true]]) {
+      const p = await openEvent(b, base, C_AGED, { width, height: 900, mobile, office: (path) => (path === `/api/calendar/${C_AGED}` ? answer : null) });
+      try {
+        await p.until(`document.readyState === "complete" && JSON.stringify(${ANN}) === ${JSON.stringify(JSON.stringify(want))}`, `${name}: ${JSON.stringify(want)}`);
+        await settle(p); assert.deepEqual(await p.evalJs(ANN), want, `${name}: and it stays so`);
+        assert.equal(await p.evalJs("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
+        if (SHOTS) await p.shot(join(SHOTS, `aged-${answer[0]}-${width}.png`));
+      } finally { await p.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+test("BUILT · IN A BROWSER: cancelled while it is on, the page stops saying the event is still on, and keeps what happened; with nobody coming the guest list says nobody had RSVPed; a host not on the list is told so at once", async () => {
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
+  try {
+    assert.equal(byId(LIVE).phase, "underway", "control: the lantern walk is on");
+    for (const [width, mobile] of [[1440, false], [390, true]]) {
+      const p = await HOSTED(b, base, LIVE, { width, height: 900, mobile, cal: () => [200, { event: eventOf(LIVE) }], act: (x) => [200, cancelAnswer(x)] });
+      try {
+        await p.until(shown(`document.querySelector("[data-host-cancel]")`), "Cancel");
+        assert.ok((await p.evalJs(SEEN)).includes(EVENT_WORDS.gallery.sofar), "control: it says so while it is on");
+        const kept = `[document.querySelectorAll("[data-ev-gallery] .ev-gallery > *").length, document.querySelectorAll("[data-ev-room]").length]`, before = await p.evalJs(kept);
+        await cancelIt(p); await settle(p);
+        const seen = await p.evalJs(SEEN);
+        assert.equal(/still on/i.test(seen), false, "CAN FAIL: a cancelled event isn't still on");
+        assert.deepEqual(await p.evalJs(kept), before, "its sparks and its talk stay");
+        if (SHOTS) await p.shot(join(SHOTS, `cancelled-while-on-${width}.png`));
+      } finally { await p.close(); }
+    }
+    // nobody has RSVPed, the host included
+    let reads = 0;
+    const q = await HOSTED(b, base, COMING, { cal: () => { reads++; return [200, { event: eventOf(COMING) }]; }, act: (x) => [200, cancelAnswer(x)] });
+    try {
+      const guests = `document.querySelector("[data-guests-none]")?.textContent`;
+      await q.until(shown(`document.querySelector("[data-host-cancel]")`), "Cancel"); await settle(q);
+      assert.equal(await q.evalJs(guests), EVENT_WORDS.guests.none, "control"); assert.equal(await q.evalJs(NOTE), "", "control: no note on an open event");
+      const asked = reads;
+      await cancelIt(q);
+      await q.until(`${guests} === ${JSON.stringify(EVENT_WORDS.guests.cancelledNone)}`, "CAN FAIL: nobody had RSVPed");
+      await q.until(`${NOTE} === ${JSON.stringify(RSVP.LEAVE_SIGNIN.notListed)}`, "CAN FAIL: nothing to take back, said now, not at the next sign-in read");
+      assert.equal(reads, asked, "from the list already read");
+    } finally { await q.close(); }
+    // refused: nothing changes
+    const r = await HOSTED(b, base, LIVE, { cal: () => [200, { event: eventOf(LIVE) }], act: () => [409, { error: "bounce", defect: "no (invented)", hint: "" }] });
+    try {
+      await r.until(shown(`document.querySelector("[data-host-cancel]")`), "Cancel"); await r.press("[data-host-cancel]");
+      await r.until(shown(`document.querySelector("[data-host-yes]")`), "Yes"); await r.press("[data-host-yes]");
+      await r.until(`document.querySelector("[data-host-receipt]")?.dataset.kind === "bounce"`, "refused");
+      assert.ok((await r.evalJs(SEEN)).includes(EVENT_WORDS.gallery.sofar), "a refused cancel leaves it on");
+      assert.equal(await r.evalJs(NOTE), "", "and no take-back note");
+    } finally { await r.close(); }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+test("BUILT · IN A BROWSER: a host's announcement stays in the box when the office's next read is behind or fails, once; an answer that carries nothing says to reload", async () => {
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
+  const OLDER = { at: "2026-11-18T12:00:00.000Z", text: "Older words (invented)" }, NEW = "New words (invented) <i>", W = EVENT_WORDS.announcements;
+  const mine = `From the host: ${NEW}`, older = `From the host: ${OLDER.text}`, ev = (announcements) => [200, { event: { ...eventOf(COMING), announcements } }];
+  const has = (x) => ({ at: "2026-11-19T12:00:00.000Z", text: x.args.text }), bare = (x) => { const a = announceAnswer(x, 2); delete a.result.announcement; return a; };
+  try {
+    for (const [name, answer, after, want] of [
+      ["the read is behind", (x) => announceAnswer(x, 2), () => ev([OLDER]), { rows: [mine, older], none: "" }],
+      ["the read fails", (x) => announceAnswer(x, 2), () => [503, {}], { rows: [mine, older], none: "" }],
+      ["the read has it", (x) => announceAnswer(x, 2), (x) => ev([OLDER, has(x)]), { rows: [mine, older], none: "" }],
+      ["the answer carries nothing, the read is behind", bare, () => ev([OLDER]), { rows: [older], none: W.noneShown }],
+      ["the answer carries nothing, the read has it", bare, (x) => ev([OLDER, has(x)]), { rows: [mine, older], none: "" }],
+    ]) {
+      let sent = null, reads = 0;
+      const p = await HOSTED(b, base, COMING, { cal: () => (sent ? (reads++, after(sent)) : ev([OLDER])), act: (x) => { sent = x; return [200, answer(x)]; } });
+      try {
+        await p.until(shown(`document.querySelector("[data-host-text]")`), "the host's box");
+        await p.until(`(${ANN}).rows.length === 1`, "the older one");
+        await p.evalJs(`document.querySelector("[data-host-text]").value = ${JSON.stringify(NEW)}; true`);
+        await p.press("[data-host-send]");
+        await p.until(`document.querySelector("[data-host-receipt]")?.dataset.kind === "recorded"`, `${name}: recorded`);
+        await p.until(`JSON.stringify(${ANN}) === ${JSON.stringify(JSON.stringify(want))}`, `${name}: ${JSON.stringify(want)}`);
+        await settle(p); assert.ok(reads > 0, "control: the office was asked again");
+        assert.deepEqual(await p.evalJs(ANN), want, `${name}: and it stays so, once`);
+      } finally { await p.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
 });
