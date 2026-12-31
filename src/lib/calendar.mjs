@@ -309,6 +309,8 @@ export const EVENT_WORDS = Object.freeze({
     unknown: "This page doesn't know yet whether any announcements were made.",
     // right after a host's act that put one on the event, while the page hasn't got it to draw
     noneShown: "The newest announcement isn't showing here yet. Reload the page to see it.",
+    // the host's own is showing, and the office's count says there are others the page hasn't got
+    someMissing: "Some announcements may not be showing here yet. Reload the page to see them.",
   },
   // the card's guest list: a cancelled event still to end keeps it (its RSVPs can still be taken back), but nobody is coming
   guests: {

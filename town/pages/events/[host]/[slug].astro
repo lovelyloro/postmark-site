@@ -492,8 +492,11 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
     if (annBox) {
       const none = annBox.querySelector("[data-ann-none]");
       let turn = 0;   // the page's own read can land after a host's act: whatever was asked for last is what stays
-      const recorded = [];   // the host's own announcements, from the answers that recorded them
-      let owed = 0;          // an act put one more on the event and its answer didn't carry it: the list isn't whole until it is this long
+      // what the office has told this page, kept apart from the rows drawn from it: `told` is its list (first as built), `recorded` the host's own
+      // announcements from the answers that recorded them, `owed` how long the list is once an act whose answer carried neither is in it
+      let told = [...annBox.querySelectorAll("[data-ann-list] > li")].map((li) => ({ at: li.querySelector("time").dateTime, text: li.querySelector(".cal-ann-text").textContent, office: li.dataset.annSource === "office" }));
+      let owed = 0, acted = false;
+      const recorded = [];
       const draw = (list) => {
         const ol = annBox.querySelector("[data-ann-list]");
         ol.replaceChildren(...list.map((a) => {
@@ -516,6 +519,12 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
         ol.hidden = list.length === 0;
         none.hidden = list.length > 0;
       };
+      const show = () => {
+        const list = withAnnounced(told, recorded);
+        draw(list);
+        // rows the office has counted and this page hasn't got: said, never left out quietly
+        if (list.length < Math.max(owed, ...recorded.map((a) => a.n))) { none.textContent = EVENT_WORDS.announcements[list.length < owed ? "noneShown" : "someMissing"]; none.hidden = false; }
+      };
       const read = () => {
         const mine = ++turn;
         fetchAnnouncements(annBox.dataset.event, { base: officeBase() }).then((list) => {
@@ -523,20 +532,21 @@ const preview = handlesPreview([event.host], new Map(residents.map((r) => [r.han
           if (mine !== turn) return;
           // the office has answered: an empty list is none now (only an event that is over is ever built without being told)
           if (none.dataset.annNone === "unknown") { none.dataset.annNone = ""; none.textContent = EVENT_WORDS.announcements.noneOver; }
-          draw(withAnnounced(list, recorded));
-          if (list.length < owed) none.hidden = false;
+          // announcements are only ever added, so after an act a shorter list than the one held was read before it
+          if (!acted || list.length >= told.length) told = list;
+          show();
         });
       };
       read();
       // A host's cancel or move puts the office's own notice on the event, and an announcement their own words. A cancel's and a move's answer
-      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came. An announce's carries the one it recorded: that is drawn on
-      // top of what the box holds, and the office is asked again for the rest. An answer with neither says to reload, never that there were none.
-      const held = () => [...annBox.querySelectorAll("[data-ann-list] > li")].map((li) => ({ at: li.querySelector("time").dateTime, text: li.querySelector(".cal-ann-text").textContent, office: li.dataset.annSource === "office" }));
+      // carries the list (event-host.mjs § announcedIn), so it is drawn as it came. An announce's carries the one it recorded: that is drawn with
+      // what the office last told the page, and the office is asked again for the rest. An answer with neither says to reload, never that there were none.
       annBox.addEventListener("pm:announced", (ev) => {
-        none.textContent = EVENT_WORDS.announcements.noneShown; none.hidden = false;
+        acted = true;
         const list = ev.detail?.announcements, one = ev.detail?.announced;
-        if (Array.isArray(list)) { turn++; owed = 0; draw(list); return; }
-        if (one) { recorded.push(one); draw(withAnnounced(held(), recorded)); } else owed = held().length + 1;
+        if (Array.isArray(list)) { turn++; told = list; owed = list.length ? 0 : 1; show(); return; }
+        if (one) recorded.push(one); else owed = withAnnounced(told, recorded).length + 1;
+        show();
         read();
       });
     }

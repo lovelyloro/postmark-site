@@ -1889,7 +1889,9 @@ test("BUILT · IN A BROWSER: cancelled while it is on, the page stops saying the
       try {
         await p.until(shown(`document.querySelector("[data-host-cancel]")`), "Cancel");
         assert.ok((await p.evalJs(SEEN)).includes(EVENT_WORDS.gallery.sofar), "control: it says so while it is on");
+        await p.evalJs(`(() => { const d = document.createElement("div"); d.className = "ev-gallery"; d.append(document.createElement("article")); document.querySelector("[data-ev-gallery] .ev-lead").after(d); return true; })()`);   // the walk has no spark yet: a stand-in card
         const kept = `[document.querySelectorAll("[data-ev-gallery] .ev-gallery > *").length, document.querySelectorAll("[data-ev-room]").length]`, before = await p.evalJs(kept);
+        assert.ok(before.every((n) => n > 0), "control: a spark and a room to keep");
         await cancelIt(p); await settle(p);
         const seen = await p.evalJs(SEEN);
         assert.equal(/still on/i.test(seen), false, "CAN FAIL: a cancelled event isn't still on");
@@ -1946,6 +1948,50 @@ test("BUILT · IN A BROWSER: a host's announcement stays in the box when the off
         await p.until(`JSON.stringify(${ANN}) === ${JSON.stringify(JSON.stringify(want))}`, `${name}: ${JSON.stringify(want)}`);
         await settle(p); assert.ok(reads > 0, "control: the office was asked again");
         assert.deepEqual(await p.evalJs(ANN), want, `${name}: and it stays so, once`);
+      } finally { await p.close(); }
+    }
+  } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }
+});
+
+test("BUILT · IN A BROWSER: acts in a row, with reads that are behind or fail: every announcement once, the office's notice never lost, and a gap said", async () => {
+  const server = await serveBuilt(), base = `http://127.0.0.1:${server.address().port}`, b = await launch(findChrome());
+  const A = { at: "2026-11-17T12:00:00.000Z", text: "First words (invented)" }, SHIFT = { at: "2026-11-18T12:00:00.000Z", text: "The office: the time moved (invented).", office: true };
+  const W = EVENT_WORDS.announcements, row = (a) => `From the ${a.office ? "office" : "host"}: ${a.text}`, at = (n) => `2026-11-19T12:0${n}:00.000Z`;
+  const say = (text) => ({ at: null, text }), none = "";
+  const DOWN = () => [503, {}], stale = (list) => () => [200, { event: { ...eventOf(COMING), announcements: list } }];
+  try {
+    for (const [name, first, office, acts, after, want] of [
+      // office: what the office really holds before the acts, which the page may not have read
+      ["two announcements, another unread, reads fail", [A], [A, SHIFT], ["one", "two"], DOWN, { rows: ["two", "one", A], none: W.someMissing }],
+      ["two announcements, the read is behind both", [A], [A], ["one", "two"], stale([A]), { rows: ["two", "one", A], none }],
+      ["announce, move, announce, a stale read", [A], [A], ["one", SHIFT, "two"], stale([A]), { rows: ["two", SHIFT, "one", A], none }],
+      ["move, announce, a stale empty read", [], [], [SHIFT, "one"], stale([]), { rows: ["one", SHIFT], none }],
+      ["the office's notice keeps its name beside the host's words", [SHIFT], [SHIFT], ["one"], DOWN, { rows: ["one", SHIFT], none }],
+      ["an answer with nothing, then one with the list", [A], [A], [null, SHIFT], stale([A]), { rows: [SHIFT, "lost", A], none }],
+      ["announce, then cancel, a stale read", [A], [A], ["one", "CANCEL"], stale([A]), { rows: [OFFICE_NOTICE, "one", A], none }],
+    ]) {
+      const held = [...office]; let acted = false, k = 0;
+      const p = await HOSTED(b, base, COMING, { cal: () => (acted ? after() : stale(first)()), act: (x) => {
+        acted = true; const now = at(++k);
+        if (x.do === "announce") { held.push({ at: now, text: x.args.text }); const a = announceAnswer(x, held.length, now); if (x.args.text === "lost") delete a.result.announcement; return [200, a]; }
+        if (x.do === "cancel-event") return [200, cancelAnswer(x, held)];
+        held.push({ ...SHIFT, at: now }); return [200, { did: "host", result: { event: { ...eventOf(COMING), announcements: [...held] }, act_id: k, receipt: "amended (invented)" } }]; } });
+      const text = { rows: want.rows.map((w) => row(typeof w === "string" ? say(w) : w)), none: want.none };
+      try {
+        await p.until(shown(`document.querySelector("[data-host-text]")`), "the host's box");
+        await p.until(`(${ANN}).rows.length === ${first.length}`, `${name}: as first read`);
+        for (const act of acts) {
+          const done = `document.querySelector("[data-host-receipt]")?.dataset.kind === "recorded"`;
+          if (act === "CANCEL") { await cancelIt(p); continue; }
+          await p.evalJs(`document.querySelector("[data-host-receipt]").dataset.kind = ""; true`);
+          if (act && typeof act === "object") {
+            await p.evalJs(`(() => { const w = document.querySelector("[data-host-when]"), d = new Date(Date.now() + ${5 + k} * 864e5); d.setSeconds(0, 0); w.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); return true; })()`);
+            await p.press("[data-host-move-btn]");
+          } else { await p.evalJs(`document.querySelector("[data-host-text]").value = ${JSON.stringify(act ?? "lost")}; true`); await p.press("[data-host-send]"); }
+          await p.until(done, `${name}: ${JSON.stringify(act)} recorded`); await settle(p, 200);
+        }
+        await p.until(`JSON.stringify(${ANN}) === ${JSON.stringify(JSON.stringify(text))}`, `${name}: ${JSON.stringify(text)}`);
+        await settle(p); assert.deepEqual(await p.evalJs(ANN), text, `${name}: and it stays so`);
       } finally { await p.close(); }
     }
   } finally { await b.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); }

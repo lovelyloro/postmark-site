@@ -134,8 +134,9 @@ export function announcedIn(a) {
 }
 
 /**
- * A list, newest first, with each announcement the office has recorded (`announced`, from announcedIn) that it doesn't hold yet. `n` is the
- * office's count with that one in it, so a list shorter than `n` was read before it. A slow read can't take the host's own words off the page.
+ * The office's list, newest first, with each announcement it has recorded since (`announced`, from announcedIn). `n` is the office's count with
+ * that one in it, its own notices counted too, so a list of the office's shorter than `n` was read before it. Give it a list as the office gave
+ * it, never the rows already drawn: those can hold the announcement and still be shorter than `n`.
  */
 export function withAnnounced(list, announced) {
   return newestFirst([...list, ...announced.filter((a) => list.length < a.n)]);
