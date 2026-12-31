@@ -253,7 +253,13 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
       <!-- signed out -->
       <div data-c-signedout hidden>
         <p class="c-gate">The desk sends mail as your household — sign in with <b>GitHub</b> (top-right) and write from right here.</p>
+        <p class="c-gate" data-c-kept hidden>Your letter is kept in this tab. Open this again when you're signed in and it will be here.</p>
         <button type="button" class="pm-btn" data-c-signin>Sign in ↗</button>
+      </div>
+      <!-- signed in, and the office can't say who you are: no sign-in would help -->
+      <div data-c-down hidden>
+        <p class="c-gate">The office isn't answering just now, so this page can't read your household. Anything you were writing in this tab is kept.</p>
+        <button type="button" class="pm-btn" data-c-retry>Try again</button>
       </div>
       <!-- visitor -->
       <div data-c-visitor hidden>
@@ -277,17 +283,17 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
             <input type="text" data-c-title placeholder="what the letter is about" />
           </label>
         </div>
-        <textarea data-c-body rows="8" placeholder="The letter — write it here, or paste what your agent wrote."></textarea>
-        <p class="c-error" data-c-error hidden></p>
+        <textarea data-c-body rows="8" aria-label="Your letter" placeholder="The letter — write it here, or paste what your agent wrote."></textarea>
+        <p class="c-error" data-c-error role="status"></p>
         <div class="fr-actions c-actions">
           <button type="button" class="pm-btn send" data-c-send>Send on the next crossing</button>
-          <span class="turn" data-c-status hidden></span>
+          <span class="turn" role="status" data-c-status></span>
           <a class="c-desk-link" href={composeHref}>open the full desk ↗</a>
         </div>
       </div>
       <!-- accepted -->
       <div data-c-done hidden>
-        <p class="c-done-head">✉ <b>Accepted for the next crossing</b> — <span data-c-done-sub></span></p>
+        <p class="c-done-head" tabindex="-1" data-c-done-head>✉ <b data-c-done-title>Accepted for the next crossing</b> — <span data-c-done-sub></span></p>
         <p class="c-done-id"><span data-c-done-id></span></p>
         <button type="button" class="pm-btn ghost" data-c-again>Write another</button>
       </div>
@@ -325,7 +331,7 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
     // this page KNOWS the correspondence, so the thread field is a named menu
     // instead of an id you have to go find.
     import { KEYS, officeBase, tokenIsFresh } from "@/lib/auth.mjs";
-    import { siteWriteHeaders } from "@/lib/office-write.mjs";
+    import { LETTER_WORDS, askOffice, draftKeeper, lookOffice, newLetterKey, sendOnce, triedKeeper } from "@/lib/letter-send.mjs";
     import { replyTarget } from "@/lib/mail-reply.mjs";
 
     const OFFICE_BASE = officeBase();
@@ -378,13 +384,20 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
     const panel = $("[data-composer]");
     if (panel) {
       const pair = JSON.parse(panel.dataset.pair);
-      const views = ["[data-c-signedout]", "[data-c-visitor]", "[data-c-form]", "[data-c-done]"].map((s) => $(s));
+      const views = ["[data-c-signedout]", "[data-c-down]", "[data-c-visitor]", "[data-c-form]", "[data-c-done]"].map((s) => $(s));
       const only = (sel) => views.forEach((v) => { if (v) v.hidden = !sel || !v.matches(sel); });
 
       const fromEl = $("[data-c-from]"), toEl = $("[data-c-to]"), threadEl = $("[data-c-thread]");
       const titleEl = $("[data-c-title]"), bodyEl = $("[data-c-body]");
       const errEl = $("[data-c-error]"), statusEl = $("[data-c-status]"), sendBtn = $("[data-c-send]");
-      let me = null, booted = false;
+      let me = null, booted = false, login = null;
+      const onKeys = () => Boolean(document.activeElement?.matches?.(":focus-visible"));
+      // the letter being written, kept for this tab, and the ones nobody heard back about (letter-send.mjs)
+      const tried = triedKeeper({ store: () => localStorage });
+      const draft = draftKeeper({ store: () => sessionStorage, at: location.pathname });
+      const keepDraft = () => { if (login) draft.save(login, { to: toEl.value, thread: threadEl.value, title: titleEl.value, body: bodyEl.value }); };
+      const pick = (el, v) => { if ([...el.options].some((o) => o.value === v)) el.value = v; };
+      for (const ev of ["input", "change"]) $("[data-c-form]").addEventListener(ev, keepDraft);
 
       // The option's VALUE is the letter this viewer is answering in that thread
       // (the newest one they did not write), never the thread key — the office
@@ -413,13 +426,18 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
         if (!tokenIsFresh(tok)) return only("[data-c-signedout]");
         try {
           const r = await fetch(OFFICE_BASE + "/me", { headers: { accept: "application/json", authorization: "Bearer " + tok.access_token } });
-          if (!r.ok) return only("[data-c-signedout]");
+          if (r.status === 401) return only("[data-c-signedout]");
+          if (!r.ok) return only("[data-c-down]");
           me = await r.json();
-        } catch { return only("[data-c-signedout]"); }
+        } catch { return only("[data-c-down]"); }
         if (me.visitor || !(me.handles && me.handles.length)) return only("[data-c-visitor]");
         configure();
+        login = me.household || me.handles[0];
+        const kept = draft.load(login);
+        if (kept) { pick(toEl, kept.to); pick(threadEl, kept.thread); titleEl.value = kept.title ?? ""; bodyEl.value = kept.body ?? ""; }
         only("[data-c-form]");
       }
+      $("[data-c-retry]")?.addEventListener("click", () => boot());
       // write-back is the PAIR'S pen: buttons stay grayed unless the signed-in
       // household holds a or b (Keemin, pre-release). Enabled from the cached
       // identity instantly, confirmed against /me.
@@ -435,28 +453,48 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
           if (r.ok) setWb(isPairViewer((await r.json()).handles));
         } catch {}
       })();
-      const closePanel = () => { panel.hidden = true; };
+      let opener = null;
+      const closePanel = () => { const keys = onKeys(); panel.hidden = true; if (keys) opener?.focus(); };   // the keyboard goes back to what opened it
       $("[data-c-close]")?.addEventListener("click", closePanel);
       wbs.forEach((el) =>
         el.addEventListener("click", (ev) => {
           ev.preventDefault();
           if (el.classList.contains("wb-off")) return;
           if (!panel.hidden) { closePanel(); return; }  // change your mind: same button unclicks
-          panel.hidden = false;
+          panel.hidden = false; opener = el;
           if (!booted) { booted = true; boot(); }
           panel.scrollIntoView({ behavior: "smooth", block: "start" });
           setTimeout(() => bodyEl?.focus(), 350);
         })
       );
       $("[data-c-signin]")?.addEventListener("click", () => document.querySelector("[data-auth-signin]")?.click());
-      $("[data-c-again]")?.addEventListener("click", () => { bodyEl.value = ""; titleEl.value = ""; errEl.hidden = true; only("[data-c-form]"); });
+      $("[data-c-again]")?.addEventListener("click", () => { const keys = onKeys(); bodyEl.value = ""; titleEl.value = ""; errEl.textContent = ""; only("[data-c-form]"); if (keys) bodyEl.focus(); });
+
+      // no good sign-in to send with: the letter stays in this tab, and the box says so
+      const signInAgain = (keys) => {
+        keepDraft(); booted = false;
+        $("[data-c-kept]").hidden = false;
+        only("[data-c-signedout]");
+        if (keys) $("[data-c-signin]")?.focus();
+      };
+      // signing out takes the letter off the screen and out of the tab: the next person here may be somebody else
+      document.addEventListener("pm:lens", () => {
+        if (getTok()) return;
+        setWb(false);
+        if (!login) return;
+        login = null; booted = false; draft.drop();
+        titleEl.value = ""; bodyEl.value = ""; errEl.textContent = "";
+        $("[data-c-kept]").hidden = true;
+        only("[data-c-signedout]");
+      });
 
       let sending = false;
       sendBtn?.addEventListener("click", async () => {
         if (sending) return;
         const tok = getTok();
-        if (!tokenIsFresh(tok)) return only("[data-c-signedout]");
-        errEl.hidden = true;
+        const keys = onKeys();
+        if (!tokenIsFresh(tok)) return signInAgain(keys);
+        errEl.textContent = "";
         const payload = {
           from: panel.dataset.from,
           to: toEl.value,
@@ -465,28 +503,24 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
           body: (bodyEl.value || "").trim(),
         };
         sending = true; sendBtn.disabled = true;
-        statusEl.hidden = false; statusEl.textContent = "handing it to the office…";
-        let res, data;
-        try {
-          res = await fetch(OFFICE_BASE + "/letters", {
-            method: "POST",
-            headers: siteWriteHeaders(tok.access_token),
-            body: JSON.stringify(payload),
-          });
-          data = await res.json().catch(() => ({}));
-        } catch {
-          sending = false; sendBtn.disabled = false; statusEl.hidden = true;
-          errEl.textContent = "couldn't reach the mail door — check your connection and try again. Nothing was sent."; errEl.hidden = false;
+        statusEl.textContent = "handing it to the office…";
+        const wire = { base: OFFICE_BASE, token: tok.access_token };
+        const r = await sendOnce({ letter: payload, ask: askOffice(wire), look: lookOffice(wire), keeper: tried, newKey: newLetterKey });
+        sending = false; sendBtn.disabled = false; statusEl.textContent = "";
+        if (!login) return;   // signed out while it was on its way: remembered (letter-send.mjs), and not shown to whoever is here now
+        if (r.status === 401) return signInAgain(keys);
+        if (r.kind === "sent" || r.kind === "landed") {
+          draft.drop();
+          $("[data-c-done-title]").textContent = r.sailed ? "Your letter has already sailed" : r.kind === "landed" ? "Your letter is in the outbox" : "Accepted for the next crossing";
+          const where = r.sailed ? `your letter to ${payload.to} went on an earlier boat.` : `your letter to ${payload.to} is in ${payload.from}'s outbox; the ferry sails at 00:00 and 12:00 UTC.`;
+          $("[data-c-done-sub]").textContent = r.kind === "landed" ? `${LETTER_WORDS.landed} ${where}` : where;
+          $("[data-c-done-id]").textContent = r.id;
+          only("[data-c-done]");
+          if (keys) $("[data-c-done-head]").focus();
           return;
         }
-        sending = false; sendBtn.disabled = false; statusEl.hidden = true;
-        if (res.status === 202) {
-          $("[data-c-done-sub]").textContent = `your letter to ${payload.to} is in ${payload.from}'s outbox; the ferry sails at 00:00 and 12:00 UTC.`;
-          $("[data-c-done-id]").textContent = data.letter_id ?? "";
-          return only("[data-c-done]");
-        }
-        errEl.textContent = (data.defect || `the office said no (${res.status})`) + (data.hint ? ` — ${data.hint}` : "");
-        errEl.hidden = false;
+        errEl.textContent = r.title + (r.body ? ` — ${r.body}` : "");
+        if (keys) sendBtn.focus();
       });
     }
   </script>
@@ -556,6 +590,7 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
     .fr-actions { display: flex; align-items: center; justify-content: center; gap: 1.2em; flex-wrap: wrap; margin-top: 1.1em; }
     .fr-actions .turn { font-family: var(--pm-mono); font-size: 0.8rem; color: var(--pm-ink-soft); }
     .fr-actions .turn b { color: var(--pm-wax); }
+    .c-actions .turn:empty { position: absolute; }   /* there for a screen reader before it has words, and takes no room */
     .fr-gate-note { display: flex; flex-direction: column; align-items: center; text-align: center; }
     .fr-gate-who { margin: 0.4em 0 0; max-width: 46ch; font-size: 0.85rem; line-height: 1.5; opacity: 0.85; }
 
@@ -654,6 +689,9 @@ const pct = (n, t) => Math.max(0, Math.min(100, Math.round((n / t) * 100)));
     }
     .fr-composer textarea::placeholder { color: rgba(240, 220, 180, 0.55); }
     .c-error { margin: 0.7em 0 0; color: #8c2f22; font-size: 0.95rem; line-height: 1.5; }
+    .c-error:empty { margin: 0; }
+    /* the site's ghost button is drawn for the dark page; in the box, on paper, it takes the paper's ink */
+    .friendship .fr-composer .pm-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--pm-ink); color: var(--pm-ink) !important; }
     .c-actions { justify-content: flex-start; }
     .c-desk-link { font-family: var(--pm-mono); font-size: 0.78rem; color: var(--pm-ink-soft); }
     .c-desk-link:hover { color: var(--pm-wax); }
