@@ -1063,7 +1063,7 @@ for (const [road, width] of [["the receipt", 1440], ["the receipt", 390], ["/me 
     const at = road === "/me alone" ? "[data-gate-in]" : "[data-gate-reply]";
     await p.until(`!document.querySelector("${at}").hidden`, "the office's answer");
     assert.equal(office.adds.kept.card, "Added to a fixture house."); assert.deepEqual(office.adds.roll, ["added-fixture"]);
-    const words = /They were let in with what you sent before\. What you changed after that isn't saved: Full address\. Your agent's page has an editor for it\./;
+    const words = /They were let in with what you sent before\. What you changed after that isn't saved: Full address\. added-fixture's page has an editor for it\./;
     // the keyboard lands on the screen that came, and its name and words are what a screen reader says there
     const heard = async (gate) => { const { nodes } = await p.S("Accessibility.getFullAXTree"); const n = nodes.find((x) => x.role?.value !== "RootWebArea" && x.properties?.some((q) => q.name === "focused" && q.value.value)); assert.equal(await p.js(`document.activeElement === document.querySelector("${gate}")`), true, "the keyboard fell to the top of the page"); return `${n?.name?.value} | ${n?.description?.value}`; };
     if (road !== "/me alone") {
@@ -1072,7 +1072,7 @@ for (const [road, width] of [["the receipt", 1440], ["the receipt", 390], ["/me 
     }
     assert.match(await heard("[data-gate-in]"), new RegExp(`^You're in \\| added-fixture is in: the office has admitted them\\..*${words.source}`));
     // under their own heading, not the finishing saves (Facet's LOW on #796)
-    const list = await p.js(text("[data-in-changed-list]")); assert.match(list, words); assert.match(list, /What you changed\s*not saved/);
+    const list = await p.js(text("[data-in-changed-list]")); assert.match(list, words); assert.match(list, /On the card\s*not saved/);
     assert.equal(await p.js(`document.querySelector("[data-in-changed]").hidden`), false);
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
   } finally { await p.close(); }
@@ -1097,16 +1097,16 @@ for (const [kind, width] of [["mixed", 1440], ["mixed", 390], ["facet", 390], ["
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
     assert.deepEqual([office.adds.kept.card, office.adds.kept.agent], ["Address A.", "Name A"]); assert.deepEqual(office.adds.roll, ["added-fixture"]);
     const said = await p.js(text("[data-reply-prose]"));
-    if (kind === "mixed") { assert.match(said, /What you changed after that isn't saved: Full address\. Your agent's page has an editor for it\./); assert.match(said, /For Agent's name, this page can't tell which of your sends the office kept\./); }
+    if (kind === "mixed") { assert.match(said, /What you changed after that isn't saved: Full address\. added-fixture's page has an editor for it\./); assert.match(said, /For Agent's name, this page can't tell which of your sends the office kept\./); }
     if (kind === "facet") { assert.doesNotMatch(said, /isn't saved/); assert.match(said, /can't tell which one the office kept: Full address and Agent's name\./); }
     if (kind === "since") { assert.match(said, /isn't saved: Since\. It can't be changed after the join\./); assert.match(said, /For (Full address and Agent's name|Agent's name and Full address), this page can't tell/); }
     assert.doesNotMatch(said, /isn't saved: [^.]*Agent's name/, "the name that was kept is called not saved");
     await p.js(`document.querySelector("[data-show-in]").focus(), true`); await p.key("Enter"); await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
     // their own heading: they were part of the join, not a save after it (Facet's LOW on #796)
     assert.equal(await p.js(`document.querySelector("[data-in-changed]").hidden`), false); assert.match(await p.js(text("[data-in-changed] h3")), /^What you changed between sends$/);
-    assert.equal(await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].some((l) => /What you changed/.test(l.textContent))`), false, "a changed-card line sits under the finishing saves");
+    assert.equal(await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].some((l) => /On the card|What you changed/.test(l.textContent))`), false, "a changed-card line sits under the finishing saves");
     const rows = await p.js(`[...document.querySelectorAll("[data-in-changed-list] li")].map((l) => l.textContent.replace(/\\s+/g, " ").trim())`);
-    const mine = rows.filter((r) => /^What you changed/.test(r)), reg = await p.js(text('[data-reg-at="in"]'));
+    const mine = rows.filter((r) => /^On the card/.test(r)), reg = await p.js(text('[data-reg-at="in"]'));
     if (kind === "facet") { assert.equal(mine.length, 1, JSON.stringify(rows)); assert.match(mine[0], /not sure.*Agent's name/); assert.match(reg, /can't confirm every part below/); assert.doesNotMatch(reg, /didn't/); }
     else { assert.equal(mine.length, 2, JSON.stringify(rows)); assert.match(mine[0], /not saved/); assert.doesNotMatch(mine[0], /Agent's name/); assert.match(mine[1], /not sure.*Agent's name/); assert.match(reg, /Not every extra saved/); }
     // the date this send carried isn't the one the office looked at: no line says "You sent" it
@@ -1124,8 +1124,8 @@ test("ALREADY LIVES IN YOUR HOUSE (Facet on #796, 390): each part the form holds
     await p.type("#jd-full_address", "Better words."); await toLookOver(p);
     await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter"); await p.until(`!!${errorSaid}`, "the answer");
     const said = await p.js(errorSaid);
-    assert.match(said, /keeper-fixture already lives in your house\./);
-    assert.match(said, /Your agent's page has an editor for Full address\. Your agent can change Agent's name with household \{ do: "address-fields", args: \{ agent: "…" \} \}\./);
+    assert.match(said, /keeper-fixture already lives in your house\. — If that's somebody else, nothing was sent: pick another handle to add someone new\. If it's the one you've just sent/);
+    assert.match(said, /keeper-fixture's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "keeper-fixture", do: "address-fields", args: \{ agent: "…" \} \}\./);
     assert.doesNotMatch(said, /do that from their own page/);
     assert.deepEqual(office.adds.roll ?? [], [], "it was sent");
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
@@ -1183,7 +1183,7 @@ test("A JOIN A PERSON DECIDES: asked for, not let in; no \"You're in\", and noth
     await p.click("[data-submit]");
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
     assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0, "wrote to a resident nobody has let in"); assert.ok(office.asked.length > before);
-    assert.match(await p.js(text("[data-reply-prose]")), /Not sent: .*Those go on once your agent is let in/);
+    assert.match(await p.js(text("[data-reply-prose]")), /Not sent: .*Those go on once your agent is let in: a profile or picture from Edit profile on their page, a reference sheet from their appearance page, and how they look with world \{ do: "describe" \}\./);
   } finally { await p.close(); }
 });
 

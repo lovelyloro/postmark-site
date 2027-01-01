@@ -161,10 +161,12 @@ export function addWords(out, handle, labels = {}) {
   const h = handle || "your agent";
   switch (out.say) {
     // what the form holds now was never sent, so none of it is saved; where each part can still go is said part by part (Facet on #796)
-    case "mine": return [`${h} already lives in your house.`, ["If you've just sent them, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved.",
-      ...whereWords(out.fields ?? [], labels, true), "To add somebody else, pick another handle."].filter(Boolean).join(" ")];
+    // the handle may be a resident of long standing, typed by mistake: the way out comes first, and the advice to change anything only under "if"
+    case "mine": return [`${h} already lives in your house.`, [`If that's somebody else, nothing was sent: pick another handle to add someone new.`,
+      `If it's the one you've just sent, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved.`,
+      ...whereWords(out.fields ?? [], labels, true, handle), AFTER_PARTS].filter(Boolean).join(" ")];
     case "earlier": return out.in
-      ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `A picture, or anything else this page saves after the join, wasn't sent for them: add it from their own page. ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
+      ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `${out.left ? [...whereWords(out.left.maybe, labels, true, out.other)].filter(Boolean).map((w) => `${w} `).join("") : ""}${AFTER_PARTS} ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
     case "pending": return [`The office is still adding ${h}. They aren't in yet.`, "This page stopped waiting, but the office hasn't. Send again in a minute to ask how it went; it can't add them twice."];
     case "unsure": return [`This page can't tell whether ${h} was let in.${out.defect ? ` The office's last word was: ${out.defect}.` : " No clear answer came back."}`,
@@ -187,6 +189,13 @@ const LATER = Object.freeze({
   once: ["since", "heard", "heard_note"],
 });
 
+/**
+ * Where what this page saves after the join goes, when it wasn't saved: each part by its own door (join-after.mjs § SET_LATER). Said wherever
+ * the page names those parts as not sent, so nobody is sent to Edit profile for a sheet or an appearance.
+ */
+export const AFTER_DOORS = "a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world { do: \"describe\" }.";
+export const AFTER_PARTS = `Nothing this page saves after the join went up for them this time: ${AFTER_DOORS}`;
+
 /** The name a field goes by at the address-fields door, which the agent must send (office src/edit.mjs § ADDRESS_EDITABLE): `line` at some join cards. */
 const AT_THE_DOOR = Object.freeze({ line: "note" });
 
@@ -195,28 +204,29 @@ const listed = (of, labels) => { const n = of.map((f) => labels[f] ?? f); return
 const ended = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
 
 /**
- * What the page says when they're in, but not with everything last on the form (`out.left`), in two parts: what isn't saved (`unsure: false`),
- * and what may or may not be (`unsure: true`). Each names only its own fields, and where each can still be changed. `labels` names each field
- * as the form does. The door's own field names are given, because an agent has to send those, not the form's labels.
- */
-/**
  * Where each field can still be changed, in the words of the door that takes it: the page's editors, the agent's address-fields act by the door's
  * own field names, or nowhere (fenced after the join). `spell` names the fields even when there is one ("it" otherwise).
  */
-function whereWords(fields, labels = {}, spell = false) {
+function whereWords(fields, labels = {}, spell = false, handle = "") {
   const at = (w) => fields.filter((f) => LATER[w].includes(f));
   const page = at("page"), door = at("door"), once = at("once"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
   const args = door.map((f) => `${AT_THE_DOOR[f] ?? f}: "…"`).join(", ");
   return [
-    page.length ? `Your agent's page has an editor for ${it(page)}.` : "",
-    door.length ? `Your agent can change ${it(door)} with household { do: "address-fields", args: { ${args} } }.` : "",
+    page.length ? `${handle ? `${handle}'s` : "Your agent's"} page has an editor for ${it(page)}.` : "",
+    // a key that acts for more than one resident must name which (office src/household-apex.mjs: the handle is filled in only for a key of one)
+    door.length ? `Your agent can change ${it(door)} with household { handle: "${handle || "…"}", do: "address-fields", args: { ${args} } }.` : "",
     once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
-    fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
+    fields.includes("invited_by") ? `If nobody was named the first time, your agent can say who invited them with household { handle: "${handle || "…"}", do: "invited-by" }.` : "",
   ];
 }
 
-export function leftParts({ sure = [], maybe = [] }, labels = {}) {
-  const where = (fields, spell) => whereWords(fields, labels, spell);
+/**
+ * What the page says when they're in, but not with everything last on the form (`out.left`), in two parts: what isn't saved (`unsure: false`),
+ * and what may or may not be (`unsure: true`). Each names only its own fields, and where each can still be changed. `labels` names each field
+ * as the form does. The door's own field names are given, because an agent has to send those, not the form's labels.
+ */
+export function leftParts({ sure = [], maybe = [] }, labels = {}, handle = "") {
+  const where = (fields, spell) => whereWords(fields, labels, spell, handle);
   const parts = [];
   if (sure.length) parts.push({ unsure: false, words: [`They were let in with what you sent before. What you changed after that isn't saved: ${ended(listed(sure, labels))}`, ...where(sure)].filter(Boolean).join(" ") });
   if (maybe.length) {
@@ -233,4 +243,4 @@ export function leftParts({ sure = [], maybe = [] }, labels = {}) {
 }
 
 /** `leftParts` as one passage, for the office's answer. */
-export const leftWords = (left, labels = {}) => leftParts(left, labels).map((p) => p.words).join(" ");
+export const leftWords = (left, labels = {}, handle = "") => leftParts(left, labels, handle).map((p) => p.words).join(" ");

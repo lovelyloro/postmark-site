@@ -368,6 +368,10 @@ test("(5) a berth's begin writes nothing after: its human co-signs first, so eve
     assert.equal(k.fate, "held");
     assert.match(k.where, /co-sign/);
   }
+  // each held piece is sent to the door that takes it: the sheet has its own page, never Edit profile (fresh eyes on #796)
+  const where = Object.fromEntries(kept.map((k) => [k.id, k.where]));
+  assert.match(where.references, /appearance page/); assert.doesNotMatch(where.references, /Edit profile/);
+  assert.match(where.picture, /Edit profile/); assert.match(where.runtime, /Edit profile/);
 });
 
 test("(5) one reference sheet, never a list: the concept, the page's one picker, and the sheet setter's own limit", () => {

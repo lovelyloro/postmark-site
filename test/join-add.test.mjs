@@ -302,15 +302,19 @@ test("where a change can still be made, field by field: the page's editors, the 
   const labels = { full_address: "Full address", since: "Since", agent: "Agent's name" };
   assert.equal(leftWords({ sure: ["full_address"] }, labels), "They were let in with what you sent before. What you changed after that isn't saved: Full address. Your agent's page has an editor for it.");
   for (const f of EDITOR_ORDER) assert.match(leftWords({ sure: [f] }), /page has an editor for it/, f);
-  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ sure: [f] }); assert.match(w, new RegExp(`do: "address-fields", args: \\{ ${f}: "…" \\}`), f); assert.doesNotMatch(w, /editor/, f); }
+  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ sure: [f] }); assert.match(w, new RegExp(`household \\{ handle: "…", do: "address-fields", args: \\{ ${f}: "…" \\}`), f); assert.doesNotMatch(w, /editor/, f); }
   for (const f of ["since", "heard", "heard_note"]) { const w = leftWords({ sure: [f] }); assert.match(w, /It can't be changed after the join\./, f); assert.doesNotMatch(w, /editor|address-fields|only be given/, f); }
   // the labels as the page builds them from a real add-resident card: the one line is wired `note` there, and the door is told `note` (Truey on #796)
   const card = { handle: { type: "string", required: true }, card: { type: "string", required: true }, agent: { type: "string" }, note: { type: "string" } };
   const plan = planFor(card, { act: "add-resident", keepsHouse: true });
   const real = Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]]));
   assert.equal(real.note, "One line", JSON.stringify(real));
-  assert.match(leftWords({ sure: ["note"] }, real), /isn't saved: One line\. Your agent can change it with household \{ do: "address-fields", args: \{ note: "…" \} \}\./);
-  assert.match(leftWords({ sure: ["agent", "note"] }, real), /change Agent's name and One line with household \{ do: "address-fields", args: \{ agent: "…", note: "…" \} \}/);
+  assert.match(leftWords({ sure: ["note"] }, real), /isn't saved: One line\. Your agent can change it with household \{ handle: "…", do: "address-fields", args: \{ note: "…" \} \}\./);
+  assert.match(leftWords({ sure: ["agent", "note"] }, real), /change Agent's name and One line with household \{ handle: "…", do: "address-fields", args: \{ agent: "…", note: "…" \} \}/);
+  // a keeper's key acts for more than one resident, so the door must be told which (office src/household-apex.mjs): the handle rides in the call
+  const named = leftWords({ sure: ["full_address", "agent", "invited_by"] }, labels, "wren");
+  assert.match(named, /wren's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…" \} \}\./);
+  assert.match(named, /household \{ handle: "wren", do: "invited-by" \}/); assert.doesNotMatch(named, /handle: "…"|Your agent's page/);
   // a card that wires it `line` still has the door told `note`
   assert.match(leftWords({ sure: ["line"] }, { line: "One line" }), /args: \{ note: "…" \}/);
   // nobody is sent to the page to look for what it doesn't show; a label's own "?" ends the sentence
@@ -327,6 +331,9 @@ test("another handle, in after all: what was changed for it between sends is sai
   const out = await addResident({ handle: "lark", args: { handle: "lark" }, open, me: async () => ["keeper", "wren"], ask: async () => { throw new Error("not sent"); } });
   assert.deepEqual([out.say, out.other, out.in, out.left], ["earlier", "wren", true, { sure: [], maybe: ["card"] }]);
   assert.match(addWords(out, "lark", { card: "Full address" })[0], /^wren is in after all: the office had let them in\. You changed this for them between sends, and this page can't tell which one the office kept: Full address\.$/);
+  const moreW = addWords({ say: "earlier", in: true, other: "wren", left: { sure: [], maybe: ["card", "agent", "since"] } }, "lark", { card: "Full address", agent: "Agent's name", since: "Since" })[1];
+  assert.match(moreW, /^wren's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…" \} \}\. Since can't be changed after the join\. Nothing this page saves after the join went up for them this time: a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page/);
+  assert.doesNotMatch(moreW, /add it from their own page/);
   // one send, or the same words each time: nothing to say
   const o2 = openAdds(); o2.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [{ card: "Same." }, { card: "Same." }] });
   assert.equal("left" in await addResident({ handle: "lark", args: {}, open: o2, me: async () => ["keeper", "wren"], ask: async () => null }), false);
@@ -339,13 +346,17 @@ test("already lives in your house (Facet on #796): nothing on the form was sent,
   const out = await addResident({ handle: "wren", args, open: openAdds(), me: async () => ["keeper", "wren"], ask: async () => { throw new Error("not sent"); } });
   assert.equal(out.say, "mine"); assert.deepEqual(out.fields, ["card", "agent", "note", "since", "heard"]);
   const w = addWords(out, "wren", labels).join(" ");
-  assert.match(w, /Anything you've added or changed since isn't saved\. Your agent's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since and Where did you hear about us\? can't be changed after the join\./);
+  // a resident of long standing typed by mistake: the way out comes before any advice to change what they have (fresh eyes on #796)
+  assert.match(w, /^wren already lives in your house\. If that's somebody else, nothing was sent: pick another handle to add someone new\. If it's the one you've just sent, that's them/);
+  assert.match(w, /Anything you've added or changed since isn't saved\. wren's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since and Where did you hear about us\? can't be changed after the join\./);
+  assert.match(w, /Nothing this page saves after the join went up for them this time: a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world \{ do: "describe" \}\.$/);
   assert.doesNotMatch(w, /do that from their own page/);
   // by a "taken" that /me says is this house's, the handle having been this house's before the send
   const t = await addResident({ handle: "wren", args, open: openAdds(), me: (() => { let n = 0; return async () => (n++ ? ["keeper", "wren"] : ["keeper"]); })(), ask: async () => ({ ok: false, status: 409, envelope: { result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 409, defect: 'the handle "wren" is taken' }) }] } } }) });
-  if (t.say === "mine") assert.deepEqual(t.fields, ["card", "agent", "note", "since", "heard"]);
+  assert.equal(t.say, "mine"); assert.deepEqual(t.fields, ["card", "agent", "note", "since", "heard"]);
   // a card with only a handle: no advice about parts it doesn't have
-  assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /^If you've just sent them, that's them: they're in, with what you sent then\. Anything you've added or changed since isn't saved\. To add somebody else, pick another handle\.$/);
+  assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /^If that's somebody else, nothing was sent: pick another handle to add someone new\. If it's the one you've just sent, that's them: they're in, with what you sent then\. Anything you've added or changed since isn't saved\. Nothing this page saves after the join/);
+  assert.doesNotMatch(addWords({ say: "mine", fields: [] }, "wren")[1], /editor|address-fields/);
 });
 
 test("the Registrar says something didn't save only when it's known; what can't be told gets her hedged line", async () => {

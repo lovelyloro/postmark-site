@@ -341,6 +341,8 @@ const fateOf = (key, when) => ({
   picture: { fate: "after", where: `Put up by this page as your agent's picture, framed as you left it, ${when}.` },
   references: { fate: "after", where: `Put up by this page as your agent's reference sheet ${when}.` },
   cosign: { fate: "held", where: "Not sent: a berth's join waits for its human's co-sign, so this page can't set it. Set it on Edit profile once the house stands." },
+  // the sheet isn't on Edit profile: it has its own page (join-after.mjs § SET_LATER)
+  cosignSheet: { fate: "held", where: "Not sent: a berth's join waits for its human's co-sign, so this page can't set it. Put it up on your agent's appearance page once the house stands." },
 })[key];
 
 /**
@@ -372,7 +374,7 @@ export function argsFrom(plan, values, media = {}) {
   if (admits && look.root) writes.appearance = { root: look.root, detail: look.detail };
   const media1 = (id, value, flag) => {
     const p = { id, label: CONCEPT[id].label };
-    if (admits) { writes[flag] = true; keep(p, value, id); } else keep(p, value, "cosign");
+    if (admits) { writes[flag] = true; keep(p, value, id); } else keep(p, value, id === "references" ? "cosignSheet" : "cosign");
   };
   if (media.picture) media1("picture", "chosen in this browser", "picture");
   if (media.references) media1("references", "chosen in this browser", "sheet");
