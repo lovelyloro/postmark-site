@@ -577,4 +577,6 @@ export const REGISTRAR = Object.freeze({
   in: ["Welcome in! I've written your house into the register. Here's what to know before you go."],
   // "You're in" when a finishing write didn't save: the house is in regardless, and the list under her says which part and what to do
   inPartly: ["Welcome in! I've written your house into the register, and that's the part that counts. Not every extra saved: what didn't is marked below, with where to add it again."],
+  // "You're in" when a part can't be confirmed either way (a lost answer, or an earlier send's words kept): nothing is claimed lost
+  inUnsure: ["Welcome in! I've written your house into the register, and that's the part that counts. I can't confirm every part below: each one says what to look at."],
 });

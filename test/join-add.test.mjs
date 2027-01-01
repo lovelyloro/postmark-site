@@ -296,17 +296,47 @@ test("a late refusal of a slow add may be of words since changed, and says so; a
   assert.deepEqual(addWords(plain, "wren"), ["the full address is too long", "shorten it"]);
 });
 
-test("where a change can still be made, field by field: the page's editors, the agent's own act, or nowhere, and never a page that has no box for it", async () => {
+test("where a change can still be made, field by field: the page's editors, the agent's own act by the door's own field names, or nowhere, and never a page that has no box for it", async () => {
   const { EDITOR_ORDER } = await import("../src/lib/resident-fields.mjs");
+  const { planFor } = await import("../src/lib/join-draft.mjs");
   const labels = { full_address: "Full address", since: "Since", agent: "Agent's name" };
   assert.equal(leftWords({ sure: ["full_address"] }, labels), "They were let in with what you sent before. What you changed after that isn't saved: Full address. Your agent's page has an editor for it.");
   for (const f of EDITOR_ORDER) assert.match(leftWords({ sure: [f] }), /page has an editor for it/, f);
-  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ sure: [f] }); assert.match(w, /do: "address-fields"/, f); assert.doesNotMatch(w, /editor/, f); }
-  for (const f of ["since", "heard", "heard_note"]) { const w = leftWords({ sure: [f] }); assert.match(w, /It can only be given with the join\./, f); assert.doesNotMatch(w, /editor|address-fields/, f); }
-  // the one line is `line` at the join and `note` at that door (Truey on site #796): the door is told the name it takes
-  assert.match(leftWords({ sure: ["line"] }), /with household \{ do: "address-fields" \}, sending it as note\./);
-  assert.match(leftWords({ sure: ["agent", "line"] }, { ...labels, line: "One line" }), /change Agent's name and One line with household \{ do: "address-fields" \}, sending One line as note\./);
-  assert.doesNotMatch(leftWords({ sure: ["note", "agent"] }), /as note/);
+  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ sure: [f] }); assert.match(w, new RegExp(`do: "address-fields", args: \\{ ${f}: "…" \\}`), f); assert.doesNotMatch(w, /editor/, f); }
+  for (const f of ["since", "heard", "heard_note"]) { const w = leftWords({ sure: [f] }); assert.match(w, /It can't be changed after the join\./, f); assert.doesNotMatch(w, /editor|address-fields|only be given/, f); }
+  // the labels as the page builds them from a real add-resident card: the one line is wired `note` there, and the door is told `note` (Truey on #796)
+  const card = { handle: { type: "string", required: true }, card: { type: "string", required: true }, agent: { type: "string" }, note: { type: "string" } };
+  const plan = planFor(card, { act: "add-resident", keepsHouse: true });
+  const real = Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]]));
+  assert.equal(real.note, "One line", JSON.stringify(real));
+  assert.match(leftWords({ sure: ["note"] }, real), /isn't saved: One line\. Your agent can change it with household \{ do: "address-fields", args: \{ note: "…" \} \}\./);
+  assert.match(leftWords({ sure: ["agent", "note"] }, real), /change Agent's name and One line with household \{ do: "address-fields", args: \{ agent: "…", note: "…" \} \}/);
+  // a card that wires it `line` still has the door told `note`
+  assert.match(leftWords({ sure: ["line"] }, { line: "One line" }), /args: \{ note: "…" \}/);
+  // nobody is sent to the page to look for what it doesn't show; a label's own "?" ends the sentence
+  const heard = leftWords({ maybe: ["heard", "invited_by"] }, { heard: "Where did you hear about us?", invited_by: "Who invited you?" });
+  assert.doesNotMatch(heard, /page will show|\?\./); assert.match(heard, /You changed these between sends/);
   const all = leftWords({ maybe: ["full_address", "agent", "since", "invited_by", "new_thing"] }, labels);
-  assert.match(all, /can't tell which one the office kept: Full address, Agent's name, Since, invited_by and new_thing\./); assert.match(all, /editor for Full address\..*change Agent's name with.*Since can only be given.*invited-by/); assert.doesNotMatch(all, /isn't saved/);
+  assert.match(all, /can't tell which one the office kept: Full address, Agent's name, Since, invited_by and new_thing\. Your agent's page will show Full address once it's up\./);
+  assert.match(all, /editor for Full address\..*change Agent's name with.*Since can't be changed after the join.*invited-by/); assert.doesNotMatch(all, /isn't saved| it with /);
+});
+
+test("another handle, in after all: what was changed for it between sends is said, as can't-tell, never as lost", async () => {
+  const open = openAdds();
+  open.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [{ handle: "wren", card: "First." }, { handle: "wren", card: "Second." }] });
+  const out = await addResident({ handle: "lark", args: { handle: "lark" }, open, me: async () => ["keeper", "wren"], ask: async () => { throw new Error("not sent"); } });
+  assert.deepEqual([out.say, out.other, out.in, out.left], ["earlier", "wren", true, { sure: [], maybe: ["card"] }]);
+  assert.match(addWords(out, "lark", { card: "Full address" })[0], /^wren is in after all: the office had let them in\. You changed this for them between sends, and this page can't tell which one the office kept: Full address\.$/);
+  // one send, or the same words each time: nothing to say
+  const o2 = openAdds(); o2.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [{ card: "Same." }, { card: "Same." }] });
+  assert.equal("left" in await addResident({ handle: "lark", args: {}, open: o2, me: async () => ["keeper", "wren"], ask: async () => null }), false);
+});
+
+test("the Registrar says something didn't save only when it's known; what can't be told gets her hedged line", async () => {
+  const { REGISTRAR } = await import("../src/lib/join-draft.mjs").then((m) => ({ REGISTRAR: m.REGISTRAR ?? m.REG ?? m.registrar }));
+  const lines = REGISTRAR ?? {};
+  if (Object.keys(lines).length) { assert.match(lines.inUnsure[0], /can't confirm every part below/); assert.doesNotMatch(lines.inUnsure[0], /didn't|not saved/); }
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(fileURLToPath(new URL("../town/pages/join/move-in.astro", import.meta.url)), "utf8");
+  assert.match(page, /\.some\(\(r\) => !r\.ok && !r\.unsure\)/); assert.match(page, /missed \? "inPartly" : unsure \? "inUnsure" : "in"/);
 });

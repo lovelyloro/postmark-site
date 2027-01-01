@@ -1206,10 +1206,13 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       }
       if (out.say === "left" || !sameSignIn(tok)) { release(); return signedOut(LEFT_OPEN("You signed out while this was being sent, so the page stopped asking.")); }
       if (out.say === "lost") { release(); return showError("the office didn't answer", PARK_UNSURE); }
-      if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle)); }
+      // the form's own names for the card's fields, the extras it offers included
+      const labels = { ...Object.fromEntries((plan.extra ?? []).map((x) => [x.wire, x.label])), ...Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]])) };
+      if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle, labels)); }
       const said = out.entry ? replyShape(out.entry) : null;
       sentKept = kept;
-      sentSince = typeof args.since === "string" ? args.since : null;
+      // a date this send carried isn't the one the office looked at when an earlier send's words were kept: the row under "You're in" says so
+      sentSince = typeof args.since === "string" && !(out.left && [...out.left.sure, ...out.left.maybe].includes("since")) ? args.since : null;
       // ADMITTED (add-resident): now, and only now, the pieces the card did not carry go through the resident's own doors
       sentWrites = null;
       if (out.say === "in") {
@@ -1217,7 +1220,6 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
         // the office kept an earlier send's words, not the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
         if (out.left) {
-          const labels = Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]]));
           // field by field: what isn't saved, then what may not be, each its own line (join-add.mjs § leftParts)
           sentWrites = [...leftParts(out.left, labels).map((p) => ({ id: "changed", ok: false, unsure: p.unsure, words: p.words })), ...sentWrites];
           said?.prose.unshift(leftWords(out.left, labels));
@@ -1388,8 +1390,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     }
     function paintIn(said, v, invite = "") {
       // the house is in whatever the finishing writes did; she says so, and says plainly when one of them didn't save
-      const missed = (sentWrites || []).some((r) => !r.ok);
-      regAt("in", missed ? "inPartly" : "in");
+      // "didn't save" only for what is known not to have; what the page can't tell gets her hedged line
+      const missed = (sentWrites || []).some((r) => !r.ok && !r.unsure), unsure = (sentWrites || []).some((r) => !r.ok && r.unsure);
+      regAt("in", missed ? "inPartly" : unsure ? "inUnsure" : "in");
       const handle = (v.handle || "").trim();
       const lines = inLines(said, handle);
       put("[data-in-who]", handle ? `${handle} is in: the office has admitted them.` : "Your agent is in: the office has admitted them.");

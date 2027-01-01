@@ -94,7 +94,8 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
     o.told = true;
     const there = has(await handles(), other) && o.before && !has(o.before, other);
     if (there) open.delete(other);
-    return { say: "earlier", other, in: there, entry: null };
+    const drift = there && o.sent?.length > 1 ? [...new Set(o.sent.flatMap((e) => changedIn(e, o.sent.at(-1))))] : [];
+    return { say: "earlier", other, in: there, entry: null, ...(drift.length ? { left: { sure: [], maybe: drift } } : {}) };
   }
 
   let mine = open.get(handle);
@@ -153,12 +154,12 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
 }
 
 /** What the page says for each answer that isn't an admission: `[what, what to do]`. */
-export function addWords(out, handle) {
+export function addWords(out, handle, labels = {}) {
   const h = handle || "your agent";
   switch (out.say) {
     case "mine": return [`${h} already lives in your house.`, "If you've just sent them, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved; do that from their own page. To add somebody else, pick another handle."];
     case "earlier": return out.in
-      ? [`${out.other} is in after all: the office had let them in.`, `A picture, or anything else this page saves after the join, wasn't sent for them: add it from their own page. ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
+      ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `A picture, or anything else this page saves after the join, wasn't sent for them: add it from their own page. ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
     case "pending": return [`The office is still adding ${h}. They aren't in yet.`, "This page stopped waiting, but the office hasn't. Send again in a minute to ask how it went; it can't add them twice."];
     case "unsure": return [`This page can't tell whether ${h} was let in.${out.defect ? ` The office's last word was: ${out.defect}.` : " No clear answer came back."}`,
@@ -181,32 +182,42 @@ const LATER = Object.freeze({
   once: ["since", "heard", "heard_note"],
 });
 
-/** The name a field goes by at the address-fields door, where that isn't its name at the join (office src/edit.mjs § ADDRESS_EDITABLE). */
+/** The name a field goes by at the address-fields door, which the agent must send (office src/edit.mjs § ADDRESS_EDITABLE): `line` at some join cards. */
 const AT_THE_DOOR = Object.freeze({ line: "note" });
+
+const listed = (of, labels) => { const n = of.map((f) => labels[f] ?? f); return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]; };
+/** A sentence's end, once: a label can end in its own "?" ("Who invited you?"). */
+const ended = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
 
 /**
  * What the page says when they're in, but not with everything last on the form (`out.left`), in two parts: what isn't saved (`unsure: false`),
  * and what may or may not be (`unsure: true`). Each names only its own fields, and where each can still be changed. `labels` names each field
- * as the form does.
+ * as the form does. The door's own field names are given, because an agent has to send those, not the form's labels.
  */
 export function leftParts({ sure = [], maybe = [] }, labels = {}) {
-  const listed = (of) => { const n = of.map((f) => labels[f] ?? f); return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]; };
-  const where = (fields) => {
+  const where = (fields, spell) => {
     const at = (w) => fields.filter((f) => LATER[w].includes(f));
-    const page = at("page"), door = at("door"), once = at("once"), one = fields.length === 1;
-    const renamed = door.filter((f) => AT_THE_DOOR[f]).map((f) => `${one ? "it" : labels[f] ?? f} as ${AT_THE_DOOR[f]}`);
+    const page = at("page"), door = at("door"), once = at("once"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
+    const args = door.map((f) => `${AT_THE_DOOR[f] ?? f}: "…"`).join(", ");
     return [
-      page.length ? `Your agent's page has an editor for ${one ? "it" : listed(page)}.` : "",
-      door.length ? `Your agent can change ${one ? "it" : listed(door)} with household { do: "address-fields" }${renamed.length ? `, sending ${renamed.join(" and ")}` : ""}.` : "",
-      once.length ? `${one ? "It" : listed(once)} can only be given with the join.` : "",
+      page.length ? `Your agent's page has an editor for ${it(page)}.` : "",
+      door.length ? `Your agent can change ${it(door)} with household { do: "address-fields", args: { ${args} } }.` : "",
+      once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
       fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
     ];
   };
   const parts = [];
-  if (sure.length) parts.push({ unsure: false, words: [`They were let in with what you sent before. What you changed after that isn't saved: ${listed(sure)}.`, ...where(sure)].filter(Boolean).join(" ") });
-  if (maybe.length) parts.push({ unsure: true, words: [sure.length
-    ? `For ${listed(maybe)}, this page can't tell which of your sends the office kept. Look at your agent's page once it's up.`
-    : `You changed this between sends, and this page can't tell which one the office kept: ${listed(maybe)}. Look at your agent's page once it's up.`, ...where(maybe)].filter(Boolean).join(" ") });
+  if (sure.length) parts.push({ unsure: false, words: [`They were let in with what you sent before. What you changed after that isn't saved: ${ended(listed(sure, labels))}`, ...where(sure)].filter(Boolean).join(" ") });
+  if (maybe.length) {
+    // only the page can settle it, and only for what the page shows: nobody is sent to look for a private answer or an unshown line
+    const shown = maybe.filter((f) => LATER.page.includes(f));
+    parts.push({ unsure: true, words: [
+      sure.length ? `For ${listed(maybe, labels)}, this page can't tell which of your sends the office kept.`
+        : `You changed ${maybe.length > 1 ? "these" : "this"} between sends, and this page can't tell which one the office kept: ${ended(listed(maybe, labels))}`,
+      shown.length ? `Your agent's page will show ${listed(shown, labels)} once it's up.` : "",
+      ...where(maybe, true),
+    ].filter(Boolean).join(" ") });
+  }
   return parts;
 }
 
