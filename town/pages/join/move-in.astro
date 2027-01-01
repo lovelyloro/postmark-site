@@ -391,7 +391,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     </section>
 
     <!-- YOU'RE IN — once the office has admitted the resident: two things to know (CORE-152), and what waits for them to set -->
-    <section class="movein-card pm-paper jd-in" data-gate-in tabindex="-1" aria-label="You're in" aria-describedby="jd-in-who jd-in-after-list" hidden>
+    <section class="movein-card pm-paper jd-in" data-gate-in tabindex="-1" aria-label="You're in" aria-describedby="jd-in-who jd-in-changed-list jd-in-after-list" hidden>
       <JoinRegistrar at="in" name={REGISTRAR_NAME} picture={REG_PIC} line={REGISTRAR.in}>
         <a class="pm-btn" data-in-go href="/households/">Go to the neighbours →</a>
       </JoinRegistrar>
@@ -405,6 +405,11 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       </ul>
       <p class="jd-in-from" data-in-from hidden>In the office's own words.</p>
       <p class="jd-in-invite" data-in-invite role="status" hidden></p>
+      <section class="jd-review-sec" data-in-changed hidden>
+        <h3>What you changed between sends</h3>
+        <p class="jd-review-note">This was part of the join itself. The office kept the words it got first.</p>
+        <ul class="jd-kept" id="jd-in-changed-list" data-in-changed-list></ul>
+      </section>
       <section class="jd-review-sec" data-in-after hidden>
         <h3>Saved after the office let them in</h3>
         <p class="jd-review-note">Each part was saved on its own, after the join. One that didn't save leaves the join as it is.</p>
@@ -1177,7 +1182,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
 
     // ── send ──────────────────────────────────────────────────────────────────
     let sentKept = [];
-    let sentWrites = null;
+    let sentWrites = null, changedRows = null;
     // the `since` this send carried (the card's own field, as sent), so "You're in" can say what was sent without calling it kept (POS-1370)
     let sentSince = null;
     submitBtn.addEventListener("click", async () => {
@@ -1214,14 +1219,14 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // a date this send carried isn't the one the office looked at when an earlier send's words were kept: the row under "You're in" says so
       sentSince = typeof args.since === "string" && !(out.left && [...out.left.sure, ...out.left.maybe].includes("since")) ? args.since : null;
       // ADMITTED (add-resident): now, and only now, the pieces the card did not carry go through the resident's own doors
-      sentWrites = null;
+      sentWrites = null; changedRows = null;
       if (out.say === "in") {
         setStatus("the office admitted them; setting what the join didn't carry…");
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
         // the office kept an earlier send's words, not the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
         if (out.left) {
           // field by field: what isn't saved, then what may not be, each its own line (join-add.mjs § leftParts)
-          sentWrites = [...leftParts(out.left, labels).map((p) => ({ id: "changed", ok: false, unsure: p.unsure, words: p.words })), ...sentWrites];
+          changedRows = leftParts(out.left, labels).map((p) => ({ id: "changed", ok: false, unsure: p.unsure, words: p.words }));
           said?.prose.unshift(leftWords(out.left, labels));
         }
       }
@@ -1352,7 +1357,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       cosign.finished = true;
       put("[data-cosign-status]", "The office has your co-sign. Setting what the join didn't carry…");
       // the finishing writes, and "You're in", go to the ADMITTED resident, never the berth's temporary slug
-      sentWrites = await finishAfter(cosign.resident, berthToken(berth), cosign.writes);
+      sentWrites = await finishAfter(cosign.resident, berthToken(berth), cosign.writes); changedRows = null;
       paintIn({}, { ...cosign.v, handle: cosign.resident }, inviteLineOf(me));
       only(gateIn);
       window.scrollTo({ top: 0 });
@@ -1391,7 +1396,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     function paintIn(said, v, invite = "") {
       // the house is in whatever the finishing writes did; she says so, and says plainly when one of them didn't save
       // "didn't save" only for what is known not to have; what the page can't tell gets her hedged line
-      const missed = (sentWrites || []).some((r) => !r.ok && !r.unsure), unsure = (sentWrites || []).some((r) => !r.ok && r.unsure);
+      const rows = [...(changedRows || []), ...(sentWrites || [])];
+      const missed = rows.some((r) => !r.ok && !r.unsure), unsure = rows.some((r) => !r.ok && r.unsure);
       regAt("in", missed ? "inPartly" : unsure ? "inUnsure" : "in");
       const handle = (v.handle || "").trim();
       const lines = inLines(said, handle);
@@ -1412,6 +1418,8 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       const NAMES = { profile: "Profile", picture: "Picture", sheet: "Reference sheet", appearance: "Appearance", detail: "Appearance detail", after: "The rest", changed: "What you changed" };
       const done = (sentWrites || []).map((r) => ({ label: NAMES[r.id] || r.id, value: r.ok ? "saved" : r.unsure ? "not sure" : "not saved", where: r.words }));
       keptInto($("[data-in-after-list]"), done); $("[data-in-after]").hidden = done.length === 0;
+      const changed = (changedRows || []).map((r) => ({ label: NAMES[r.id], value: r.unsure ? "not sure" : "not saved", where: r.words }));
+      keptInto($("[data-in-changed-list]"), changed); $("[data-in-changed]").hidden = changed.length === 0;
       const held = sentKept.filter((k) => k.fate !== "after");
       keptInto($("[data-in-held-list]"), held); $("[data-in-held]").hidden = held.length === 0;
       if (lines.pageHref) { const go2 = $("[data-in-go]"); go2.href = lines.pageHref; go2.textContent = "Go to your agent's page →"; }

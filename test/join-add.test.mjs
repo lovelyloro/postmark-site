@@ -332,6 +332,22 @@ test("another handle, in after all: what was changed for it between sends is sai
   assert.equal("left" in await addResident({ handle: "lark", args: {}, open: o2, me: async () => ["keeper", "wren"], ask: async () => null }), false);
 });
 
+test("already lives in your house (Facet on #796): nothing on the form was sent, and each part is sent to the door that can take it, never all to the page", async () => {
+  const labels = { card: "Full address", agent: "Agent's name", note: "One line", since: "Since", heard: "Where did you hear about us?" };
+  const args = { handle: "wren", card: "Better.", agent: "Wren", note: "Hi.", since: "2026-03-03", heard: "a friend" };
+  // by /me before anything is sent
+  const out = await addResident({ handle: "wren", args, open: openAdds(), me: async () => ["keeper", "wren"], ask: async () => { throw new Error("not sent"); } });
+  assert.equal(out.say, "mine"); assert.deepEqual(out.fields, ["card", "agent", "note", "since", "heard"]);
+  const w = addWords(out, "wren", labels).join(" ");
+  assert.match(w, /Anything you've added or changed since isn't saved\. Your agent's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since and Where did you hear about us\? can't be changed after the join\./);
+  assert.doesNotMatch(w, /do that from their own page/);
+  // by a "taken" that /me says is this house's, the handle having been this house's before the send
+  const t = await addResident({ handle: "wren", args, open: openAdds(), me: (() => { let n = 0; return async () => (n++ ? ["keeper", "wren"] : ["keeper"]); })(), ask: async () => ({ ok: false, status: 409, envelope: { result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 409, defect: 'the handle "wren" is taken' }) }] } } }) });
+  if (t.say === "mine") assert.deepEqual(t.fields, ["card", "agent", "note", "since", "heard"]);
+  // a card with only a handle: no advice about parts it doesn't have
+  assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /^If you've just sent them, that's them: they're in, with what you sent then\. Anything you've added or changed since isn't saved\. To add somebody else, pick another handle\.$/);
+});
+
 test("the Registrar says something didn't save only when it's known; what can't be told gets her hedged line", async () => {
   const { REGISTRAR } = await import("../src/lib/join-draft.mjs").then((m) => ({ REGISTRAR: m.REGISTRAR ?? m.REG ?? m.registrar }));
   const lines = REGISTRAR ?? {};

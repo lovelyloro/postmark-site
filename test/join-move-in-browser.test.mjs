@@ -1071,8 +1071,9 @@ for (const [road, width] of [["the receipt", 1440], ["the receipt", 390], ["/me 
       await p.js(`document.querySelector("[data-show-in]").focus(), true`); await p.key("Enter"); await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
     }
     assert.match(await heard("[data-gate-in]"), new RegExp(`^You're in \\| added-fixture is in: the office has admitted them\\..*${words.source}`));
-    const list = await p.js(text("[data-in-after-list]")); assert.match(list, words); assert.match(list, /What you changed\s*not saved/);
-    assert.equal(await p.js(`document.querySelector("[data-in-after]").hidden`), false);
+    // under their own heading, not the finishing saves (Facet's LOW on #796)
+    const list = await p.js(text("[data-in-changed-list]")); assert.match(list, words); assert.match(list, /What you changed\s*not saved/);
+    assert.equal(await p.js(`document.querySelector("[data-in-changed]").hidden`), false);
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
   } finally { await p.close(); }
 });
@@ -1101,12 +1102,32 @@ for (const [kind, width] of [["mixed", 1440], ["mixed", 390], ["facet", 390], ["
     if (kind === "since") { assert.match(said, /isn't saved: Since\. It can't be changed after the join\./); assert.match(said, /For (Full address and Agent's name|Agent's name and Full address), this page can't tell/); }
     assert.doesNotMatch(said, /isn't saved: [^.]*Agent's name/, "the name that was kept is called not saved");
     await p.js(`document.querySelector("[data-show-in]").focus(), true`); await p.key("Enter"); await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
-    const rows = await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].map((l) => l.textContent.replace(/\\s+/g, " ").trim())`);
+    // their own heading: they were part of the join, not a save after it (Facet's LOW on #796)
+    assert.equal(await p.js(`document.querySelector("[data-in-changed]").hidden`), false); assert.match(await p.js(text("[data-in-changed] h3")), /^What you changed between sends$/);
+    assert.equal(await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].some((l) => /What you changed/.test(l.textContent))`), false, "a changed-card line sits under the finishing saves");
+    const rows = await p.js(`[...document.querySelectorAll("[data-in-changed-list] li")].map((l) => l.textContent.replace(/\\s+/g, " ").trim())`);
     const mine = rows.filter((r) => /^What you changed/.test(r)), reg = await p.js(text('[data-reg-at="in"]'));
     if (kind === "facet") { assert.equal(mine.length, 1, JSON.stringify(rows)); assert.match(mine[0], /not sure.*Agent's name/); assert.match(reg, /can't confirm every part below/); assert.doesNotMatch(reg, /didn't/); }
     else { assert.equal(mine.length, 2, JSON.stringify(rows)); assert.match(mine[0], /not saved/); assert.doesNotMatch(mine[0], /Agent's name/); assert.match(mine[1], /not sure.*Agent's name/); assert.match(reg, /Not every extra saved/); }
     // the date this send carried isn't the one the office looked at: no line says "You sent" it
     if (kind === "since") assert.equal(await p.js(`document.querySelector("[data-in-since]").hidden`), true, await p.js(text("[data-in-since]")));
+    assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
+  } finally { await p.close(); }
+});
+
+test("ALREADY LIVES IN YOUR HOUSE (Facet on #796, 390): each part the form holds is sent to the door that can take it, never all to the page", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper();
+  const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
+  try {
+    await p.until(STEP("who"), "who's moving in"); await p.type("#jd-handle", "keeper-fixture"); await p.type("#jd-agent", "Quillon"); await nextStep(p, "describe");
+    await p.type("#jd-full_address", "Better words."); await toLookOver(p);
+    await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter"); await p.until(`!!${errorSaid}`, "the answer");
+    const said = await p.js(errorSaid);
+    assert.match(said, /keeper-fixture already lives in your house\./);
+    assert.match(said, /Your agent's page has an editor for Full address\. Your agent can change Agent's name with household \{ do: "address-fields", args: \{ agent: "…" \} \}\./);
+    assert.doesNotMatch(said, /do that from their own page/);
+    assert.deepEqual(office.adds.roll ?? [], [], "it was sent");
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
   } finally { await p.close(); }
 });

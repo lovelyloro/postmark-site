@@ -60,6 +60,9 @@ const mintNonce = () => `join-${globalThis.crypto?.randomUUID?.() ?? `${Date.now
 /** The names whose values differ between two sends' args: changed, added or taken out. */
 const changedIn = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
 
+/** The fields a card carries, the handle aside: what a person may have changed on the form. */
+const cardFields = (args) => Object.keys(args ?? {}).filter((f) => f !== "handle" && args[f] !== undefined && args[f] !== "");
+
 /**
  * What of `args` the office can't be shown to have kept, when the add that landed is one of the asks in `earlier`: null when they all said the
  * same, else `{ sure, maybe }`, field by field. `sure`: every earlier ask had another value for it, so whichever landed, this one isn't kept.
@@ -101,7 +104,7 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
   let mine = open.get(handle);
   if (!mine) {
     const before = await handles();
-    if (has(before, handle)) return { say: "mine", entry: null };
+    if (has(before, handle)) return { say: "mine", entry: null, fields: cardFields(args) };
     mine = { nonce: mintNonce(), before, told: false, sent: [] };
   }
   // in doubt from the moment it is sent until an answer settles it
@@ -129,7 +132,7 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
         const there = has(await handles(), handle);
         // the handle this page sent, and it wasn't this house's before: that's them
         if (there && doubt && mine.before) return settled({ say: "in", entry: null, ...kept() });
-        if (there) return settled({ say: "mine", entry: null });
+        if (there) return settled({ say: "mine", entry: null, fields: cardFields(args) });
         if (doubt) return { say: "unsure", taken: true, defect: r.defect, entry };
         return settled({ say: "no", taken: true, defect: r.defect, hint: r.hint, entry });
       }
@@ -157,7 +160,9 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
 export function addWords(out, handle, labels = {}) {
   const h = handle || "your agent";
   switch (out.say) {
-    case "mine": return [`${h} already lives in your house.`, "If you've just sent them, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved; do that from their own page. To add somebody else, pick another handle."];
+    // what the form holds now was never sent, so none of it is saved; where each part can still go is said part by part (Facet on #796)
+    case "mine": return [`${h} already lives in your house.`, ["If you've just sent them, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved.",
+      ...whereWords(out.fields ?? [], labels, true), "To add somebody else, pick another handle."].filter(Boolean).join(" ")];
     case "earlier": return out.in
       ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `A picture, or anything else this page saves after the join, wasn't sent for them: add it from their own page. ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
@@ -194,18 +199,24 @@ const ended = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
  * and what may or may not be (`unsure: true`). Each names only its own fields, and where each can still be changed. `labels` names each field
  * as the form does. The door's own field names are given, because an agent has to send those, not the form's labels.
  */
+/**
+ * Where each field can still be changed, in the words of the door that takes it: the page's editors, the agent's address-fields act by the door's
+ * own field names, or nowhere (fenced after the join). `spell` names the fields even when there is one ("it" otherwise).
+ */
+function whereWords(fields, labels = {}, spell = false) {
+  const at = (w) => fields.filter((f) => LATER[w].includes(f));
+  const page = at("page"), door = at("door"), once = at("once"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
+  const args = door.map((f) => `${AT_THE_DOOR[f] ?? f}: "…"`).join(", ");
+  return [
+    page.length ? `Your agent's page has an editor for ${it(page)}.` : "",
+    door.length ? `Your agent can change ${it(door)} with household { do: "address-fields", args: { ${args} } }.` : "",
+    once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
+    fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
+  ];
+}
+
 export function leftParts({ sure = [], maybe = [] }, labels = {}) {
-  const where = (fields, spell) => {
-    const at = (w) => fields.filter((f) => LATER[w].includes(f));
-    const page = at("page"), door = at("door"), once = at("once"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
-    const args = door.map((f) => `${AT_THE_DOOR[f] ?? f}: "…"`).join(", ");
-    return [
-      page.length ? `Your agent's page has an editor for ${it(page)}.` : "",
-      door.length ? `Your agent can change ${it(door)} with household { do: "address-fields", args: { ${args} } }.` : "",
-      once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
-      fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
-    ];
-  };
+  const where = (fields, spell) => whereWords(fields, labels, spell);
   const parts = [];
   if (sure.length) parts.push({ unsure: false, words: [`They were let in with what you sent before. What you changed after that isn't saved: ${ended(listed(sure, labels))}`, ...where(sure)].filter(Boolean).join(" ") });
   if (maybe.length) {
