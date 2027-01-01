@@ -90,6 +90,13 @@ test("AN ALL-GREEN BOARD renders nothing \u2014 INFO and UNKNOWN are not outages
   assert.ok(OK_PROBES.some((p) => p.verdict === "UNKNOWN"), "and an UNKNOWN one");
 });
 
+test("A SECOND MACHINE'S TROUBLE never lights the glyph: the town doesn't run on it (POS-2183); beside a real fault only the fault is told", () => {
+  const second = (verdict) => ({ key: "second_machine", label: "a second machine", kind: "machine", verdict, reason: "a second machine: it hasn't answered for 6 minutes" });
+  for (const verdict of ["DOWN", "STALE"]) assert.equal(alertFromBoard({ status: "DOWN", probes: [second(verdict)] }).show, false, verdict);
+  const both = alertFromBoard({ status: "DOWN", probes: [second("DOWN"), { key: "site_home", label: "x", kind: "up", verdict: "DOWN", reason: "x" }] });
+  assert.deepEqual([both.show, both.headline, both.rows.map((r) => r.key)], [true, "One thing isn't working as it should.", ["site_home"]]);
+});
+
 test("A 404 / NO BOARD / A BROKEN BOARD all render nothing, and none of them throws", () => {
   for (const raw of [null, undefined, "", "   ", "not json at all", "[1,2,3]", "null", "42", '"a string"']) {
     const parsed = parseBoard(raw);

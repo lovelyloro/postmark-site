@@ -23,6 +23,9 @@
 // and the test below is where that is asserted.
 export const SENTINEL_BAD = new Set(["DOWN", "STALE"]);
 
+/** Probes of a machine the town doesn't run on (POS-2183). They ring its keeper; to a visitor "part of the town isn't working" would be untrue. */
+export const NOT_THE_TOWN = new Set(["second_machine"]);
+
 /** The one standing sentence, on every popover: what the reader can do about
  *  it, which is wait for the next bake. `postmark-site-refresh.timer` is
  *  `OnCalendar=*:10,40`. */
@@ -162,7 +165,7 @@ export function alertFromBoard(board, { nowMs = Date.now() } = {}) {
   const rows = [];
   for (const p of probes) {
     if (p == null || typeof p !== "object") continue;
-    if (!SENTINEL_BAD.has(p.verdict)) continue;
+    if (!SENTINEL_BAD.has(p.verdict) || NOT_THE_TOWN.has(p.key)) continue;
     const sinceMs = typeof p.since === "number" ? p.since : Date.parse(p.since ?? "");
     // EVERY ROW IS IN RESIDENT WORDS (CORE-41; Wright, 2026-11-12: "Whoever fixes the tap gives every resident-facing reason in that
     // popover plain words, with no private repo or section named"). A probe's own `reason` and `detail` are the sentinel's operator
