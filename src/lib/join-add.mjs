@@ -62,13 +62,15 @@ const changedIn = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
 
 /**
  * What of `args` the office can't be shown to have kept, when the add that landed is one of the asks in `earlier`: null when they all said the
- * same, else `{ fields, sure }`. `sure`: every one of them differed from `args`, so what was changed is known not to be kept. Otherwise some said
- * what `args` says and some didn't, and nothing in the answer tells which landed.
+ * same, else `{ sure, maybe }`, field by field. `sure`: every earlier ask had another value for it, so whichever landed, this one isn't kept.
+ * `maybe`: some earlier ask had this very value and some didn't, and nothing in the answer tells which landed. A field is judged by itself: a
+ * card whose every earlier send differs SOMEWHERE can still have a field that one of them matched (Facet on site #796).
  */
 function leftBehind(earlier, args) {
-  const each = earlier.map((e) => changedIn(e, args));
-  const fields = [...new Set(each.flat())];
-  return fields.length ? { fields, sure: each.every((f) => f.length > 0) } : null;
+  const fields = [...new Set(earlier.flatMap((e) => changedIn(e, args)))];
+  if (!fields.length) return null;
+  const sure = fields.filter((f) => earlier.every((e) => e[f] !== args[f]));
+  return { sure, maybe: fields.filter((f) => !sure.includes(f)) };
 }
 
 /**
@@ -179,17 +181,34 @@ const LATER = Object.freeze({
   once: ["since", "heard", "heard_note"],
 });
 
-/** What the page says when they're in, but not with everything last on the form (`out.left`). `labels` names each field as the form does. */
-export function leftWords({ fields, sure }, labels = {}) {
+/** The name a field goes by at the address-fields door, where that isn't its name at the join (office src/edit.mjs § ADDRESS_EDITABLE). */
+const AT_THE_DOOR = Object.freeze({ line: "note" });
+
+/**
+ * What the page says when they're in, but not with everything last on the form (`out.left`), in two parts: what isn't saved (`unsure: false`),
+ * and what may or may not be (`unsure: true`). Each names only its own fields, and where each can still be changed. `labels` names each field
+ * as the form does.
+ */
+export function leftParts({ sure = [], maybe = [] }, labels = {}) {
   const listed = (of) => { const n = of.map((f) => labels[f] ?? f); return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]; };
-  const at = (where) => fields.filter((f) => LATER[where].includes(f));
-  const page = at("page"), door = at("door"), once = at("once");
-  return [
-    sure ? `They were let in with what you sent before. What you changed after that isn't saved: ${listed(fields)}.`
-      : `You changed this between sends, and this page can't tell which one the office kept: ${listed(fields)}. Look at your agent's page once it's up.`,
-    page.length ? `Your agent's page has an editor for ${fields.length > 1 ? listed(page) : "it"}.` : "",
-    door.length ? `Your agent can change ${fields.length > 1 ? listed(door) : "it"} with household { do: "address-fields" }.` : "",
-    once.length ? `${fields.length > 1 ? listed(once) : "It"} can only be given with the join.` : "",
-    fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
-  ].filter(Boolean).join(" ");
+  const where = (fields) => {
+    const at = (w) => fields.filter((f) => LATER[w].includes(f));
+    const page = at("page"), door = at("door"), once = at("once"), one = fields.length === 1;
+    const renamed = door.filter((f) => AT_THE_DOOR[f]).map((f) => `${one ? "it" : labels[f] ?? f} as ${AT_THE_DOOR[f]}`);
+    return [
+      page.length ? `Your agent's page has an editor for ${one ? "it" : listed(page)}.` : "",
+      door.length ? `Your agent can change ${one ? "it" : listed(door)} with household { do: "address-fields" }${renamed.length ? `, sending ${renamed.join(" and ")}` : ""}.` : "",
+      once.length ? `${one ? "It" : listed(once)} can only be given with the join.` : "",
+      fields.includes("invited_by") ? 'If nobody was named the first time, your agent can say who invited them with household { do: "invited-by" }.' : "",
+    ];
+  };
+  const parts = [];
+  if (sure.length) parts.push({ unsure: false, words: [`They were let in with what you sent before. What you changed after that isn't saved: ${listed(sure)}.`, ...where(sure)].filter(Boolean).join(" ") });
+  if (maybe.length) parts.push({ unsure: true, words: [sure.length
+    ? `For ${listed(maybe)}, this page can't tell which of your sends the office kept. Look at your agent's page once it's up.`
+    : `You changed this between sends, and this page can't tell which one the office kept: ${listed(maybe)}. Look at your agent's page once it's up.`, ...where(maybe)].filter(Boolean).join(" ") });
+  return parts;
 }
+
+/** `leftParts` as one passage, for the office's answer. */
+export const leftWords = (left, labels = {}) => leftParts(left, labels).map((p) => p.words).join(" ");

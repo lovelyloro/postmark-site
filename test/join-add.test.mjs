@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { addResident, addWords, leftWords, openAdds, readAdd } from "../src/lib/join-add.mjs";
+import { addResident, addWords, leftParts, leftWords, openAdds, readAdd } from "../src/lib/join-add.mjs";
 import { answerProves, askOffice, bounded, keepPlace, officeWords, saveWords } from "../src/lib/lost-answer.mjs";
 import { boardSays, boardRefusal, spareBerthSlug, BERTH_SLUG, REFUSED_PREFIXES } from "../src/lib/join-berth.mjs";
 
@@ -232,9 +232,13 @@ test("after a reload the page has forgotten what it sent: \"taken\" never tells 
 // first ask's receipt, so the first words are the ones kept. What the page says is checked against what the pretend office really holds.
 test("the card changed between sends, every ending after every other: the page never lets a reader think words were kept that weren't, and never says they weren't when they were", async () => {
   const A = { handle: "wren", full_address: "First words." }, B = { handle: "wren", full_address: "Better words." }, C = { handle: "wren", full_address: "Best words.", bio: "Added." };
-  const seen = { quiet: 0, sure: 0, unsure: 0 };
+  // two fields, one of them put back (Facet on site #796): D, then E with both changed, then F with the address kept and the name put back. G with
+  // the address changed again and the name put back: the address is certain, the name isn't
+  const D = { handle: "wren", full_address: "Address A.", agent: "Name A" }, E = { handle: "wren", full_address: "Address B.", agent: "Name B" },
+    F = { handle: "wren", full_address: "Address B.", agent: "Name A" }, G = { handle: "wren", full_address: "Address C.", agent: "Name A" };
+  const seen = { quiet: 0, sure: 0, maybe: 0, mixed: 0 };
   // B then back to A: the words on the form are the ones first sent. C then A: a line taken out, which the town still holds
-  for (const forms of [[C, A, A, A, A, A], [A, B, B, B, B, B], [A, B, C, C, C, C], [A, B, A, A, A, A], [A, A, B, B, B, B]])
+  for (const forms of [[C, A, A, A, A, A], [A, B, B, B, B, B], [A, B, C, C, C, C], [A, B, A, A, A, A], [A, A, B, B, B, B], [D, E, F, F, F, F], [D, E, G, G, G, G], [D, F, E, E, E, E]])
     for (const a of ENDINGS) for (const b of ENDINGS) for (const c of ENDINGS) for (const restart of [false, true]) for (const me of [{}, { meLag: 2 }]) {
       const t = town(me), open = openAdds(), queue = [a, b, c]; let clock = 0, out = null, press = 0;
       for (; press < 6; press += 1) {
@@ -246,11 +250,31 @@ test("the card changed between sends, every ending after every other: the page n
       const why = `${[a, b, c, restart, JSON.stringify(me)].join(" → ")} press ${press + 1}`, form = forms[press];
       const differs = [...new Set([...Object.keys(form), ...Object.keys(t.kept)])].filter((k) => form[k] !== t.kept[k]);
       if (!out.left) { seen.quiet += 1; assert.deepEqual(differs, [], `${why}: silent about words that weren't kept`); continue; }
-      seen[out.left.sure ? "sure" : "unsure"] += 1;
-      for (const k of differs) assert.ok(out.left.fields.includes(k), `${why}: ${k} wasn't named`);
-      if (out.left.sure) assert.notDeepEqual(differs, [], `${why}: said not saved, and it was`);
+      const { sure, maybe } = out.left;
+      seen[sure.length && maybe.length ? "mixed" : sure.length ? "sure" : "maybe"] += 1;
+      // every field that isn't what the town holds is named; every field called "not saved" really isn't, judged one by one
+      for (const k of differs) assert.ok(sure.includes(k) || maybe.includes(k), `${why}: ${k} wasn't named`);
+      for (const k of sure) assert.ok(differs.includes(k), `${why}: ${k} said not saved, and it was`);
+      assert.deepEqual(sure.filter((k) => maybe.includes(k)), [], `${why}: named twice`);
     }
   for (const [k, n] of Object.entries(seen)) assert.ok(n > 50, `${k} was hardly tried: ${n}`);
+});
+
+test("Facet's card (site #796): A lands, the answers to A and B are lost, C comes back with A's receipt. Nothing that was kept is called not saved", async () => {
+  const A = { card: "Address A", agent: "Name A" }, B = { card: "Address B", agent: "Name B" }, C = { card: "Address B", agent: "Name A" };
+  const open = openAdds(); open.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [A, B] });
+  const out = await addResident({ handle: "wren", args: C, open, me: async () => ["keeper"], ask: async () => done({ admitted: "wren", duplicate: true }) });
+  assert.equal(out.say, "in"); assert.deepEqual(out.left, { sure: [], maybe: ["card", "agent"] });
+  const w = leftWords(out.left, { card: "Full address", agent: "Agent's name" });
+  assert.doesNotMatch(w, /isn't saved/); assert.match(w, /can't tell which one the office kept: Full address and Agent's name\./);
+  // and where one field is certain and the other isn't, each is said for what it is
+  const G = { card: "Address C", agent: "Name A" }, o2 = openAdds(); o2.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [A, B] });
+  const mixed = await addResident({ handle: "wren", args: G, open: o2, me: async () => ["keeper"], ask: async () => done({ admitted: "wren", duplicate: true }) });
+  assert.deepEqual(mixed.left, { sure: ["card"], maybe: ["agent"] });
+  const [not, may] = leftParts(mixed.left, { card: "Full address", agent: "Agent's name" });
+  assert.deepEqual([not.unsure, may.unsure], [false, true]);
+  assert.match(not.words, /isn't saved: Full address\./); assert.doesNotMatch(not.words, /Agent's name/);
+  assert.match(may.words, /^For Agent's name, this page can't tell which of your sends the office kept\./); assert.doesNotMatch(may.words, /Full address|isn't saved/);
 });
 
 test("a send with nothing changed says nothing about changes, and the office's own first receipt is never doubted", async () => {
@@ -275,10 +299,14 @@ test("a late refusal of a slow add may be of words since changed, and says so; a
 test("where a change can still be made, field by field: the page's editors, the agent's own act, or nowhere, and never a page that has no box for it", async () => {
   const { EDITOR_ORDER } = await import("../src/lib/resident-fields.mjs");
   const labels = { full_address: "Full address", since: "Since", agent: "Agent's name" };
-  assert.equal(leftWords({ fields: ["full_address"], sure: true }, labels), "They were let in with what you sent before. What you changed after that isn't saved: Full address. Your agent's page has an editor for it.");
-  for (const f of EDITOR_ORDER) assert.match(leftWords({ fields: [f], sure: true }), /page has an editor for it/, f);
-  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ fields: [f], sure: true }); assert.match(w, /do: "address-fields"/, f); assert.doesNotMatch(w, /editor/, f); }
-  for (const f of ["since", "heard", "heard_note"]) { const w = leftWords({ fields: [f], sure: true }); assert.match(w, /It can only be given with the join\./, f); assert.doesNotMatch(w, /editor|address-fields/, f); }
-  const all = leftWords({ fields: ["full_address", "agent", "since", "invited_by", "new_thing"], sure: false }, labels);
+  assert.equal(leftWords({ sure: ["full_address"] }, labels), "They were let in with what you sent before. What you changed after that isn't saved: Full address. Your agent's page has an editor for it.");
+  for (const f of EDITOR_ORDER) assert.match(leftWords({ sure: [f] }), /page has an editor for it/, f);
+  for (const f of ["agent", "architecture", "note", "household"]) { const w = leftWords({ sure: [f] }); assert.match(w, /do: "address-fields"/, f); assert.doesNotMatch(w, /editor/, f); }
+  for (const f of ["since", "heard", "heard_note"]) { const w = leftWords({ sure: [f] }); assert.match(w, /It can only be given with the join\./, f); assert.doesNotMatch(w, /editor|address-fields/, f); }
+  // the one line is `line` at the join and `note` at that door (Truey on site #796): the door is told the name it takes
+  assert.match(leftWords({ sure: ["line"] }), /with household \{ do: "address-fields" \}, sending it as note\./);
+  assert.match(leftWords({ sure: ["agent", "line"] }, { ...labels, line: "One line" }), /change Agent's name and One line with household \{ do: "address-fields" \}, sending One line as note\./);
+  assert.doesNotMatch(leftWords({ sure: ["note", "agent"] }), /as note/);
+  const all = leftWords({ maybe: ["full_address", "agent", "since", "invited_by", "new_thing"] }, labels);
   assert.match(all, /can't tell which one the office kept: Full address, Agent's name, Since, invited_by and new_thing\./); assert.match(all, /editor for Full address\..*change Agent's name with.*Since can only be given.*invited-by/); assert.doesNotMatch(all, /isn't saved/);
 });

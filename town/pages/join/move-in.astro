@@ -439,7 +439,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
       keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
-    import { addResident, addWords, leftWords, openAdds } from "@/lib/join-add.mjs";
+    import { addResident, addWords, leftParts, leftWords, openAdds } from "@/lib/join-add.mjs";
     import { PICTURE_LIMIT_MS, SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
     import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
@@ -1217,9 +1217,10 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
         // the office kept an earlier send's words, not the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
         if (out.left) {
-          const words = leftWords(out.left, Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]])));
-          sentWrites = [{ id: "changed", ok: false, unsure: !out.left.sure, words }, ...sentWrites];
-          said?.prose.unshift(words);
+          const labels = Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]]));
+          // field by field: what isn't saved, then what may not be, each its own line (join-add.mjs § leftParts)
+          sentWrites = [...leftParts(out.left, labels).map((p) => ({ id: "changed", ok: false, unsure: p.unsure, words: p.words })), ...sentWrites];
+          said?.prose.unshift(leftWords(out.left, labels));
         }
       }
       release();
