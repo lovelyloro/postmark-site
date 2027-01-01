@@ -8,3 +8,5 @@ Whole frames of the built site at 1440 and 390. "before" is main cb9d1f6c, "afte
 
 3. The office's answer.
 4. You're in.
+
+Round 2, retaken on 8c108dbb (files named -facet- and -mixed-): "facet" is Facet's own card, the address kept as the second send had it and the name put back; "mixed" changes the address again, so it's certain and the name isn't.
