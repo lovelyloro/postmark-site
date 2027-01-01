@@ -60,15 +60,19 @@ const SET_LATER_WORDS = Object.freeze({
   picture: "Your agent is in all the same. Try again from Edit profile, on your agent's page.",
   sheet: "Your agent is in all the same. Try again on your agent's appearance page.",
   // the describe door must be told which resident: a keeper's key acts for more than one (office entity-predicates.mjs § worldDescribe)
-  appearance: "Your agent is in all the same, and can describe themselves with world { do: \"describe\", args: { handle: \"@@H@@\", … } } now that they live here.",
+  appearance: "Your agent is in all the same, and can describe themselves with world { do: \"describe\", handle: \"@@H@@\", args: { … } } now that they live here.",
 });
 /** The words for a part that didn't save, with the resident named where a door needs it. */
 const later = (id, handle) => SET_LATER_WORDS[id].replace("@@H@@", handle || "…");
 
-/** One describe through the world door's web twin, exactly as an agent sends it (the site's one write path: office-write.mjs). */
+/**
+ * One describe through the world door's web twin, exactly as an agent sends it (the site's one write path: office-write.mjs). The door picks who
+ * acts from the handle BESIDE `do`, before it reads `args` (office world.mjs § chooseStandpoint; world-apex.mjs § twoResidentsRefusal): a key of
+ * several residents, a keeper's after an add, is refused without it. The same handle inside `args` is allowed, and is what worldDescribe reads.
+ */
 export function describeRequest(base, handle, node, token) {
   return { url: `${base}${DOOR_PATHS.world}`,
-    init: { method: "POST", headers: siteWriteHeaders(token), body: JSON.stringify({ do: "describe", args: { handle, ...node } }) } };
+    init: { method: "POST", headers: siteWriteHeaders(token), body: JSON.stringify({ do: "describe", handle, args: { handle, ...node } }) } };
 }
 
 // what was written, said back so a refusal never loses it (the tab is the only place it lives)

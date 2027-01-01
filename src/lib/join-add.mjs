@@ -166,7 +166,8 @@ export function addWords(out, handle, labels = {}, kinds = null) {
     case "mine": { const where = [...whereWords(out.fields ?? [], labels, true, handle), afterParts(handle, kinds)].filter(Boolean);
       return [`${h} already lives in your house.`, [`If that's somebody else, nothing was added: pick another handle to add someone new.`,
         `If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved.`,
-        where.length ? `Only then, for them: ${where.join(" ")}` : ""].filter(Boolean).join(" ")]; }
+        where.length ? `Only then: ${where.join(" ")}` : ""].filter(Boolean).join(" ")]; }
+    // the other resident's sends may have held parts this form doesn't, so every door is named for them
     case "earlier": return out.in
       ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `${out.left ? [...whereWords(out.left.maybe, labels, true, out.other)].filter(Boolean).map((w) => `${w} `).join("") : ""}${afterParts(out.other)} ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
@@ -203,7 +204,7 @@ export function afterDoors(handle = "", kinds = null) {
   const doors = [
     has("profile") || has("picture") ? `${has("profile") && has("picture") ? "a profile or picture" : has("profile") ? "a profile" : "a picture"} goes on from Edit profile on their page` : "",
     has("sheet") ? "a reference sheet from their appearance page" : "",
-    has("appearance") ? `how they look with world { do: "describe", args: { handle: "${handle || "…"}", … } }` : "",
+    has("appearance") ? `how they look with world { do: "describe", handle: "${handle || "…"}", args: { … } }` : "",
   ].filter(Boolean);
   return doors.length ? `${doors.length > 1 ? `${doors.slice(0, -1).join(", ")}, and ${doors.at(-1)}` : doors[0]}.` : "";
 }
@@ -230,7 +231,7 @@ function whereWords(fields, labels = {}, spell = false, handle = "") {
     // a key that acts for more than one resident must name which (office src/household-apex.mjs: the handle is filled in only for a key of one)
     door.length ? `Your agent can change ${it(door)} with household { handle: "${handle || "…"}", do: "address-fields", args: { ${args} } }.` : "",
     once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
-    house.length ? `The house keeps the name it was given first. Your agent can change only how ${handle ? `${handle}'s` : "their"} card shows it, with household { handle: "${handle || "…"}", do: "address-fields", args: { household: "…" } }.` : "",
+    house.length ? `This card can't rename the house. Your agent can change only how ${handle ? `${handle}'s` : "their"} card shows it, with household { handle: "${handle || "…"}", do: "address-fields", args: { household: "…" } }.` : "",
     fields.includes("invited_by") ? `If nobody was named the first time, your agent can say who invited them with household { handle: "${handle || "…"}", do: "invited-by", args: { invited_by: "…" } }.` : "",
   ];
 }
@@ -255,6 +256,16 @@ export function leftParts({ sure = [], maybe = [] }, labels = {}, handle = "") {
     ].filter(Boolean).join(" ") });
   }
   return parts;
+}
+
+/**
+ * The Registrar's line on "You're in": her words about extras follow the extras' own fate (`extras`, the finishing writes), never a changed card's
+ * rows; a changed card alone (`card`, its rows) gets her own line, since each row says sure or not sure itself.
+ */
+export function registrarAtIn(extras = [], card = []) {
+  if (extras.some((r) => !r.ok && !r.unsure)) return "inPartly";
+  if (extras.some((r) => !r.ok && r.unsure)) return "inUnsure";
+  return card.length ? "inChanged" : "in";
 }
 
 /** `leftParts` as one passage, for the office's answer. */

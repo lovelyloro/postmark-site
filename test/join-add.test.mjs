@@ -317,7 +317,7 @@ test("where a change can still be made, field by field: the page's editors, the 
   assert.match(named, /household \{ handle: "wren", do: "invited-by", args: \{ invited_by: "…" \} \}/); assert.doesNotMatch(named, /handle: "…"|Your agent's page/);
   // the house's name is chosen once (office residency.mjs); address-fields changes only how this card shows it, never a rename of the house
   const house = leftWords({ sure: ["household"] }, { household: "Household name" }, "wren");
-  assert.match(house, /The house keeps the name it was given first\. Your agent can change only how wren's card shows it, with household \{ handle: "wren", do: "address-fields", args: \{ household: "…" \} \}\./);
+  assert.match(house, /This card can't rename the house\. Your agent can change only how wren's card shows it, with household \{ handle: "wren", do: "address-fields", args: \{ household: "…" \} \}\./);
   assert.doesNotMatch(house, /Your agent can change (it|Household name) with/); assert.equal(house.match(/address-fields/g).length, 1);
   // what the page will show is named for the same resident as its editors
   assert.match(leftWords({ maybe: ["full_address"] }, labels, "wren"), /wren's page will show Full address once it's up\. wren's page has an editor/);
@@ -340,7 +340,7 @@ test("another handle, in after all: what was changed for it between sends is sai
   const moreW = addWords({ say: "earlier", in: true, other: "wren", left: { sure: [], maybe: ["card", "agent", "since"] } }, "lark", { card: "Full address", agent: "Agent's name", since: "Since" })[1];
   assert.match(moreW, /^wren's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…" \} \}\. Since can't be changed after the join\. Nothing this page saves after the join went up for them this time: a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page/);
   assert.doesNotMatch(moreW, /add it from their own page/);
-  assert.match(moreW, /world \{ do: "describe", args: \{ handle: "wren", … \} \}/);
+  assert.match(moreW, /world \{ do: "describe", handle: "wren", args: \{ … \} \}/);
   // one send, or the same words each time: nothing to say
   const o2 = openAdds(); o2.set("wren", { nonce: "k", before: ["keeper"], told: false, sent: [{ card: "Same." }, { card: "Same." }] });
   assert.equal("left" in await addResident({ handle: "lark", args: {}, open: o2, me: async () => ["keeper", "wren"], ask: async () => null }), false);
@@ -355,10 +355,10 @@ test("already lives in your house (Facet on #796): nothing on the form was added
   assert.equal(out.say, "mine"); assert.deepEqual(out.fields, ["full_address", "agent", "note", "since"]);
   const w = addWords(out, "wren", labels, ["profile", "appearance"]).join(" ");
   // a resident of long standing typed by mistake: the way out comes first, and every change is under "only then" (fresh eyes on #796)
-  assert.match(w, /^wren already lives in your house\. If that's somebody else, nothing was added: pick another handle to add someone new\. If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved\. Only then, for them: /);
-  assert.match(w, /Only then, for them: wren's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since can't be changed after the join\./);
+  assert.match(w, /^wren already lives in your house\. If that's somebody else, nothing was added: pick another handle to add someone new\. If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved\. Only then: /);
+  assert.match(w, /Only then: wren's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since can't be changed after the join\./);
   // only the after-join parts the form held, each by its own door, the describe door told which resident
-  assert.match(w, /Nothing this page saves after the join went up for them this time: a profile goes on from Edit profile on their page, and how they look with world \{ do: "describe", args: \{ handle: "wren", … \} \}\.$/);
+  assert.match(w, /Nothing this page saves after the join went up for them this time: a profile goes on from Edit profile on their page, and how they look with world \{ do: "describe", handle: "wren", args: \{ … \} \}\.$/);
   assert.doesNotMatch(w, /do that from their own page|reference sheet|picture/);
   // by a "taken" that /me says is this house's, the handle having been this house's before the send: something was sent, so the words say "added", not "sent"
   const t = await addResident({ handle: "wren", args, open: openAdds(), me: (() => { let n = 0; return async () => (n++ ? ["keeper", "wren"] : ["keeper"]); })(), ask: async () => ({ ok: false, status: 409, envelope: { result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 409, defect: 'the handle "wren" is taken' }) }] } } }) });
@@ -367,14 +367,23 @@ test("already lives in your house (Facet on #796): nothing on the form was added
   // a card with only a handle and nothing after the join: no advice about parts it doesn't have
   assert.equal(addWords({ say: "mine", fields: [] }, "wren", {}, [])[1], "If that's somebody else, nothing was added: pick another handle to add someone new. If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved.");
   // when the page can't know the parts, all the doors are named
-  assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world \{ do: "describe", args: \{ handle: "wren", … \} \}\.$/);
+  assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world \{ do: "describe", handle: "wren", args: \{ … \} \}\.$/);
 });
 
 test("the Registrar says something didn't save only when it's known; what can't be told gets her hedged line", async () => {
   const { REGISTRAR } = await import("../src/lib/join-draft.mjs").then((m) => ({ REGISTRAR: m.REGISTRAR ?? m.REG ?? m.registrar }));
   const lines = REGISTRAR ?? {};
-  if (Object.keys(lines).length) { assert.match(lines.inUnsure[0], /can't confirm every part below/); assert.doesNotMatch(lines.inUnsure[0], /didn't|not saved/); }
+  assert.match(lines.inUnsure[0], /can't confirm every part below/); assert.doesNotMatch(lines.inUnsure[0], /didn't|not saved/);
+  assert.match(lines.inChanged[0], /isn't, or may not be, what the office kept/); assert.doesNotMatch(lines.inChanged[0], /extra|add it again/);
+  const { registrarAtIn } = await import("../src/lib/join-add.mjs");
+  const sure = { ok: false, unsure: false }, maybe = { ok: false, unsure: true }, saved = { ok: true };
+  // a changed card surely not kept, beside an extra whose answer was lost: no extra is known to have failed (the third fresh read on #796)
+  assert.equal(registrarAtIn([maybe], [sure]), "inUnsure");
+  assert.equal(registrarAtIn([saved], [sure, maybe]), "inChanged"); assert.equal(registrarAtIn([], [maybe]), "inChanged");
+  assert.equal(registrarAtIn([sure], [maybe]), "inPartly"); assert.equal(registrarAtIn([sure, maybe], []), "inPartly");
+  assert.equal(registrarAtIn([saved], []), "in"); assert.equal(registrarAtIn(), "in");
+  // the page asks this one rule, nothing of its own
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(fileURLToPath(new URL("../town/pages/join/move-in.astro", import.meta.url)), "utf8");
-  assert.match(page, /\.some\(\(r\) => !r\.ok && !r\.unsure\)/); assert.match(page, /missed \? "inPartly" : unsure \? "inUnsure" : "in"/);
+  assert.match(page, /regAt\("in", registrarAtIn\(sentWrites \|\| \[\], changedRows \|\| \[\]\)\);/);
 });

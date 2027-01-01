@@ -273,8 +273,10 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
     // the appearance (CORE-188, Wright 2026-11-26): the world door's web twin, describe as an agent's goes (office entity-predicates.mjs § worldDescribe):
     // the resident's own household only; it answers the node it described; `refuseDescribe` plays a refusal (the harbor's, below)
     if (local && request.method === "POST" && u.pathname === "/api/world/apex") {
-      const a = JSON.parse(request.postData || "{}").args ?? {};
+      const whole = JSON.parse(request.postData || "{}"), a = whole.args ?? {};
       office.writes.push({ path: "/world/apex", body: request.postData ?? "", auth }); office.events.push("write");
+      // the door picks who acts from the handle BESIDE do (office world.mjs § chooseStandpoint): a key of several residents, a keeper's, is refused without it
+      if ((office.me?.handles?.length ?? 0) > 1 && !String(whole.handle ?? "").trim()) return reply(422, { error: "bounce", code: 422, defect: "which resident are you standing as?" });
       if (office.refuseDescribe) return reply(office.refuseDescribe.status, office.refuseDescribe.body);
       if (!own(a.handle ?? "")) return reply(403, { defect: `"${a.handle}" is not one of your residents` });
       return reply(200, describedAs(a));
@@ -621,8 +623,8 @@ test("TODAY'S CARD, WITH NO SIGN-IN: a new house goes straight into her steps, f
     assert.deepEqual(office.writes.map((w) => w.path), ["/profile/quillon-fixture", "/profile/quillon-fixture/avatar", "/world/apex", "/world/apex"]);
     assert.ok(office.writes.every((w) => w.auth === "Bearer fixture-berth-key-quillon-fixture"), "the after-admission writes went with another credential");
     // the glance, then the detail under it, as the describe door takes them: the author's own values, the slot as its word
-    assert.deepEqual(JSON.parse(office.writes[2].body), { do: "describe", args: { handle: "quillon-fixture", slot: "appearance", value: "a fixture heron", body: "A fixture heron in a moss-green coat." } });
-    assert.deepEqual(JSON.parse(office.writes[3].body), { do: "describe", args: { handle: "quillon-fixture", slot: "left-claw", value: "brass, worn smooth", body: "A brass thimble on one claw." } });
+    assert.deepEqual(JSON.parse(office.writes[2].body), { do: "describe", handle: "quillon-fixture", args: { handle: "quillon-fixture", slot: "appearance", value: "a fixture heron", body: "A fixture heron in a moss-green coat." } });
+    assert.deepEqual(JSON.parse(office.writes[3].body), { do: "describe", handle: "quillon-fixture", args: { handle: "quillon-fixture", slot: "left-claw", value: "brass, worn smooth", body: "A brass thimble on one claw." } });
     assert.deepEqual(Object.keys(JSON.parse(office.writes[0].body)).sort(), ["bio", "color", "pronouns", "runtime"]);
     assert.equal(JSON.parse(office.writes[0].body).color, "#7ea1ff");
     const pic = JSON.parse(office.writes[1].body);
@@ -1107,35 +1109,37 @@ for (const [kind, width] of [["mixed", 1440], ["mixed", 390], ["facet", 390], ["
     assert.equal(await p.js(`[...document.querySelectorAll("[data-in-after-list] li")].some((l) => /On the card|What you changed/.test(l.textContent))`), false, "a changed-card line sits under the finishing saves");
     const rows = await p.js(`[...document.querySelectorAll("[data-in-changed-list] li")].map((l) => l.textContent.replace(/\\s+/g, " ").trim())`);
     const mine = rows.filter((r) => /^On the card/.test(r)), reg = await p.js(text('[data-reg-at="in"]'));
-    if (kind === "facet") { assert.equal(mine.length, 1, JSON.stringify(rows)); assert.match(mine[0], /not sure.*Agent's name/); assert.match(reg, /Some of what you changed between sends may not be what the office kept/); assert.doesNotMatch(reg, /didn't|extra/); }
-    else { assert.equal(mine.length, 2, JSON.stringify(rows)); assert.match(mine[0], /not saved/); assert.doesNotMatch(mine[0], /Agent's name/); assert.match(mine[1], /not sure.*Agent's name/); assert.match(reg, /Some of what you changed between sends may not be what the office kept/); assert.doesNotMatch(reg, /Not every extra saved|add it again/); }
+    if (kind === "facet") { assert.equal(mine.length, 1, JSON.stringify(rows)); assert.match(mine[0], /not sure.*Agent's name/); assert.match(reg, /Some of what you changed between sends isn't, or may not be, what the office kept/); assert.doesNotMatch(reg, /didn't|extra/); }
+    else { assert.equal(mine.length, 2, JSON.stringify(rows)); assert.match(mine[0], /not saved/); assert.doesNotMatch(mine[0], /Agent's name/); assert.match(mine[1], /not sure.*Agent's name/); assert.match(reg, /Some of what you changed between sends isn't, or may not be, what the office kept/); assert.doesNotMatch(reg, /Not every extra saved|add it again/); }
     // the date this send carried isn't the one the office looked at: no line says "You sent" it
     if (kind === "since") assert.equal(await p.js(`document.querySelector("[data-in-since]").hidden`), true, await p.js(text("[data-in-since]")));
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
   } finally { await p.close(); }
 });
 
-for (const width of [1440, 390]) test(`ALREADY LIVES IN YOUR HOUSE (Facet on #796, ${width}): the way out first, each part to the door that can take it, and the answer never covers the form`, { skip: SKIP }, async () => {
+for (const [width, height] of [[1440, 900], [390, 667], [320, 568], [640, 360]]) test(`ALREADY LIVES IN YOUR HOUSE (Facet on #796, ${width}×${height}): the way out first, each part to the door that can take it, and the answer never covers the form`, { skip: SKIP }, async () => {
   await setup();
   const office = keeper();
-  const p = await openPage(browser, base, "/join/move-in/", { width, height: width === 390 ? 667 : 900, office, init: SWIFT });
+  const p = await openPage(browser, base, "/join/move-in/", { width, height, office, init: SWIFT });
   try {
     await p.until(STEP("who"), "who's moving in"); await p.type("#jd-handle", "keeper-fixture"); await p.type("#jd-agent", "Quillon"); await nextStep(p, "describe");
     await p.type("#jd-full_address", "Better words."); await toLookOver(p);
     await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter"); await p.until(`!!${errorSaid}`, "the answer");
     const said = await p.js(errorSaid);
     assert.match(said, /keeper-fixture already lives in your house\. — If that's somebody else, nothing was added: pick another handle to add someone new\. If it's the one you've just sent/);
-    assert.match(said, /Only then, for them: keeper-fixture's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "keeper-fixture", do: "address-fields", args: \{ agent: "…" \} \}\./);
+    assert.match(said, /Only then: keeper-fixture's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "keeper-fixture", do: "address-fields", args: \{ agent: "…" \} \}\./);
     // the form held nothing the page saves after the join, so no door for one is named
     assert.doesNotMatch(said, /do that from their own page|world \{ do: "describe"|reference sheet|after the join went up/);
     assert.equal(office.sent.length, 0, "an add was sent for a handle already in the house");
     assert.equal(await p.js("document.documentElement.scrollWidth <= innerWidth"), true, "sideways scroll");
-    // she is sticky: the answer scrolls inside its slot, and the Send button and the look-over stay reachable under her (fresh eyes on #796)
-    const fit = await p.js(`(() => { const e = document.querySelector("[data-form-error]"), b = e.closest(".jd-reg-bubble"); return { e: e.getBoundingClientRect().height, scrolls: e.scrollHeight > e.clientHeight, tab: e.tabIndex, bubble: b.getBoundingClientRect().height, h: innerHeight }; })()`);
-    assert.ok(fit.e <= fit.h * 0.4 + 1, JSON.stringify(fit)); assert.ok(fit.bubble > 0 && fit.bubble < fit.h * 0.9, JSON.stringify(fit)); assert.equal(fit.tab, 0);
+    // a long answer scrolls inside its slot, which then takes the keyboard; a short one doesn't add a tab stop
+    const fit = await p.js(`(() => { const e = document.querySelector("[data-form-error]"); return { e: e.getBoundingClientRect().height, scrolls: e.scrollHeight > e.clientHeight + 1, tab: e.getAttribute("tabindex"), h: innerHeight }; })()`);
+    assert.equal(fit.tab, fit.scrolls ? "0" : null, JSON.stringify(fit)); if (width === 390) assert.equal(fit.scrolls, true, JSON.stringify(fit));
+    assert.ok(fit.e <= fit.h * 0.4 + 1, JSON.stringify(fit));
+    // she is sticky (above 500px high): scrolled down the look-over, at least a third of the screen stays the page's (the third fresh read on #796)
     await p.js(`window.scrollTo(0, document.querySelector(".jd-page").getBoundingClientRect().top + scrollY + 400), true`); await new Promise((r) => setTimeout(r, 400));
-    const under = await p.js(`(() => { const b = document.querySelector("[data-form-error]").closest(".jd-reg-bubble").getBoundingClientRect(); return innerHeight - b.bottom; })()`);
-    assert.ok(under > 150, `the page under her is covered: ${under}px left`);
+    const under = await p.js(`(() => { const b = document.querySelector("[data-form-error]").closest(".jd-reg-bubble").getBoundingClientRect(); return innerHeight - Math.max(0, b.bottom); })()`);
+    assert.ok(under >= height * 0.35, `the page under her is covered: ${under}px of ${height} left`);
   } finally { await p.close(); }
 });
 
@@ -1190,7 +1194,7 @@ test("A JOIN A PERSON DECIDES: asked for, not let in; no \"You're in\", and noth
     await p.click("[data-submit]");
     await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
     assert.equal(await p.js(`document.querySelector("[data-to-in]").hidden`), true, "offered \"You're in\" on a request"); assert.equal(office.writes.length, 0, "wrote to a resident nobody has let in"); assert.ok(office.asked.length > before);
-    assert.match(await p.js(text("[data-reply-prose]")), /Not sent: .*Those go on once your agent is let in: how they look with world \{ do: "describe", args: \{ handle: "asked-fixture", … \} \}\./);
+    assert.match(await p.js(text("[data-reply-prose]")), /Not sent: .*Once your agent is let in, how they look with world \{ do: "describe", handle: "asked-fixture", args: \{ … \} \}\./);
   } finally { await p.close(); }
 });
 

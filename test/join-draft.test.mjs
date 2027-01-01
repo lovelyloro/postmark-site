@@ -391,7 +391,7 @@ const DESCRIBE = JSON.parse(readFileSync(new URL("./fixtures/office-join-replies
 const nodeOf = (a) => (a.slot === "appearance" ? `${a.handle}/appearance` : `${a.handle}/appearance.${a.slot}`);
 const describedAs = (a, id = nodeOf(a)) => { const base = DESCRIBE[a.slot === "appearance" ? "glance" : "detail"]; return { ...base, result: { ...base.result, described: id } }; };
 
-function fakeOffice({ owns = true, refuse = {} } = {}) {
+function fakeOffice({ owns = true, refuse = {}, many = false } = {}) {
   const calls = [];
   const send = async (req) => {
     const path = req.url.replace("https://office.invalid", "");
@@ -400,11 +400,12 @@ function fakeOffice({ owns = true, refuse = {} } = {}) {
     if (r) return { status: r, data: { defect: "the invented office said no" } };
     if (path.startsWith("/media")) return { status: 200, data: { url: "https://media.postmark.town/media/quillon/m-1.webp" } };
     // the world door's describe (office src/entity-predicates.mjs § worldDescribe): it answers the node it described, wrapped as the door does
-    if (path === "/world/apex") return { status: 200, data: describedAs(JSON.parse(req.init.body).args) };
+    // the door picks who acts from the handle BESIDE do (office world.mjs § chooseStandpoint): a key of several, a keeper's, is refused without it
+    if (path === "/world/apex") { const b = JSON.parse(req.init.body); if (many && !String(b.handle ?? "").trim()) return { status: 422, data: { error: "bounce", code: 422, defect: "which resident are you standing as?" } }; return { status: 200, data: describedAs(b.args) }; }
     // the profile door's own answer (office src/edit.mjs § updateProfile): an empty body is no longer read as a save
     return { status: 200, data: { updated: "quillon" } };
   };
-  const fetchFn = async (url) => { calls.push({ method: "GET", path: url.replace("https://office.invalid", "") }); return { ok: true, json: async () => ({ handles: owns ? ["quillon"] : [] }) }; };
+  const fetchFn = async (url) => { calls.push({ method: "GET", path: url.replace("https://office.invalid", "") }); return { ok: true, json: async () => ({ handles: owns ? (many ? ["keeper", "quillon"] : ["quillon"]) : [] }) }; };
   return { calls, send, fetchFn };
 }
 const TOK = { access_token: "invented-token", obtained: Date.now(), expires_in: 3600 };
@@ -554,13 +555,16 @@ test("(7) after admission: the glance, then the detail under it, through the wor
   let o = fakeOffice();
   let out = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes, send: o.send, fetchFn: o.fetchFn });
   assert.deepEqual(plain(o.calls.map((c) => `${c.method} ${c.path}`)), ["GET /me", "POST /world/apex", "POST /world/apex"]);
-  assert.deepEqual(plain(JSON.parse(o.calls[1].body)), { do: "describe", args: { handle: "quillon", slot: "appearance", value: "a heron of a Claude", body: "A heron in a coat." } });
-  assert.deepEqual(plain(JSON.parse(o.calls[2].body)), { do: "describe", args: { handle: "quillon", slot: "left-claw", value: "brass, worn smooth", body: "A brass thimble worn on one claw." } });
+  assert.deepEqual(plain(JSON.parse(o.calls[1].body)), { do: "describe", handle: "quillon", args: { handle: "quillon", slot: "appearance", value: "a heron of a Claude", body: "A heron in a coat." } });
+  assert.deepEqual(plain(JSON.parse(o.calls[2].body)), { do: "describe", handle: "quillon", args: { handle: "quillon", slot: "left-claw", value: "brass, worn smooth", body: "A brass thimble worn on one claw." } });
   assert.deepEqual(plain(out.map((r) => [r.id, r.ok])), [["appearance", true], ["detail", true]]);
   const req = describeRequest("https://office.invalid", "quillon", writes.appearance.root, "invented-token");
   assert.equal(req.init.headers["x-postmark-channel"], "web", "the site's one write path, with its channel");
   assert.equal(req.init.headers.authorization, "Bearer invented-token");
   // THE FALSIFIER: the glance refused (the harbor's own words) → no detail write, no success claim, and what was written said back
+  // a keeper's key holds the keeper and the new resident: the describe is told which, beside do, and lands (the third fresh read on #796)
+  { const k = fakeOffice({ many: true }); const r = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes, send: k.send, fetchFn: k.fetchFn });
+    assert.deepEqual(plain(r.map((x) => [x.id, x.ok])), [["appearance", true], ["detail", true]]); }
   o = fakeOffice({ refuse: { "POST /world/apex": 403 } });
   out = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes, send: o.send, fetchFn: o.fetchFn });
   assert.equal(o.calls.filter((c) => c.path === "/world/apex").length, 1, "a detail went out after a refused glance");
@@ -583,7 +587,7 @@ test("(7) after admission: the glance, then the detail under it, through the wor
   out = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes, send: o.send, fetchFn: o.fetchFn });
   assert.deepEqual(plain(o.calls.map((c) => c.method)), ["GET"]);
   // the describe door is told which resident: a keeper's key acts for more than one (office entity-predicates.mjs § worldDescribe)
-  for (const r of out) assert.match(r.words, /^Not saved yet: .*world \{ do: "describe", args: \{ handle: "quillon", … \} \}/);
+  for (const r of out) assert.match(r.words, /^Not saved yet: .*world \{ do: "describe", handle: "quillon", args: \{ … \} \}/);
 });
 
 test("(7) POS-1369: the describe's answer is read where the world door puts it, under `result`, for the glance and the detail; only the node sent is claimed", async () => {
