@@ -157,16 +157,18 @@ export async function addResident({ handle, args = {}, open, ask, me, wait = (ms
 }
 
 /** What the page says for each answer that isn't an admission: `[what, what to do]`. */
-export function addWords(out, handle, labels = {}) {
+export function addWords(out, handle, labels = {}, kinds = null) {
   const h = handle || "your agent";
   switch (out.say) {
     // what the form holds now was never sent, so none of it is saved; where each part can still go is said part by part (Facet on #796)
     // the handle may be a resident of long standing, typed by mistake: the way out comes first, and the advice to change anything only under "if"
-    case "mine": return [`${h} already lives in your house.`, [`If that's somebody else, nothing was sent: pick another handle to add someone new.`,
-      `If it's the one you've just sent, that's them: they're in, with what you sent then. Anything you've added or changed since isn't saved.`,
-      ...whereWords(out.fields ?? [], labels, true, handle), AFTER_PARTS].filter(Boolean).join(" ")];
+    // "nothing was added": true whether this press sent nothing (/me first) or was refused as taken
+    case "mine": { const where = [...whereWords(out.fields ?? [], labels, true, handle), afterParts(handle, kinds)].filter(Boolean);
+      return [`${h} already lives in your house.`, [`If that's somebody else, nothing was added: pick another handle to add someone new.`,
+        `If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved.`,
+        where.length ? `Only then, for them: ${where.join(" ")}` : ""].filter(Boolean).join(" ")]; }
     case "earlier": return out.in
-      ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `${out.left ? [...whereWords(out.left.maybe, labels, true, out.other)].filter(Boolean).map((w) => `${w} `).join("") : ""}${AFTER_PARTS} ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
+      ? [`${out.other} is in after all: the office had let them in.${out.left ? ` You changed ${out.left.maybe.length > 1 ? "these" : "this"} for them between sends, and this page can't tell which one the office kept: ${ended(listed(out.left.maybe, labels))}` : ""}`, `${out.left ? [...whereWords(out.left.maybe, labels, true, out.other)].filter(Boolean).map((w) => `${w} `).join("") : ""}${afterParts(out.other)} ${h} hasn't been sent. Send again only if you want ${h} in your house as well.`]
       : [`This page still can't tell whether ${out.other} was let in, and ${h} would be a second resident.`, `${h} hasn't been sent. Go back to ${out.other} and send them again first: the office won't add them twice, and its answer settles it. If you do want both, send again.`];
     case "pending": return [`The office is still adding ${h}. They aren't in yet.`, "This page stopped waiting, but the office hasn't. Send again in a minute to ask how it went; it can't add them twice."];
     case "unsure": return [`This page can't tell whether ${h} was let in.${out.defect ? ` The office's last word was: ${out.defect}.` : " No clear answer came back."}`,
@@ -185,16 +187,28 @@ export function addWords(out, handle, labels = {}) {
  */
 const LATER = Object.freeze({
   page: ["full_address", "card", "bio", "color", "color_name", "pronouns", "runtime"],
-  door: ["agent", "architecture", "line", "note", "household"],
+  door: ["agent", "architecture", "line", "note"],
+  // the house's name: chosen once at the door (office residency.mjs § a house chooses once); address-fields changes only this card's line for it
+  house: ["household"],
   once: ["since", "heard", "heard_note"],
 });
 
 /**
- * Where what this page saves after the join goes, when it wasn't saved: each part by its own door (join-after.mjs § SET_LATER). Said wherever
+ * Where what this page saves after the join goes, when it wasn't saved: each part by its own door (join-after.mjs § SET_LATER_WORDS). Said wherever
  * the page names those parts as not sent, so nobody is sent to Edit profile for a sheet or an appearance.
  */
-export const AFTER_DOORS = "a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world { do: \"describe\" }.";
-export const AFTER_PARTS = `Nothing this page saves after the join went up for them this time: ${AFTER_DOORS}`;
+export function afterDoors(handle = "", kinds = null) {
+  const has = (k) => !kinds || kinds.includes(k);
+  // the describe door, like the address-fields one, must be told which resident when the key acts for more than one (office entity-predicates.mjs § worldDescribe)
+  const doors = [
+    has("profile") || has("picture") ? `${has("profile") && has("picture") ? "a profile or picture" : has("profile") ? "a profile" : "a picture"} goes on from Edit profile on their page` : "",
+    has("sheet") ? "a reference sheet from their appearance page" : "",
+    has("appearance") ? `how they look with world { do: "describe", args: { handle: "${handle || "…"}", … } }` : "",
+  ].filter(Boolean);
+  return doors.length ? `${doors.length > 1 ? `${doors.slice(0, -1).join(", ")}, and ${doors.at(-1)}` : doors[0]}.` : "";
+}
+/** What wasn't put up after the join, said only for the parts the form held (`kinds`; all of them when the page can't know). */
+export const afterParts = (handle = "", kinds = null) => { const d = afterDoors(handle, kinds); return d ? `Nothing this page saves after the join went up for them this time: ${d}` : ""; };
 
 /** The name a field goes by at the address-fields door, which the agent must send (office src/edit.mjs § ADDRESS_EDITABLE): `line` at some join cards. */
 const AT_THE_DOOR = Object.freeze({ line: "note" });
@@ -209,14 +223,15 @@ const ended = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
  */
 function whereWords(fields, labels = {}, spell = false, handle = "") {
   const at = (w) => fields.filter((f) => LATER[w].includes(f));
-  const page = at("page"), door = at("door"), once = at("once"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
+  const page = at("page"), door = at("door"), once = at("once"), house = at("house"), it = (of) => (spell || fields.length > 1 ? listed(of, labels) : "it");
   const args = door.map((f) => `${AT_THE_DOOR[f] ?? f}: "…"`).join(", ");
   return [
     page.length ? `${handle ? `${handle}'s` : "Your agent's"} page has an editor for ${it(page)}.` : "",
     // a key that acts for more than one resident must name which (office src/household-apex.mjs: the handle is filled in only for a key of one)
     door.length ? `Your agent can change ${it(door)} with household { handle: "${handle || "…"}", do: "address-fields", args: { ${args} } }.` : "",
     once.length ? `${spell || fields.length > 1 ? listed(once, labels) : "It"} can't be changed after the join.` : "",
-    fields.includes("invited_by") ? `If nobody was named the first time, your agent can say who invited them with household { handle: "${handle || "…"}", do: "invited-by" }.` : "",
+    house.length ? `The house keeps the name it was given first. Your agent can change only how ${handle ? `${handle}'s` : "their"} card shows it, with household { handle: "${handle || "…"}", do: "address-fields", args: { household: "…" } }.` : "",
+    fields.includes("invited_by") ? `If nobody was named the first time, your agent can say who invited them with household { handle: "${handle || "…"}", do: "invited-by", args: { invited_by: "…" } }.` : "",
   ];
 }
 
@@ -235,7 +250,7 @@ export function leftParts({ sure = [], maybe = [] }, labels = {}, handle = "") {
     parts.push({ unsure: true, words: [
       sure.length ? `For ${listed(maybe, labels)}, this page can't tell which of your sends the office kept.`
         : `You changed ${maybe.length > 1 ? "these" : "this"} between sends, and this page can't tell which one the office kept: ${ended(listed(maybe, labels))}`,
-      shown.length ? `Your agent's page will show ${listed(shown, labels)} once it's up.` : "",
+      shown.length ? `${handle ? `${handle}'s` : "Your agent's"} page will show ${listed(shown, labels)} once it's up.` : "",
       ...where(maybe, true),
     ].filter(Boolean).join(" ") });
   }

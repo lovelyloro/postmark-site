@@ -55,12 +55,15 @@ const missed = (id, r, later, quiet = null) => (answerProves(r) === "no" || (qui
   : { id, ok: false, unsure: true, words: `This page can't tell whether it saved: no clear answer came back${r.status ? ` (${r.status})` : ""}. Setting it again changes nothing if it did. ${later}` });
 // WHAT TO DO NEXT when a part didn't save (Darko, 2026-11-27: fix what UAT testers might trip on): the household is in either way, so each says
 // where to try that one part again, never that the join failed
-const SET_LATER = Object.freeze({
+const SET_LATER_WORDS = Object.freeze({
   profile: "Your agent is in all the same. Try again from Edit profile, on your agent's page.",
   picture: "Your agent is in all the same. Try again from Edit profile, on your agent's page.",
   sheet: "Your agent is in all the same. Try again on your agent's appearance page.",
-  appearance: "Your agent is in all the same, and can describe themselves with world { do: \"describe\" } now that they live here.",
+  // the describe door must be told which resident: a keeper's key acts for more than one (office entity-predicates.mjs § worldDescribe)
+  appearance: "Your agent is in all the same, and can describe themselves with world { do: \"describe\", args: { handle: \"@@H@@\", … } } now that they live here.",
 });
+/** The words for a part that didn't save, with the resident named where a door needs it. */
+const later = (id, handle) => SET_LATER_WORDS[id].replace("@@H@@", handle || "…");
 
 /** One describe through the world door's web twin, exactly as an agent sends it (the site's one write path: office-write.mjs). */
 export function describeRequest(base, handle, node, token) {
@@ -86,25 +89,25 @@ export async function afterAdmission({ handle, base, tok, writes, picture = null
   if (!asked.length) return [];
   const gate = await ownerGate({ handle, tok, base, fetchFn });
   if (!gate.show)
-    return asked.map((id) => ({ id, ok: false, words: `Not saved yet: your sign-in doesn't act for ${handle} yet. ${SET_LATER[id === "detail" ? "appearance" : id]}` }));
+    return asked.map((id) => ({ id, ok: false, words: `Not saved yet: your sign-in doesn't act for ${handle} yet. ${later(id === "detail" ? "appearance" : id, handle)}` }));
   const out = [];
   if (writes.profile) {
     const r = await send(profileRequest(base, handle, writes.profile, tok.access_token));
-    out.push(answerProves(r) === "yes" ? { id: "profile", ok: true, words: "Set on your agent's profile." } : missed("profile", r, SET_LATER.profile));
+    out.push(answerProves(r) === "yes" ? { id: "profile", ok: true, words: "Set on your agent's profile." } : missed("profile", r, later("profile", handle)));
   }
   if (writes.picture && picture) {
     let framed = null;
     try { framed = await picture(); } catch { framed = null; }
-    if (!framed) out.push({ id: "picture", ok: false, words: `Not saved: the browser couldn't prepare the picture. ${SET_LATER.picture}` });
+    if (!framed) out.push({ id: "picture", ok: false, words: `Not saved: the browser couldn't prepare the picture. ${later("picture", handle)}` });
     else {
       const r = await send({ url: `${base}/profile/${encodeURIComponent(handle)}/avatar`,
         init: { method: "PATCH", headers: siteWriteHeaders(tok.access_token), body: JSON.stringify({ image: framed.base64, type: framed.type }) } });
-      out.push(answerProves(r) === "yes" ? { id: "picture", ok: true, words: "Put up as your agent's picture." } : missed("picture", r, SET_LATER.picture));
+      out.push(answerProves(r) === "yes" ? { id: "picture", ok: true, words: "Put up as your agent's picture." } : missed("picture", r, later("picture", handle)));
     }
   }
   if (writes.sheet && sheet) {
     const r = await setSheetFlow({ handle, base, tok, makeUpload: (token) => uploadFileRequest(base, handle, sheet, token), send });
-    out.push(r.ok ? { id: "sheet", ok: true, words: "Set as your agent's reference sheet." } : { id: "sheet", ok: false, ...(r.unsure ? { unsure: true } : {}), words: `${r.unsure ? "" : "Not saved: "}${r.words} ${SET_LATER.sheet}` });
+    out.push(r.ok ? { id: "sheet", ok: true, words: "Set as your agent's reference sheet." } : { id: "sheet", ok: false, ...(r.unsure ? { unsure: true } : {}), words: `${r.unsure ? "" : "Not saved: "}${r.words} ${later("sheet", handle)}` });
   }
   const look = writes.appearance;
   if (look?.root) {
@@ -112,13 +115,13 @@ export async function afterAdmission({ handle, base, tok, writes, picture = null
     const r = await send(describeRequest(base, handle, look.root, tok.access_token));
     const landed = described(r, root);
     out.push(landed ? { id: "appearance", ok: true, words: "Set as your agent's appearance: the glance and what it is." }
-      : missed("appearance", r, `You wrote ${said(look.root)}. ${SET_LATER.appearance}`, "the office answered without saying the glance was described"));
+      : missed("appearance", r, `You wrote ${said(look.root)}. ${later("appearance", handle)}`, "the office answered without saying the glance was described"));
     if (look.detail) {
-      if (!landed) out.push({ id: "detail", ok: false, words: `Not sent: a detail hangs under the glance, ${answerProves(r) !== "unsure" ? "which didn't land" : "and this page can't tell whether that landed"}. You wrote ${said(look.detail)}. ${SET_LATER.appearance}` });
+      if (!landed) out.push({ id: "detail", ok: false, words: `Not sent: a detail hangs under the glance, ${answerProves(r) !== "unsure" ? "which didn't land" : "and this page can't tell whether that landed"}. You wrote ${said(look.detail)}. ${later("appearance", handle)}` });
       else {
         const d = await send(describeRequest(base, handle, look.detail, tok.access_token));
         out.push(described(d, `${root}.${look.detail.slot}`) ? { id: "detail", ok: true, words: `Set under the glance, as its ${look.detail.slot}.` }
-          : missed("detail", d, `The glance stands. You wrote ${said(look.detail)}. ${SET_LATER.appearance}`, "the office answered without saying the detail was described"));
+          : missed("detail", d, `The glance stands. You wrote ${said(look.detail)}. ${later("appearance", handle)}`, "the office answered without saying the detail was described"));
       }
     }
   }

@@ -836,7 +836,7 @@ test("the page marks the door's required fields and shares ONE error slot", () =
 
   // one slot, two speakers — the whole "one look for both": the page's own refusal and the office's both go through showError
   assert.match(PAGE, /function refuse\(p\) \{[\s\S]*?showError\(problemWords\(p\), null\);/, "the page's own refusal no longer uses the one slot");
-  assert.match(PAGE, /if \(out\.say !== "in" && out\.say !== "waiting"\) \{[^\n]*showError\(\.\.\.addWords\(out, args\.handle, labels\)\); \}/, "the office's refusal no longer uses the one slot");
+  assert.match(PAGE, /if \(out\.say !== "in" && out\.say !== "waiting"\) \{[^\n]*showError\(\.\.\.addWords\(out, args\.handle, labels, kindsOf\(writes\)\)\); \}/, "the office's refusal no longer uses the one slot");
   assert.match(PAGE, /data-form-error role="alert"/,
     "the shared error slot no longer announces itself, so a reader stopped on a press is not told");
 

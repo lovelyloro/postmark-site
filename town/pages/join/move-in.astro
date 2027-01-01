@@ -160,7 +160,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
             you keep does, since the page reads the house) */}
         <p class="jd-reg-aside" data-keeper-signin hidden>Already keep a household here? <button type="button" class="jd-reg-linkbtn" data-gate-signin>Sign in to add a resident</button></p>
         <p class="send-status" data-status role="status" hidden></p>
-        <p class="form-error" data-form-error role="alert" hidden></p>
+        <p class="form-error" data-form-error role="alert" tabindex="0" hidden></p>
       </JoinRegistrar>
       <p class="jf-kicker" data-jd-kicker></p>
 
@@ -444,7 +444,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       actForTier, doorPayload, fieldsFor, doorNext, standingLine, submitAct, replyShape,
       keepsHouse, fieldsForReader, houseOfMe, fieldsOfArrival, keptContinuity,
     } from "@/lib/join-move-in.mjs";
-    import { AFTER_DOORS, addResident, addWords, leftParts, leftWords, openAdds } from "@/lib/join-add.mjs";
+    import { addResident, afterDoors, addWords, leftParts, leftWords, openAdds } from "@/lib/join-add.mjs";
     import { PICTURE_LIMIT_MS, SEND_LIMIT_MS, answerProves, askOffice, bounded } from "@/lib/lost-answer.mjs";
     import { recallInvite } from "@/lib/join-invite.mjs";
     import { resolveInviter, inviterReview, inviterSent, inviterJudged, inviterMention } from "@/lib/join-inviter.mjs";
@@ -1213,7 +1213,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (out.say === "lost") { release(); return showError("the office didn't answer", PARK_UNSURE); }
       // the form's own names for the card's fields, the extras it offers included
       const labels = { ...Object.fromEntries((plan.extra ?? []).map((x) => [x.wire, x.label])), ...Object.fromEntries(Object.values(plan.pieces).filter((p) => p.sent).map((p) => [p.wire, p.label.split(" · ")[0]])) };
-      if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle, labels)); }
+      if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle, labels, kindsOf(writes))); }
       const said = out.entry ? replyShape(out.entry) : null;
       sentKept = kept;
       // a date this send carried isn't the one the office looked at when an earlier send's words were kept: the row under "You're in" says so
@@ -1234,7 +1234,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // let in, by /me's word alone: the receipt is lost, so there is no answer to show
       if (!said) { paintIn({}, v); only(gateIn); return window.scrollTo({ top: 0 }); }
       // asked for, not let in: what this page would have put up after an admission isn't sent, and says so
-      if (out.say === "waiting" && kept.some((k) => k.fate === "after")) said.prose.push(`Not sent: ${kept.filter((k) => k.fate === "after").map((k) => k.label).join(", ")}. Those go on once your agent is let in: a profile or picture from Edit profile on their page, a reference sheet from their appearance page, and how they look with world { do: "describe" }.`);
+      if (out.say === "waiting" && kept.some((k) => k.fate === "after")) said.prose.push(`Not sent: ${kept.filter((k) => k.fate === "after").map((k) => k.label).join(", ")}. Those go on once your agent is let in: ${afterDoors(args.handle, kindsOf(writes))}`);
       showReply(said, v, out.say === "in");
     });
 
@@ -1257,12 +1257,14 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (sendHadFocus && (!document.activeElement || document.activeElement === document.body)) submitBtn.focus({ preventScroll: true });
     }
 
+    /** Which after-join parts this form holds, by the writes it would make (join-after.mjs § afterAdmission asks the same). */
+    const kindsOf = (w) => ["profile", "picture", "sheet", "appearance"].filter((k) => (k === "profile" ? w?.profile : k === "appearance" ? w?.appearance?.root : w?.[k]));
     const sendJSON = (req) => askOffice(req, { ms: /\/media(\?|$)/.test(req.url) ? PICTURE_LIMIT_MS : SEND_LIMIT_MS });
     /** The pieces the card did not carry, through the resident's own doors (join-after.mjs), each answering for itself; never undoes an admission. */
     async function finishAfter(handle, tok, writes) {
       try {
         return await afterAdmission({ handle, base: officeBase(), tok, writes, picture: pic.file ? framedPicture : null, sheet: sheet.file, fetchFn: (u, i) => fetch(u, i), send: sendJSON });
-      } catch { return [{ id: "after", ok: false, unsure: true, words: `This page tripped while saving the rest, so it can't tell what saved. Your agent is in all the same. For anything that's missing, ${AFTER_DOORS}` }]; }
+      } catch { return [{ id: "after", ok: false, unsure: true, words: `This page tripped while saving the rest, so it can't tell what saved. Your agent is in all the same. For anything that's missing, ${afterDoors(handle, kindsOf(writes))}` }]; }
     }
 
     // ── A NEW HOUSE: berth → begin → the office's co-sign page (join-berth.mjs; Darko's ruled fallback) ──────────────────────────────────────
@@ -1398,7 +1400,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       // "didn't save" only for what is known not to have; what the page can't tell gets her hedged line
       const rows = [...(changedRows || []), ...(sentWrites || [])];
       const missed = rows.some((r) => !r.ok && !r.unsure), unsure = rows.some((r) => !r.ok && r.unsure);
-      regAt("in", missed ? "inPartly" : unsure ? "inUnsure" : "in");
+      // a changed card isn't an extra to add again: when it's all that's amiss, she says so in her own line
+      const extraAmiss = (sentWrites || []).some((r) => !r.ok), cardAmiss = (changedRows || []).length > 0;
+      regAt("in", cardAmiss && !extraAmiss ? "inChanged" : missed ? "inPartly" : unsure ? "inUnsure" : "in");
       const handle = (v.handle || "").trim();
       const lines = inLines(said, handle);
       put("[data-in-who]", handle ? `${handle} is in: the office has admitted them.` : "Your agent is in: the office has admitted them.");
@@ -1504,6 +1508,9 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
     /* A REFUSAL TURNS HER BUBBLE RED, its words in it (POS-1375 item 4; Castle Solange, 2026-12-03: "Her idea: turn the bubble red on an error.
        (With the words in it too, so it isn't color alone.)"): while her error slot speaks, her bubble wears a wax-red ring. Her paper stays her
        paper: a tinted one took her name line under 4.5:1. */
+    /* A LONG ANSWER SCROLLS INSIDE ITS SLOT, never over the page: she is sticky, so an error taller than a phone covered the form. The slot takes
+       the keyboard (tabindex) so it can be scrolled without a mouse. */
+    .jf-act > :global(.jd-reg [data-form-error]) { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
     .jf-act > :global(.jd-reg:has([data-form-error]:not([hidden])) .jd-reg-bubble) {
       box-shadow: 0 0 0 3px #b4472f, 0 10px 30px rgba(0, 0, 0, 0.55);
     }

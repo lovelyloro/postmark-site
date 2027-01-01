@@ -582,7 +582,8 @@ test("(7) after admission: the glance, then the detail under it, through the wor
   o = fakeOffice({ owns: false });
   out = await afterAdmission({ handle: "quillon", base: "https://office.invalid", tok: TOK, writes, send: o.send, fetchFn: o.fetchFn });
   assert.deepEqual(plain(o.calls.map((c) => c.method)), ["GET"]);
-  for (const r of out) assert.match(r.words, /^Not saved yet: .*world \{ do: "describe" \}/);
+  // the describe door is told which resident: a keeper's key acts for more than one (office entity-predicates.mjs § worldDescribe)
+  for (const r of out) assert.match(r.words, /^Not saved yet: .*world \{ do: "describe", args: \{ handle: "quillon", … \} \}/);
 });
 
 test("(7) POS-1369: the describe's answer is read where the world door puts it, under `result`, for the glance and the detail; only the node sent is claimed", async () => {
