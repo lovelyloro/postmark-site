@@ -48,9 +48,26 @@ test("a branch not named like a week's train is never a train, however it sorts"
   for (const name of ["train/birthday-dev", "train/pos653-pot-preview", "train/site-lift", "train/site-reprojected", "train/2026-w53/x", "train/2026-w153", "train/26-w53"]) {
     assert.equal(parseTrain(name), null, name);
   }
-  assert.deepEqual(parseTrain("train/2026-w53"), { year: 2026, week: 53, suffix: "" });
+  // { …, form } since POS-1574 (until 2026-12-22 this asserted { year, week, suffix }): form names which of the two
+  assert.deepEqual(parseTrain("train/2026-w53"), { year: 2026, week: 53, suffix: "", form: "iso" });
   assert.equal(isOpenTrain("train/2026-w53", TRAINS), true);
   assert.equal(isOpenTrain("train/2026-w52", TRAINS), false);
+});
+
+// POS-1574 (Darko, 2026-12-22): "Switch now, as ruled: `train/y1-w31`, with every tool reading both forms."
+test("both forms: the open train is the town-age one, numerically within a form, never by text (POS-1574)", () => {
+  const live = ["train/2026-w53", "train/2026-w54", "train/y1-w31", "train/site-lift"];
+  assert.equal(newestTrain(live), "train/y1-w31");
+  assert.equal(newestTrain([...live].reverse()), "train/y1-w31", "order of the listing does not matter");
+  assert.equal(newestTrain(["train/y1-w31", "train/y1-w9", "train/2027-w5"]), "train/y1-w31", "w31 after w9, and any town name after any ISO year");
+  assert.equal(newestTrain(["train/y1-w52", "train/y2-w1"]), "train/y2-w1", "the town's year comes first");
+  assert.equal(newestTrain(["train/y1-w31", "train/y1-w31b"]), "train/y1-w31b", "a dev letter follows its bare week, in the new form too");
+  assert.equal(newestTrain(["train/2026-w54", "train/y0-w31", "train/y1-w100", "train/y1-w31.2", "refs/heads/train/y1-w31"]), "train/2026-w54", "not train names: y0, a three-digit week, a .k, a full ref");
+  assert.deepEqual(parseTrain("train/y1-w31"), { year: 1, week: 31, suffix: "", form: "town" });
+  assert.equal(decideDevFollow({ branch: "train/y1-w31", trains: live }).dev, true);
+  const frozen = decideDevFollow({ branch: "train/2026-w54", trains: live });
+  assert.equal(frozen.dev, false, "the frozen w54: dev does not follow it once y1-w31 exists");
+  assert.equal(frozen.reason, SKIP_LINE("train/y1-w31", "train/2026-w54"));
 });
 
 // ── the decision ────────────────────────────────────────────────────────────
@@ -124,6 +141,17 @@ test("CLI: a push to the open train writes dev=true", () => {
   assert.match(r.output, /^dev=true$/m);
   assert.match(r.output, /^open=train\/2026-w53$/m);
   assert.doesNotMatch(r.stdout, /::notice/, "no notice when dev deploys");
+});
+
+test("CLI, both forms on origin: a push to train/y1-w31 writes dev=true, and one to train/2026-w54 dev=false (POS-1574)", () => {
+  const live = [...TRAINS, "train/2026-w54", "train/y1-w31"];
+  const open = runCli(["--branch", "train/y1-w31", "--heads", "<heads>"], { headsText: heads(live) });
+  assert.equal(open.status, 0, open.stderr);
+  assert.match(open.output, /^dev=true$/m);
+  assert.match(open.output, /^open=train\/y1-w31$/m);
+  const frozen = runCli(["--branch", "train/2026-w54", "--heads", "<heads>"], { headsText: heads(live) });
+  assert.match(frozen.output, /^dev=false$/m);
+  assert.match(frozen.output, /^open=train\/y1-w31$/m);
 });
 
 test("CLI: a push to the frozen train writes dev=false, and the log, the notice and the summary say why", () => {

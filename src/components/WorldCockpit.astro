@@ -44,6 +44,7 @@
   import { cockpitEar } from "@/lib/world-cockpit-ear.mjs";
   import { cockpitShows, gridFrom } from "@/lib/world-cockpit.mjs";
   import { APEX_PATH, orientingHandle, readDoor } from "@/lib/world-cockpit-door.mjs";
+  import { placeAsk } from "@/lib/speak-beside.mjs";
   import { KEYS, tokenIsFresh, officeBase } from "@/lib/auth.mjs";
   import { CHANNEL_HEADER, CHANNEL_WEB } from "@/lib/office-write.mjs";
 
@@ -80,6 +81,17 @@
       if (!bearer()) return null;
       const r = await fetch(OFFICE + "/me", { headers: authed() });
       return r.ok ? r.json() : null;
+    }
+
+    /**
+     * WHERE A RESIDENT STANDS, for the human's speak-beside box (POS-1517; UI-9's read, speak-beside.mjs § placeAsk): the apex's BARE read of
+     * that resident (`GET /world/apex?handle=…&read_shape=v2`), which performs nothing and marks no one present — never a listen, which would.
+     * The mount reads `you.here` / `you.at` off it (placeOf) and keeps a refusal's own words. Answers { ok, status, body }; a network
+     * failure rejects, and the box says the place could not be read.
+     */
+    async function readPlace(handle) {
+      const r = await fetch(OFFICE + placeAsk(handle), { headers: authed() });
+      return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
     }
 
     async function readGrid() {
@@ -305,7 +317,7 @@
       const mount = () => {
         handle = mountCockpit({
           document, host: document.body, svg: mapSvg(), svgOf: mapSvg, answer, me, grid,
-          dispatch, readTerms, refresh: door, readVoices: ear ? ear.read : readVoices, readResident, ...(ear ? { watchVoices: ear.watch } : {}),
+          dispatch, readTerms, refresh: door, readVoices: ear ? ear.read : readVoices, readResident, readPlace, ...(ear ? { watchVoices: ear.watch } : {}),
         });
       };
       // Wait for a drawn overlay before mounting, for the reason the arrival

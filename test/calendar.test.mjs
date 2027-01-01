@@ -20,7 +20,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   GROUPS, groupsOf, eventsOf, eventParams, eventHref, legacyEventHref, placeOf, residentHref, whenLine, durationWords, utcText,
-  dayKey, monthKey, monthsOf, monthGrid, monthHref, referenceInstant, shiftMonth, utcClock,
+  dayKey, monthKey, monthsOf, monthGrid, monthHref, referenceInstant, shiftMonth, utcClock, openAtTodayIndex,
 } from "../src/lib/calendar.mjs";
 import { linkedText } from "../src/lib/text-links.mjs";
 
@@ -131,7 +131,8 @@ test("resident words render as text: no calendar page or card writes set:html, b
   // Until 2026-12-13 this asserted no set:html at all. UI-85 (Darko, 2026-12-13: "the link to the atelier in the rei's event doesn't
   // work") makes an invitation's https addresses links, through text-links.mjs, which escapes the whole text first (its own tests,
   // test/text-links.test.mjs). So CalendarCard may write exactly that one set:html, on exactly that call, and nothing else may.
-  const ALLOWED = { "src/components/CalendarCard.astro": ["set:html={linkedText(e.invitation)}"] };
+  // UI-91 (Wright): a Spark's recounting links its https addresses the same way, so SparkCard may write that one too.
+  const ALLOWED = { "src/components/CalendarCard.astro": ["set:html={linkedText(e.invitation)}"], "src/components/SparkCard.astro": ["set:html={linkedText(recounting)}"] };
   for (const f of ["town/pages/calendar/index.astro", "town/pages/calendar/[host]/[slug].astro", "town/pages/calendar/[month].astro",
     "town/pages/events/index.astro", "town/pages/events/[host]/[slug].astro", "src/components/SparkCard.astro",
     "src/components/CalendarCard.astro", "src/components/CalendarMonth.astro", "src/components/CalendarPanel.astro"]) {
@@ -216,14 +217,20 @@ test("BUILT: every event has its page, with the RSVP block quoting the door call
     assert.ok(existsSync(old), `${e.id}: the old /calendar/ address has no forward`);
     assert.ok(readFileSync(old, "utf8").includes(`url=${eventHref(e.id)}`), `${e.id}: the old address does not forward to ${eventHref(e.id)}`);
     const html = readFileSync(f, "utf8");
-    assert.match(html, /data-rsvp-how/);
-    // Both quotes name the resident who is coming: the office refuses by name
-    // when a key holds several residents and none is named.
     const quoted = html.replace(/&quot;|&#34;/g, '"');
-    assert.ok(quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`),
-      `${e.id}: the MCP quote does not carry this event and a handle`);
-    assert.ok(quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`),
-      `${e.id}: the plain-API quote does not carry this event and a handle`);
+    // POS-1657: a cancelled event quotes no call that joins (the take-back call alone, if any); event-pages.test.mjs judges its box
+    if (e.cancelled) {
+      assert.ok(!quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`), `${e.id} is cancelled and quotes the MCP call that joins`);
+      assert.ok(!quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`), `${e.id} is cancelled and quotes the API call that joins`);
+    } else {
+      assert.match(html, /data-rsvp-how/);
+      // Both quotes name the resident who is coming: the office refuses by name
+      // when a key holds several residents and none is named.
+      assert.ok(quoted.includes(`do: "rsvp", args: { event: "${escapeHtml(e.id)}", handle: "&lt;your resident&gt;" }`),
+        `${e.id}: the MCP quote does not carry this event and a handle`);
+      assert.ok(quoted.includes(`{ "do": "rsvp", "args": { "event": "${escapeHtml(e.id)}", "handle": "&lt;your resident&gt;" } }`),
+        `${e.id}: the plain-API quote does not carry this event and a handle`);
+    }
     for (const h of e.rsvps?.residents ?? []) assert.ok(html.includes(`>${escapeHtml(h)}<`), `${e.id}: ${h} is missing from who is coming`);
   }
 });
@@ -400,4 +407,130 @@ test("BUILT: every month has its page, previous and next link only to pages that
     assert.equal(/data-empty-month/.test(html), inMonth === 0, `/calendar/${m}/: the empty line does not match its ${inMonth} events`);
     if (!inMonth) assert.ok(html.includes(monthGrid(COMMITTED, m, refFor(key), months).empty), `/calendar/${m}/ does not say it is empty`);
   }
+});
+
+// ── POS-1620: a phone's list opens at the reader's today ──────────────────────────────────────────────────────────────────────────────
+// Jetto, 2026-12-19: "the calendar's list at a phone's width opens at today, with past events above and upcoming below". The island asks
+// openAtTodayIndex which line to open at, by the READER's day. Invented lines, each one a starts (and, for an event the office calls open, its
+// ends and phase); the reader's day comes from a real zone through Intl, as the island's keyOf does.
+const dayIn = (timeZone) => { const f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  return (d) => { const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; }; };
+const line = (starts, more = {}) => ({ starts, ends: null, phase: "announced", past: false, ...more });
+const MONTH = [
+  line("2026-12-03T19:00:00.000Z", { phase: "ended", past: true }),
+  line("2026-12-09T19:00:00.000Z", { phase: "ended", past: true }),
+  line("2026-12-15T02:30:00.000Z", { phase: "ended", past: true }),   // the 15th in UTC; the 14th in Los Angeles
+  line("2026-12-15T19:00:00.000Z"),
+  line("2026-12-22T19:00:00.000Z"),
+];
+
+test("POS-1620 · a phone opens at the reader's today: the first line said today or later, by the READER's day, not the UTC day", () => {
+  const now = new Date("2026-12-15T12:00:00.000Z");
+  assert.equal(openAtTodayIndex(MONTH, { now, month: "2026-12", dayOf: dayIn("UTC") }), 2, "in UTC the 02:30 line is today's");
+  assert.equal(openAtTodayIndex(MONTH, { now, month: "2026-12", dayOf: dayIn("America/Los_Angeles") }), 3, "in Los Angeles it was yesterday evening: today starts at the next");
+  // a day with nothing on it: the next line after it, never a made-up one
+  assert.equal(openAtTodayIndex(MONTH, { now: new Date("2026-12-12T12:00:00.000Z"), month: "2026-12", dayOf: dayIn("UTC") }), 2);
+  // the month's edges: on the 1st, the first line; past the last line, the last line (the whole month is behind the reader)
+  assert.equal(openAtTodayIndex(MONTH, { now: new Date("2026-12-01T09:00:00.000Z"), month: "2026-12", dayOf: dayIn("UTC") }), 0);
+  assert.equal(openAtTodayIndex(MONTH, { now: new Date("2026-12-31T23:00:00.000Z"), month: "2026-12", dayOf: dayIn("UTC") }), 4);
+});
+
+test("POS-1620 · only in the reader's own month: another month (or a list with nothing in it) stays where it opens", () => {
+  const dayOf = dayIn("UTC"), now = new Date("2026-12-15T12:00:00.000Z");
+  assert.equal(openAtTodayIndex(MONTH, { now, month: "2026-11", dayOf }), null, "an earlier month's page");
+  assert.equal(openAtTodayIndex(MONTH, { now, month: "2027-01", dayOf }), null, "a later month's page");
+  assert.equal(openAtTodayIndex([], { now, month: "2026-12", dayOf }), null, "nothing on the list");
+  // the reader's month, not the UTC month: at 23:30 on 31 December in Los Angeles it is already January in UTC
+  const lateNye = new Date("2027-01-01T07:30:00.000Z");
+  assert.equal(openAtTodayIndex(MONTH, { now: lateNye, month: "2026-12", dayOf: dayIn("America/Los_Angeles") }), 4, "still December for this reader");
+  assert.equal(openAtTodayIndex(MONTH, { now: lateNye, month: "2026-12", dayOf: dayIn("UTC") }), null, "January for a UTC reader");
+  // a clock or a line that will not read is no reason to move the page
+  assert.equal(openAtTodayIndex(MONTH, { now, month: "2026-12", dayOf: () => { throw new Error("no Intl"); } }), null);
+  assert.equal(openAtTodayIndex([line("not a date"), line("2026-12-20T10:00:00.000Z")], { now, month: "2026-12", dayOf }), 1);
+});
+
+// (POS-1913: until 27 December 2026 this said "an earlier event still going on"; it now opens first only when it began yesterday, and this
+// fixture, which always began yesterday, keeps its coverage unchanged)
+test("POS-1620 · an event that began yesterday and is still going on opens first, but ONLY on the office's word that it is open and an end still ahead; never guessed from a missing mark", () => {
+  const dayOf = dayIn("UTC"), now = new Date("2026-12-15T12:00:00.000Z");
+  const going = line("2026-12-14T20:00:00.000Z", { phase: "underway", ends: "2026-12-16T02:00:00.000Z" });
+  const list = (extra) => [MONTH[0], MONTH[1], extra, MONTH[3], MONTH[4]];
+  assert.equal(openAtTodayIndex(list(going), { now, month: "2026-12", dayOf }), 2, "under way since yesterday, ending tomorrow: what's on");
+  assert.equal(openAtTodayIndex(list({ ...going, phase: "doors-open" }), { now, month: "2026-12", dayOf }), 2, "doors open is open too");
+  // CONTROLS: each missing piece keeps it with the past
+  assert.equal(openAtTodayIndex(list({ ...going, ends: "2026-12-15T11:00:00.000Z" }), { now, month: "2026-12", dayOf }), 3, "its served end is behind the reader");
+  assert.equal(openAtTodayIndex(list({ ...going, ends: null }), { now, month: "2026-12", dayOf }), 3, "no end served");
+  assert.equal(openAtTodayIndex(list({ ...going, phase: "announced" }), { now, month: "2026-12", dayOf }), 3, "the office calls it coming, not open");
+  assert.equal(openAtTodayIndex(list({ ...going, phase: null }), { now, month: "2026-12", dayOf }), 3, "no phase at all: never guessed open");
+  assert.equal(openAtTodayIndex(list({ ...going, past: true }), { now, month: "2026-12", dayOf }), 3, "the office lists it as ended");
+});
+
+// ── POS-1913: one long event no longer opens a phone's list weeks back ─────────────────────────────────────────────────────────────────
+// Testing, week 54, 26 December: on a phone the calendar "opens at the still-running Dec 6 'TEST album', then Dec 6-18 ENDED cards", the
+// next event two screens down. Shard House (POS-1620): "Today should be the thing a person sees first." So an event still going on comes
+// first only when it began YESTERDAY by the reader's calendar: an evening past midnight still does, a weeks-long album doesn't. THE FLIP:
+// with any earlier day counting (the rule until 27 December 2026), the first two tests below open at the long event and fail.
+const album = line("2026-12-06T10:00:00.000Z", { phase: "underway", ends: "2027-01-05T10:00:00.000Z" });
+const LONG = [
+  album,                                                                    // a month-long album, still going on
+  line("2026-12-06T19:00:00.000Z", { phase: "ended", past: true }),
+  line("2026-12-11T19:00:00.000Z", { phase: "ended", past: true }),
+  line("2026-12-18T19:00:00.000Z", { phase: "ended", past: true }),
+  line("2026-12-27T19:00:00.000Z"),                                         // the next one coming up
+  line("2026-12-30T19:00:00.000Z"),
+];
+test("POS-1913 · one long event still going on does not open the list at its first day: the reader's today does", () => {
+  const now = new Date("2026-12-26T12:00:00.000Z");
+  assert.equal(openAtTodayIndex(LONG, { now, month: "2026-12", dayOf: dayIn("UTC") }), 4, "today or later: the next one coming up, not the album's 6 December");
+  assert.equal(openAtTodayIndex(LONG, { now, month: "2026-12", dayOf: dayIn("America/Los_Angeles") }), 4, "and so in Los Angeles");
+  assert.equal(LONG.indexOf(album), 0, "the long event keeps its own line, first, where it began; nothing is reordered or hidden");
+});
+
+test("POS-1913 · the live town's 26 December: three long events on, from the 13th, the 16th and the 22nd, and the list still opens at today", () => {
+  const now = new Date("2026-12-26T15:00:00.000Z");
+  const long = (day) => line(`2026-12-${day}T18:00:00.000Z`, { phase: "underway", ends: "2027-01-10T18:00:00.000Z" });
+  const list = [long(13), line("2026-12-14T19:00:00.000Z", { phase: "ended", past: true }), long(16), long(22),
+    line("2026-12-24T19:00:00.000Z", { phase: "ended", past: true }), line("2026-12-26T20:00:00.000Z"), line("2026-12-29T19:00:00.000Z")];
+  assert.equal(openAtTodayIndex(list, { now, month: "2026-12", dayOf: dayIn("UTC") }), 5, "today's own line, not the 13th");
+});
+
+test("POS-1913 · an evening that crosses midnight from yesterday, still open, opens first; once ended it doesn't; one from the day before yesterday doesn't", () => {
+  const dayOf = dayIn("UTC"), now = new Date("2026-12-26T01:00:00.000Z");   // 01:00 on the 26th
+  const evening = line("2026-12-25T21:00:00.000Z", { phase: "underway", ends: "2026-12-26T02:00:00.000Z" });
+  const list = (e) => [line("2026-12-20T19:00:00.000Z", { phase: "ended", past: true }), e, line("2026-12-26T19:00:00.000Z")];
+  assert.equal(openAtTodayIndex(list(evening), { now, month: "2026-12", dayOf }), 1, "began yesterday evening, still on past midnight: what's on");
+  assert.equal(openAtTodayIndex(list({ ...evening, phase: "doors-open" }), { now, month: "2026-12", dayOf }), 1, "doors open counts too");
+  assert.equal(openAtTodayIndex(list(evening), { now: new Date("2026-12-26T03:00:00.000Z"), month: "2026-12", dayOf }), 2, "its served end is behind the reader: today's line");
+  assert.equal(openAtTodayIndex(list({ ...evening, phase: "ended", past: true }), { now, month: "2026-12", dayOf }), 2, "the office calls it ended");
+  assert.equal(openAtTodayIndex(list({ ...evening, starts: "2026-12-24T21:00:00.000Z" }), { now, month: "2026-12", dayOf }), 2, "it began the day before yesterday");
+});
+
+test("POS-1913 · 'yesterday' is the reader's calendar day before today, across a month's and a year's end, in the reader's zone", () => {
+  // New Year: 01:00 on 1 January (UTC); yesterday is 31 December
+  const nye = line("2026-12-31T22:00:00.000Z", { phase: "underway", ends: "2027-01-01T03:00:00.000Z" });
+  assert.equal(openAtTodayIndex([nye, line("2027-01-01T18:00:00.000Z")], { now: new Date("2027-01-01T01:00:00.000Z"), month: "2027-01", dayOf: dayIn("UTC") }), 0);
+  // the same instants for a Los Angeles reader: it began 14:00 on the 31st there, and it is 17:00 on the 31st: it began TODAY, so today's first line
+  assert.equal(openAtTodayIndex([nye, line("2027-01-01T18:00:00.000Z")], { now: new Date("2027-01-01T01:00:00.000Z"), month: "2026-12", dayOf: dayIn("America/Los_Angeles") }), 0);
+  // 1 March 2027 (no 29 February): yesterday is the 28th
+  const feb = line("2027-02-28T22:00:00.000Z", { phase: "underway", ends: "2027-03-01T03:00:00.000Z" });
+  assert.equal(openAtTodayIndex([feb, line("2027-03-01T18:00:00.000Z")], { now: new Date("2027-03-01T01:00:00.000Z"), month: "2027-03", dayOf: dayIn("UTC") }), 0);
+  const feb27 = line("2027-02-27T22:00:00.000Z", { phase: "underway", ends: "2027-03-01T03:00:00.000Z" });
+  assert.equal(openAtTodayIndex([feb27, line("2027-03-01T18:00:00.000Z")], { now: new Date("2027-03-01T01:00:00.000Z"), month: "2027-03", dayOf: dayIn("UTC") }), 1, "the 27th is two days back");
+});
+
+test("POS-1620 · PIN the opt-in: the calendar's own pages open a phone's list at today; the Bulletin's board (its panel opens later) does not; the island asks the rule once", () => {
+  const month = read("src", "components", "CalendarMonth.astro"), panel = read("src", "components", "CalendarPanel.astro");
+  assert.match(month, /data-open-today=\{openAtToday \? "" : undefined\}/, "the month carries the opt-in");
+  assert.match(month, /openAtToday = false/, "off unless a page asks");
+  assert.match(month, /data-starts=\{e\.starts\} data-ends=\{e\.ends \?\? undefined\} data-phase=\{e\.phase \?\? undefined\}/, "each list line carries what the rule reads");
+  assert.match(month, /openAtTodayIndex\(/, "the island asks the rule");
+  for (const guard of [/month\.hasAttribute\("data-open-today"\)/, /getComputedStyle\(agenda\)\.display !== "none"/, /!location\.hash/, /nav\?\.type !== "back_forward"/, /window\.scrollY === 0/])
+    assert.match(month, guard, `the island opens at today only when ${guard}`);
+  assert.match(month, /behavior: "instant"/, "a jump, not an animation over the page's smooth scrolling");
+  assert.doesNotMatch(month.slice(month.indexOf("POS-1620: A PHONE OPENS AT TODAY")), /\.focus\(/, "the focus is never moved");
+  assert.match(panel, /<CalendarMonth month=\{month\} openAtToday=\{openAtToday\} \/>/);
+  assert.match(panel, /openAtToday = false/);
+  assert.match(read("town", "pages", "calendar", "index.astro"), /<CalendarPanel calendar=\{calendar\} roll=\{roll\} openAtToday \/>/, "/calendar/ asks");
+  assert.match(read("town", "pages", "calendar", "[month].astro"), /<CalendarMonth month=\{month\} openAtToday \/>/, "a month's page asks");
+  assert.match(read("town", "pages", "bulletin", "index.astro"), /<CalendarPanel calendar=\{calendar\} roll=\{roll\} \/>/, "the Bulletin's board does not");
 });

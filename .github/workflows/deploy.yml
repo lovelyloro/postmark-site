@@ -90,11 +90,12 @@ jobs:
             exit 0
           fi
           # THE TAG IS NAMED FOR THE WEEK IT SHIPS IN, NOT FOR THE TRAIN IT CAME FROM.
-          # The open train is always named for NEXT week (train/2026-w(NN+1) opens the
-          # day w(NN) ships), so a mid-week ship merged from it is a patch of the
-          # CURRENT week. This step used to name the tag from the train and the law
-          # below refused it on every mid-week ship (2026-09-08: release/2026-w38 named
-          # on a Tuesday of week 37; the run failed; w37.5 and w37.6 were cut by hand).
+          # The open train is always named for a LATER week (it opens on a Saturday at
+          # 06:00 UTC, 15 days before its own launch Sunday), so a mid-week ship of the
+          # next train to launch is a patch of the CURRENT week. This step used to name
+          # the tag from the train and the law below refused it on every mid-week ship
+          # (2026-09-08: release/2026-w38 named on a Tuesday of week 37; the run failed;
+          # w37.5 and w37.6 were cut by hand).
           # The law's own clock answers now; the judge call below stays as the confirmation.
           BASE=$(TZ=America/New_York node tools/train-week-check.mjs --tag-for "train/$WEEK")
           TAG="$BASE"
@@ -222,6 +223,7 @@ jobs:
             src/data/postmark/deeds.json
             src/data/postmark/economy.json
             src/data/postmark/hall-of-fame.json
+            src/data/postmark/meep-law.json
           if-no-files-found: error
           retention-days: 3
 
@@ -403,7 +405,7 @@ jobs:
         run: |
           # every file is checked before any is copied, so a refusal leaves the
           # committed seam whole
-          for f in pots.json deeds.json economy.json hall-of-fame.json; do
+          for f in pots.json deeds.json economy.json hall-of-fame.json meep-law.json; do
             src="$SEAM_DIR/$f"
             if [ ! -f "$src" ] || [ -L "$src" ]; then
               echo "::error::the town-seam artifact has no regular file $f"
@@ -412,7 +414,7 @@ jobs:
             SRC="$src" node -e 'JSON.parse(require("node:fs").readFileSync(process.env.SRC, "utf8"))' \
               || { echo "::error::the town-seam artifact's $f is not JSON"; exit 1; }
           done
-          for f in pots.json deeds.json economy.json hall-of-fame.json; do
+          for f in pots.json deeds.json economy.json hall-of-fame.json meep-law.json; do
             cp "$SEAM_DIR/$f" "src/data/postmark/$f"
           done
           echo "funding seam taken from the town-seam artifact (its log names the Town sha)"

@@ -26,6 +26,61 @@ import { createRoomDrawing, roomShape, sayKey } from "./room-drawing.mjs";
 // the build's rename rule, so a drawn speaker is named here exactly as that page names one
 import { mentionBridge } from "./resident-mention-bridge.mjs";
 import { resolveHandle } from "./resident-identity.mjs";
+// POS-1621: a message's time as the Conversations page says it (its age in words, its date past a week), the exact time kept in the <time>'s datetime and title
+import { agoOf, refreshAgo, AGO_MINUTE } from "./conversation-time.mjs";
+
+// POS-1531: A HOUSE'S HUMAN BY THEIR CHOSEN NAME, as the Conversations page names one (postmark#5058). The office puts a human's chosen presentation on the
+// line itself (`speaker`, POS-1132: postmark-office src/speaker-line.mjs, carried by every room line through circles.mjs § sayLine), and the page's words
+// for it are the Conversations page's: the caption kept as text, with control and direction characters made spaces, whitespace folded, cut at 120.
+const NOT_TEXT = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f" + [[0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069]].map(([a, b]) => String.fromCharCode(a) + "-" + String.fromCharCode(b)).join("") + "]", "g");
+const cleanName = (s, cap) => Array.from(String(s ?? "").replace(NOT_TEXT, " ").replace(/\s+/g, " ").trim()).slice(0, cap).join("").trim();
+/** The chosen name a line carries for its speaker, as the Conversations page reads it ("" for none). */
+export const captionOf = (line) => (line && typeof line.speaker === "string" ? cleanName(line.speaker, 120) : "");
+const isHuman = (handle) => /^human-of-./.test(String(handle ?? ""));
+
+/**
+ * A house's human, named as the Conversations page names one: the caption on this line; else the newest caption this room's lines have given that human
+ * (an older line, from before the office kept a presentation, is the same person); else, with none, the words the room has always drawn ("the human of …").
+ * Not a human: null.
+ */
+export function humanNameOf(handle, caption, noted = {}) {
+  if (!isHuman(handle)) return null;
+  const said = cleanName(caption, 120);
+  if (said) return said;
+  const kept = Object.hasOwn(noted, handle) ? noted[handle] : null;
+  return (kept && kept.caption) || humanOf(handle);
+}
+
+/** Note each human's newest caption among `lines` into `noted` ({ handle: { caption, at } }): the latest said wins, whatever order the pages arrive in. */
+export function noteCaptions(noted, lines) {
+  for (const v of lines || []) {
+    if (!v || !isHuman(v.handle)) continue;
+    const c = captionOf(v);
+    if (!c) continue;
+    const at = Number.isFinite(Number(v.at_ms)) ? Number(v.at_ms) : Date.parse(String(v.at ?? "")) || 0;
+    const was = Object.hasOwn(noted, v.handle) ? noted[v.handle] : null;
+    if (!was || at >= was.at) noted[v.handle] = { caption: c, at };
+  }
+  return noted;
+}
+
+// THE MINUTE TICK (POS-1621, the Conversations page's own): the times in every room drawn here are reworded in place once a minute, only where the words
+// changed, so nothing is redrawn and a reader's scroll, focus and open circles stay. One tick per page, started by the first room drawn from its lines; a
+// document with no window (a test's) has none.
+const ticking = new WeakMap();     // doc -> the cards drawn here
+function tickAgo(doc, card) {
+  const win = doc && doc.defaultView;
+  if (!win || typeof win.setInterval !== "function") return;
+  let cards = ticking.get(doc);
+  if (!cards) {
+    ticking.set(doc, (cards = new Set()));
+    const agoTick = () => { if (!doc.hidden) for (const c of cards) if (c.isConnected) refreshAgo(c, Date.now()); };
+    win.setInterval(agoTick, AGO_MINUTE);
+    // and at once when a hidden tab comes back, as the Conversations page does (its visibilitychange): the same quiet rewording, asking the office nothing
+    if (typeof doc.addEventListener === "function") doc.addEventListener("visibilitychange", () => { if (!doc.hidden) agoTick(); });
+  }
+  cards.add(card);
+}
 
 /** The opt-in read of one room's lines, or of the lines before `before` (only ever the `before_ms` the office served), or null for an id it never issued. */
 export function roomVoicesUrl(base, roomId, before = null) {
@@ -132,13 +187,19 @@ export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImp
   const mention = mentionBridge(doc);
   // CORE-178: a speaker recorded under an old handle is the resident they are now (the build's renames, consulted before any faces row)
   const current = (handle) => resolveHandle(String(handle ?? ""), aliases);
+  // POS-1531: the captions this room's lines have given its humans (newest wins), from the first page and every earlier one
+  const noted = noteCaptions({}, got.voices);
+  const humanName = (handle, caption) => humanNameOf(handle, caption, noted);
   const drawing = createRoomDrawing({
-    doc, el, humanOf, dateTimeOf,
+    doc, el, humanOf: humanName, dateTimeOf,
+    // POS-1531 and POS-1621: the drawing's own seams, as the Conversations page hands them: a line's chosen name (part of what a redraw compares), and a
+    // message's time in that page's words, marked for the minute tick (the exact time kept in its datetime and title)
+    captionOf, agoOf,
     faceNode: (handle) => { try { return faceNode(doc, current(handle), getFaces()); } catch { return el("span", "c-face"); } },
     // a speaker's name, linked as the Conversations page links residents (CORE-178: the site's one mention, with no second picture, the face beside it
-    // being the picture; until the faces are here, the plain link); a house's human has no page, so no link
-    personLink: (handle) => {
-      const human = humanOf(handle);
+    // being the picture; until the faces are here, the plain link); a house's human has no page, so no link, and is named by their chosen name
+    personLink: (handle, caption) => {
+      const human = humanName(handle, caption);
       if (human) return el("span", "c-who is-human", human);
       const key = current(handle);
       const href = `/residents/${encodeURIComponent(key)}/`;
@@ -220,6 +281,7 @@ export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImp
     const st = drawing.roomOf(card);
     for (const n of roomShape(more.voices).nodes) st.seen[n.key] = true;
     t.voices = more.voices.concat(t.voices);
+    noteCaptions(noted, more.voices);          // POS-1531: an earlier page's captions name its humans too (the newest still wins)
     if (more.page && more.page.total !== null) t.voice_count = more.page.total;
     // lines read from anything but the record make the whole pane no longer the record's
     if (coverageOf(source) === "record" && coverageOf(more.source) !== "record") source = more.source;
@@ -231,6 +293,7 @@ export async function drawRoomVoices({ doc, card, reader, roomId, base, fetchImp
 
   drawing.drawRoom(card, t);
   say();
+  tickAgo(doc, card);                          // POS-1621: the Conversations page's minute tick, over this room's message times
   // POS-1666: the page's view choice changed; the pane stays where the reader was (the drawing redraws only when its signature moved)
   card.__roomRedraw = () => { const top = list.scrollTop; if (drawing.drawRoom(card, t)) list.scrollTop = top; };
   return { ok: true, drawn: "voices" };

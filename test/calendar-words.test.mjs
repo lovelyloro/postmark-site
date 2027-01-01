@@ -19,7 +19,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, placeOf, whenLine, zoneLine } from "../src/lib/calendar.mjs";
+import { EVENT_WORDS, PHASE_WORDS, RECORDED_AT_BUILD, RECORDED_UPDATE, ZONE_FLOOR, placeOf, whenLine, zoneLine } from "../src/lib/calendar.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (...p) => readFileSync(join(ROOT, ...p), "utf8");
@@ -71,7 +71,9 @@ test("the office's 'announced' phase is a coming-up event, not a host announceme
   assert.equal(PHASE_WORDS.announced, "coming up");
   for (const [phase, word] of Object.entries(PHASE_WORDS)) assert.equal(/announce/i.test(word), false, `the ${phase} badge says '${word}' over a page that can say 'No announcements yet'`);
   assert.deepEqual(Object.keys(PHASE_WORDS).sort(), ["announced", "doors-open", "ended", "underway"], "the office's phase keys are untouched");
-  assert.match(EVENT, /No announcements yet\./, "the announcements line is the host's list, kept as it was");
+  // the line lives in the one table of the page's words now, because an event that is over, or cancelled, can't say "yet"
+  assert.match(EVENT_WORDS.announcements.none, /^No announcements yet\. /, "the announcements line is the host's list, kept as it was");
+  assert.match(EVENT, /\{sections\.after \|\| sections\.cancelled \? EVENT_WORDS\.announcements\.noneOver : EVENT_WORDS\.announcements\.none\}/, "and the page draws it from there");
 });
 
 // ── 3. the countdown is labelled with when it was read ───────────────────────
@@ -89,7 +91,7 @@ test("the 'starts in' line is led by the instant the office read it, since the p
   assert.equal(RECORDED_AT_BUILD, "as recorded at the last build:", "the floor still names the build the count was baked at");
   assert.match(PANEL, /<CalendarCard event=\{e\} roll=\{roll\} asOf=\{calendar\?\.as_of \?\? null\} \/>/);
   // CORE-177: the event page's card also holds its who-was-there in the card's one slot, so it is no longer self-closing
-  assert.match(EVENT, /<CalendarCard event=\{event\} roll=\{roll\} asOf=\{calendar\.as_of \?\? null\} full past=\{sections\.after\}>/);
+  assert.match(EVENT, /<CalendarCard event=\{event\} roll=\{roll\} asOf=\{calendar\.as_of \?\? null\} guestsAsOf=\{readAt\} full past=\{sections\.after\}>/);
   // The count itself is still the office's seconds: not worked out from the clock.
   assert.equal(whenLine(SAMPLE.coming[0]), "starts in 1 d 2 h");
   assert.equal(/Date\.now|new Date\(\)\.getTime/.test(CARD), false, "a client-side countdown crept in without its edge cases");

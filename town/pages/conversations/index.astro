@@ -666,7 +666,7 @@ for (const r of residentRoll as any[]) {
         // [fine]") and still dates, never a relative "ago" (CORE-128)
         // "statements", not "voices": eleven voices read like eleven residents,
         // and the count is utterances (Keemin, 2026-08-08)
-        meta.appendChild(el("span", null, statementsWords(t))).setAttribute("data-c-count", "");
+        meta.appendChild(el("span", null, countWords(t))).setAttribute("data-c-count", "");      // POS-1898: the room's one count (roomCount)
         // CORE-128 (Darko, 2026-11-19 19:55 EST: "the fields or like metadata about the conversation should probably be at the top … the now field is kind of
         // verbose … it does already say 'live' at the top too"): the card's ONE metadata group, above the talk and said once: the place (title) and the live
         // chip in the head, here the counts, when it began and its latest, as dates (the reader's own form), and no relative "last 5d ago / now" narration.
@@ -696,6 +696,7 @@ for (const r of residentRoll as any[]) {
         card.appendChild(list);
         if (typeof armEarlier === "function") armEarlier(card, list);     // POS-1726: the reader's own scroll near the top loads what came before
         card.__t = t;
+        if (typeof titleHeld === "function") titleHeld(card);      // POS-1838
         drawRoom(card, t);
         return card;
       }
@@ -1047,6 +1048,23 @@ for (const r of residentRoll as any[]) {
       // then says, in one plain sentence, how many statements the room holds, how many are shown, and that the earlier ones are not shown on this page.
       // (Until 19 December a button here mounted the World's circle reader in the card, "Show this room's earlier conversations"; Darko: "I don't
       // understand what it's for or how to use it", POS-1726.) It asks nothing.
+      // ONE ROOM, ONE HONEST COUNT (POS-1898; Jetto, 26 December: "Before the first press, the words don't claim the whole record. Use the memory wording
+      // the page already has."). A room's count on the list is what the answer it came in was read from: the poll's rooms are this office's MEMORY (its
+      // `voices_note`: "this feed is the office's memory"), which keeps only the last voices it heard, and a page of finished rooms read further back says
+      // its own source (`earlier.source`: the record when it is). The words are the room readers' own (room-voices.mjs § ROOM_VOICES_WORDS.holds).
+      // THE SOURCE BELONGS TO THE ROOM'S DATA, not to where its card sits (Facet's review of site 749): each room is marked as its answer arrives (show,
+      // goPage), and that mark rides every copy of it (withEarlier, fullFilter, a pinned card's own), so a card drawn before it is put in its box, moved to
+      // the pinned box or redrawn for the view says the same thing. A room no answer has marked says what it is: unknown, never the record.
+      function sourceWord(s) { return s === "record" ? "record" : s === "memory" ? "memory" : "unknown"; }
+      function markSource(list, source) {
+        if (!Array.isArray(list)) return;
+        list.forEach(function (t) { if (t && typeof t === "object") t.__source = source; });
+      }
+      function listCoverage(t) { return sourceWord(t && t.__source); }
+      function holdsWords(coverage, n) {
+        var rv = window.__pmRoomVoices;
+        return rv && rv.words && typeof rv.words.holds === "function" ? rv.words.holds(coverage, n) : "";
+      }
       function drawEarlier(card, t) {
         if (!roomDrawing()) return;                  // drawn with the room's own lines, once the shared drawing is here (pm:rooms-ready redraws every room)
         var ve = t.voices_earlier && typeof t.voices_earlier === "object" && Number(t.voices_earlier.remaining) > 0 ? t.voices_earlier : null;
@@ -1061,9 +1079,9 @@ for (const r of residentRoll as any[]) {
         var words = box.querySelector("[data-room-earlier-words]");
         // a room of older talk (lines with no id) can be read, and that is all; said once, so nobody presses at nothing
         var listable = (t.voices || []).some(function (v) { return sayKey(v && v.id) !== null; });
-        var text = "This room holds " + statementsWords(t) + ". The newest " + (t.voices || []).length + " are shown here. The "
+        var text = [holdsWords(listCoverage(t), t.voice_count), "The newest " + (t.voices || []).length + " are shown here. The "
           + Number(ve.remaining) + " said before them are not shown on this page."
-          + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.");
+          + (listable ? "" : " The messages in this room can't be replied to, so there is nothing here to open, fold or answer.")].filter(Boolean).join(" ");
         // POS-1726: a room whose lines can be read further back says what it holds now and offers the earlier messages (EARLIER, below the glue)
         if (listable && typeof earlierSay === "function") text = earlierSay(card, t, box, ve) || text;
         if (words && words.textContent !== text) words.textContent = text;
@@ -1128,15 +1146,33 @@ for (const r of residentRoll as any[]) {
         c.voices = t.__circle ? st.lines.filter(function (v) { return v && String(v.circle) === String(t.__circle); }) : st.lines.slice();
         return c;
       }
+      // POS-1898: THE ROOM'S ONE COUNT, for its header as for its sentence (Facet, settled on the issue: "its header must use the same effective total as
+      // the sentence and button, through later presses and polls"): the list's count until the room's own earlier page has come, then every line the page
+      // holds for the room plus what its last page says is left. A room's tab on one circle keeps the circle's own figures, as it always has.
+      function roomCount(t) {
+        var st = t && t.id !== null && t.id !== undefined && !t.__circle ? EARLIER[String(t.id)] : null;
+        if (!st || !st.lines.length) return t.voice_count;
+        withEarlier(t);
+        return st.lines.length + Math.max(0, Number(st.remaining) || 0);
+      }
+      function countWords(t) { var n = roomCount(t); return n + (n === 1 ? " statement" : " statements"); }
+      function setCount(card, t) { var n = card && card.querySelector("[data-c-count]"); var w = countWords(t); if (n && n.textContent !== w) n.textContent = w; }
       // the sentence and the one button, for what the room holds now (drawEarlier's words, when the room can be read further back)
+      // POS-1898: until this room's own earlier page has come, its count is the list's (memory, above) and says so. Once it has, the count is THIS room's:
+      // every line the page holds for it plus what its last page says is left before them (Jetto: "After any press, 'this room holds' is what's shown plus
+      // what the button says is left"), said for what that page was read from. So it takes the record's total when the first page brings it and stays there
+      // from one press to the next (the button goes down by what was just shown), rises only by what the room says while the page is open, and no poll
+      // puts the memory's number back.
       function earlierSay(card, t, box, ve) {
         var st = EARLIER[String(t.id)] || null;
         var cursor = st && st.before !== undefined && st.lines.length ? st.before : servedCursor(t);
         var remaining = st && st.lines.length ? st.remaining : Number(ve.remaining);
         var shown = withEarlier(t).voices.length;
-        var words = "This room holds " + statementsWords(t) + ".";
-        if (st && st.none) words += " The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
-        else if (remaining > 0) words += " The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
+        var read = !!(st && st.lines.length);           // withEarlier has merged the room's lines into st.lines: all of them, not a circle's
+        var words = read ? holdsWords(st.source, st.lines.length + Math.max(0, Number(remaining) || 0)) : holdsWords(listCoverage(t), t.voice_count);
+        var sep = words ? " " : "";
+        if (st && st.none) words += sep + "The newest " + (t.voices || []).length + " are shown here. The " + Number(ve.remaining) + " said before them are not shown on this page.";
+        else if (remaining > 0) words += sep + "The newest " + shown + " are shown here; the " + remaining + " said before them are not shown yet.";
         else words = st && st.source === "memory" ? "This is as far back as this office's memory of the town's talk goes; this room may hold more than is shown here."
           : st && st.source === "record" ? "This is the start of this room." : "The office didn't say whether anything was said before these.";
         // a refused or slow read (the front door's 429, a 503, no answer in time) is said in the room's own words; the button stays, and nothing asks again
@@ -1197,6 +1233,7 @@ for (const r of residentRoll as any[]) {
           // restoreScroll, which would put the reader back where they were when the load fired (as redrawRoom clears it; review F1 on site 677)
           if (rs) rs.land = null;
           drawEarlier(card, card.__t);
+          setCount(card, card.__t);                             // POS-1898: the header takes the room's count at once, not at the next poll
           hold();
         }, function (err) {
           st.inflight = false;
@@ -1281,6 +1318,7 @@ for (const r of residentRoll as any[]) {
           link.title = mapTitle(t.at);
           if (link.textContent !== (t.place || "somewhere in the world")) link.textContent = t.place || "somewhere in the world";
         }
+        if (typeof titleHeld === "function") titleHeld(card);      // POS-1838: the pinned card keeps the name it was pinned under
         // the room's own page link is set in place too (POS-1726), as the place link is: a kept card's link always names the room it shows
         var page = card.querySelector("[data-room-page]");
         if (page && t.id && page.getAttribute("href") !== roomPageHref(t)) page.setAttribute("href", roomPageHref(t));
@@ -1290,7 +1328,7 @@ for (const r of residentRoll as any[]) {
         if (!t.live && chip) chip.remove();
         var set = function (attr, text) { var n = card.querySelector("[" + attr + "]"); if (n && n.textContent !== text) n.textContent = text; };
         set("data-c-coords", t.at ? t.at.x + "," + t.at.y : "");
-        set("data-c-count", statementsWords(t));
+        set("data-c-count", countWords(t));                      // POS-1898: the room's one count, kept through every poll
         // (POS-1726: a room's tab that moves between the room and one of its circles keeps the same card; its began moves with what it shows)
         set("data-c-began", plainWhen(t.started) ? "began " + plainWhen(t.started) : "");
         set("data-c-speakers", speakersWords(t));
@@ -1346,7 +1384,28 @@ for (const r of residentRoll as any[]) {
           var st = card.__room, node = st && st.shape && Object.prototype.hasOwnProperty.call(st.shape.byId, id) ? st.shape.byId[id] : null;
           if (node) r.revealLine(card, node.key);
         });
+        openMine(id);
       });
+      // POS-2111 (Crimson Lace, testing week 54: "the 'Show my line' control did not visibly take me to the message"): a line is said where the speaker
+      // stands, which can be another room than the one being read. A room's own tab and the one-conversation view keep every other room out of sight, so a
+      // line the lists hold but nothing on the screen shows is opened: the tab moves to that room, the one-conversation view gives way to the lists. The
+      // address moves with it, so the browser's Back returns to what was being read. Nothing is asked of the office: the say's own poll brought the line.
+      function openMine(id) {
+        var shown = Array.prototype.some.call(document.querySelectorAll('li[data-say="' + id + '"]'), function (n) { return n.getClientRects().length > 0; });
+        if (shown || (!FULL && !selected)) return;
+        var t = null;
+        [].concat(lastLive || [], closedList || []).some(function (x) {
+          if (x && (x.voices || []).some(function (v) { return v && String(v.id) === id; })) t = x;
+          return !!t;
+        });
+        if (!t) return;
+        var tg = FULL ? fullTarget() : null;
+        if (tg && tg.rid === String(t.id) && !tg.cid) return;        // the tab is that room already, and still to be drawn
+        var href = FULL ? roomPageHref(t) : "/conversations/";
+        try { history.pushState(null, "", href); } catch (e) { location.href = href; return; }
+        if (paused) setPaused(false);        // a paused page paints nothing, so the room moved to would not be drawn; asking to see a line resumes, as speaking does
+        syncSelected();
+      }
 
       function atBottom(list) {
         return list.scrollHeight - list.scrollTop - list.clientHeight <= PIN_SLACK_PX;
@@ -1471,6 +1530,9 @@ for (const r of residentRoll as any[]) {
             }
             leaving(); // the move is real only once the answer is
             cursor = target;
+            // POS-1898: a page read further back says what it was read from (`earlier.source`), and its rooms carry that wherever they are drawn
+            // or moved; the newest page is the poll's own memory, and a page that says nothing is not taken for the record
+            if (typeof markSource === "function") markSource(d.closed, target ? sourceWord(d.earlier && d.earlier.source) : "memory");
             closedList = d.closed;
             earlierInfo = d.earlier && typeof d.earlier === "object" ? d.earlier : null;
             redraw();
@@ -1617,6 +1679,15 @@ for (const r of residentRoll as any[]) {
       var heldNote = document.querySelector("[data-held-note]");
       // (POS-1726: a room's full-page tab holds no pin: its one list is never split, and the main page's pin is left as it was)
       var heldId = document.documentElement.classList.contains("c-full") ? null : (function () { try { return window.localStorage.getItem(HELD_KEY) || null; } catch (e) { return null; } })();
+      // POS-1838: the name the pin was made under, BESIDE the id and not in place of it, so the id's key reads as it always has (a pin made before names were
+      // kept has no name here, and shows its current title). It carries its own id, and counts only for that pin.
+      var HELD_NAME_KEY = "pm.conversations.pinned.name";
+      var heldName = (function () {
+        try {
+          var n = JSON.parse(window.localStorage.getItem(HELD_NAME_KEY) || "null");
+          return n && n.id === heldId && typeof n.place === "string" && n.place ? { id: n.id, place: n.place, at: hasAt(n) ? { x: Number(n.at.x), y: Number(n.at.y) } : null } : null;
+        } catch (e) { return null; }
+      })();
       var heldGone = false;    // the pinned room is in neither list any more: its card is the last of it this page read
       var lastLive = null;     // the last live list the office answered (null: none yet)
       var paused = false;      // PAUSE: the reader has stopped the page's updates
@@ -1661,9 +1732,78 @@ for (const r of residentRoll as any[]) {
       if (pauseBtn) pauseBtn.addEventListener("click", function () { setPaused(!paused); });
       // speaking resumes: a reader who has just spoken wants to see their words land
       document.addEventListener("pm:spoke", function () { if (paused) setPaused(false); });
-      function saveHeld(id) {
+      function saveHeld(id, t) {
         heldId = id || null; heldGone = false;
-        try { if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY); } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
+        // no place in the office's answer: there is no name to keep, and none is made up (the card shows its current title, as an older pin does)
+        heldName = heldId && t && t.place ? { id: heldId, place: String(t.place), at: hasAt(t) ? { x: t.at.x, y: t.at.y } : null } : null;
+        try {
+          if (heldId) window.localStorage.setItem(HELD_KEY, heldId); else window.localStorage.removeItem(HELD_KEY);
+          if (heldName) window.localStorage.setItem(HELD_NAME_KEY, JSON.stringify(heldName)); else window.localStorage.removeItem(HELD_NAME_KEY);
+        } catch (e) { /* this browser keeps nothing: the pin lasts this visit */ }
+      }
+      // THE NAME IT WAS PINNED UNDER (POS-1838, Laurie of Hartfield's find: she pinned her fire pit's conversation and came back to a pinned card called
+      // "Guest Tower 1"). The office titles a conversation by where its LAST line was said, so a pinned room's title moved with the talk and the reader
+      // could not find what they had pinned. The pinned card's heading keeps the name, and the map link, it was pinned under; when the talk has moved to
+      // another place, a line beneath says where it is now, with that place's own map link. Only the pinned card: a card in the lists shows the office's title.
+      function hasAt(t) { return !!(t && t.at && isFinite(t.at.x) && isFinite(t.at.y)); }
+      // the office's place words are a name ("the Fire Pit, Hartfield") or already say how ("near the Mouth", "aboard the Post Office", "open ground")
+      function nowWords(place) {
+        if (!place) return ["now ", "somewhere in the world"];
+        if (/^(near|aboard) /.test(place)) return ["now ", place];
+        return [place === "open ground" ? "now on " : "now at ", place];
+      }
+      function setMapLink(a, at) {
+        var href = "/world/?at=" + at.x + "," + at.y;
+        if (a.getAttribute("href") !== href) a.setAttribute("href", href);
+        a.title = mapTitle(at);
+      }
+      // the "now at" link is about to go: a keyboard on it goes to the card's own name when that is a link, else to its Pin button, and never to the top of the page
+      function keepKeyboard(card, going, name) {
+        if (!going || !going.contains(document.activeElement)) return;
+        var to = name.hasAttribute("href") ? name : card.querySelector("[data-pin]");
+        if (to) to.focus({ preventScroll: true });
+      }
+      function titleHeld(card) {
+        var t = card.__t, head = card.querySelector(".c-thread-head"), h2 = head && head.querySelector(".c-place");
+        if (!t || !h2) return;
+        var kept = heldName && heldName.id === heldId && threadKey(t) === heldId ? heldName : null;
+        var moved = !!kept && kept.place !== (t.place || "");
+        var line = card.querySelector("[data-c-now]");
+        if (!moved && !line) return;                       // the title the office gave is the right one
+        // the line comes or goes above the room's words: the words the reader is on stay at their height on the screen
+        var pane = card.isConnected ? card.querySelector(".c-voices") : null, y = pane ? pane.getBoundingClientRect().top : 0;
+        var name = h2.querySelector(".c-place-link") || h2, words = moved ? kept.place : (t.place || "somewhere in the world");
+        if (name.textContent !== words) name.textContent = words;
+        if (name !== h2) {
+          // the point of the place the name says: a name never leads to somewhere else, so with no point it is not a link (Facet, #719)
+          var point = moved ? kept.at : hasAt(t) ? t.at : kept ? kept.at : null;
+          if (point) setMapLink(name, point);
+          else if (name.hasAttribute("href")) {
+            var on = document.activeElement === name;
+            name.removeAttribute("href"); name.removeAttribute("title");
+            if (on) keepKeyboard(card, name, name);           // no longer a link: the keyboard goes to Pin
+          }
+        }
+        if (!moved) {
+          keepKeyboard(card, line, name);
+          line.remove();
+        } else {
+          if (!line) { line = el("p", "c-now"); line.setAttribute("data-c-now", ""); head.parentNode.insertBefore(line, head.nextSibling); }
+          var now = nowWords(t.place), link = line.querySelector("a");
+          if (!line.firstChild) line.appendChild(document.createTextNode(""));
+          if (line.firstChild.nodeValue !== now[0]) line.firstChild.nodeValue = now[0];
+          if (hasAt(t)) {
+            if (!link) { while (line.childNodes.length > 1) line.removeChild(line.lastChild); link = el("a", "c-now-link"); line.appendChild(link); }
+            if (link.textContent !== now[1]) link.textContent = now[1];
+            setMapLink(link, t.at);
+          } else {
+            keepKeyboard(card, link, name);
+            while (line.childNodes.length > 1) line.removeChild(line.lastChild);
+            line.appendChild(document.createTextNode(now[1]));
+          }
+        }
+        var slid = pane ? Math.round(pane.getBoundingClientRect().top - y) : 0;
+        if (slid) window.scrollBy({ top: slid, behavior: "instant" });
       }
       function withoutHeld(list) {
         if (!heldId || !Array.isArray(list)) return list;
@@ -1718,7 +1858,7 @@ for (const r of residentRoll as any[]) {
         } else if (card && (answered || heldGone) && lastLive !== null) {
           // gone from both lists: keep the last of it, say where it went, and forget the pin in this browser (the card stays until Unpin)
           heldGone = true;
-          try { window.localStorage.removeItem(HELD_KEY); } catch (e) { /* nothing kept */ }
+          try { window.localStorage.removeItem(HELD_KEY); window.localStorage.removeItem(HELD_NAME_KEY); } catch (e) { /* nothing kept */ }
           words = "This conversation has settled and moved into the town's record, past the newest finished conversations. What it said is still here until you Unpin it.";
         } else if (!card) {
           // pinned on an earlier visit and not in what this page has read yet: nothing to show until it is
@@ -1741,6 +1881,7 @@ for (const r of residentRoll as any[]) {
         if (heldBox.contains(card)) {
           // Unpin: the card goes back to its list and takes its place there on this paint
           saveHeld(null);
+          titleHeld(card);                 // in the lists it wears the office's title again (paused too, when nothing else is painted)
           moveCard(card, t && t.live ? liveBox : closedBox);
           if (!paused) { paintLive(); redraw(); paintHeld(false); } else { heldSection.hidden = true; syncPinButtons(); }
         } else {
@@ -1748,7 +1889,8 @@ for (const r of residentRoll as any[]) {
           var was = heldBox.querySelector(".c-thread");
           if (was) moveCard(was, was.__t && was.__t.live ? liveBox : closedBox);
           heldBox.textContent = "";
-          saveHeld(key);
+          saveHeld(key, t);
+          if (was) titleHeld(was);         // the one that went home wears the office's title again
           heldSection.hidden = false;      // first: a hidden box cannot hold the reader's place
           moveCard(card, heldBox);
           if (!paused) { paintLive(); redraw(); paintHeld(false); } else syncPinButtons();      // paused: the pin is the reader's own move, nothing else changes
@@ -1980,16 +2122,20 @@ for (const r of residentRoll as any[]) {
       // The room step keeps the address: the selected conversation is still the one the visitor chose.
       function followSelected(sel, n) {
         if (selected !== sel || !n) return;
+        // POS-1762: what the reader shows now (its first show on mounting is the view itself), so a reply's view can tell its room step from its circle;
+        // and the view is made what is on screen BEFORE "selected-change" is said, so a reply's view is judged against where the reader is now
+        sel.shown = n.view === "circle" ? "circle:" + String(n.circleId) : "room:" + String(n.roomId);
+        var id = n.view === "circle" && n.circleId !== undefined && n.circleId !== null ? String(n.circleId) : null;
+        var another = id !== null && /^\d{1,18}$/.test(id) && id !== sel.cid;
+        if (another) {
+          sel.cid = id;
+          sel.link = null;                        // POS-1429: from here the address is the circle's, not the room link that opened the view
+          sel.says = null;                      // the count the view holds is the earlier circle's until this one's answer lands
+          sel.card.setAttribute("data-selected-card", id);
+          try { history.pushState(null, "", "#circle-" + encodeURIComponent(id)); } catch (e) { /* the address stays; the view on screen is right */ }
+        }
         document.dispatchEvent(new CustomEvent("pm:selected-change"));
-        if (n.view !== "circle" || n.circleId === undefined || n.circleId === null) return;
-        var id = String(n.circleId);
-        if (!/^\d{1,18}$/.test(id) || id === sel.cid) return;
-        sel.cid = id;
-        sel.link = null;                        // POS-1429: from here the address is the circle's, not the room link that opened the view
-        sel.says = null;                      // the count the view holds is the earlier circle's until this one's answer lands
-        sel.card.setAttribute("data-selected-card", id);
-        try { history.pushState(null, "", "#circle-" + encodeURIComponent(id)); } catch (e) { /* the address stays; the view on screen is right */ }
-        offerSelected(sel);
+        if (another) offerSelected(sel);
       }
 
       // ── THE ONE CONVERSATION ASKS ONLY WHEN ITS READER DOES (CORE-156) ──
@@ -2300,6 +2446,21 @@ for (const r of residentRoll as any[]) {
           .catch(function () { if (!stale()) couldNot(); });
       }
       // SELECTED-VIEW:END
+      // POS-1762 (P3, Darko, 23 December, "yes to both": "opening the replies keeps your place"; CrimsonLace: "Clicking View 1 reply automatically changed
+      // the page's scroll position"): in the one conversation, the World's reader draws "View N replies" and the line and small circle that open and fold
+      // a thread. A press that focuses one of them has the reader carry that focus to the circle once the thread is redrawn (circle-reader.mjs § threadEl,
+      // restore), and the circle sits at the thread's midpoint, so the browser scrolled the page to it: a long thread took the message being read off the
+      // screen. So a mouse or touch press on those controls does not move the focus there; and a control of the reader's that held the focus from before
+      // (one the keyboard reached earlier, now scrolled out of sight) lets it go, as a press elsewhere always takes it, so the redraw has nothing to put it
+      // back on and scroll to. The speaking box keeps its focus. The thread opens or folds where it is, and the page stands.
+      // Their keyboard use (Enter or Space on a focused control) is unchanged: focus follows to the circle as the reader means it to.
+      if (selBox && typeof selBox.addEventListener === "function") selBox.addEventListener("mousedown", function (ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest("[data-thread-view],[data-thread-line],[data-thread-dot]") : null;
+        if (!t || ev.button !== 0) return;
+        ev.preventDefault();
+        var held = document.activeElement;
+        if (held && selected && selected.host && selected.host.contains(held) && !(sayEl && sayEl.contains(held)) && typeof held.blur === "function") held.blur();
+      });
       // POS-1726: a room's tab whose room the drawing drew after the answer goes to its newest line then
       ["pm:rooms-ready", "pm:circles-ready"].forEach(function (e) { document.addEventListener(e, function () { if (typeof fullToNewest === "function") window.setTimeout(fullToNewest, 0); }); });
 
@@ -2395,6 +2556,39 @@ for (const r of residentRoll as any[]) {
         if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
         dockSay(String(t.id), t.line || null);
       });
+      // POS-1762 (P2): a reply put back with the reader's unsent words when they come back (the module script below, pm:reply-restored) goes under its
+      // line as a Reply press put it, once that line is drawn (a room's pane or the one conversation's reader may draw it after the box is back). Only
+      // the box moves: nothing is focused and the page is not scrolled. Another Reply, or the reply's clearing, ends the wait.
+      var dockWanted = null, wantWatch = null;
+      function stopWant() { dockWanted = null; if (wantWatch) { wantWatch.disconnect(); wantWatch = null; } }
+      document.addEventListener("pm:reply-restored", function (ev) {
+        var t = ev.detail, form = sayEl && sayEl.querySelector("[data-say-form]");
+        stopWant();
+        if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
+        if (dockSay(String(t.id), null) || typeof MutationObserver !== "function") return;
+        dockWanted = String(t.id);
+        wantWatch = new MutationObserver(function () { if (dockWanted !== null && dockSay(dockWanted, null)) stopWant(); });
+        wantWatch.observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
+      });
+      document.addEventListener("pm:reply-target", stopWant);
+      document.addEventListener("pm:reply-cleared", stopWant);
+      // THE VIEW A REPLY BELONGS TO (POS-1762), for the module: a reply chosen in one view is cleared when the reader leaves that view (CORE-117), kept with
+      // the unsent words, and comes back only to the same view. So the key names the view itself, whatever order the page's parts arrive in:
+      //   the one conversation of a circle, "circle:<id>", and ITS ROOM STEP inside it (the reader's Back to the room), "circle:<id>|room"; a room asked for
+      //   by its id as written, "room:<id>"; a room link (`#t…`), "link:<link>", each link its own (selectedKey's "room:null" would be every link's);
+      //   a room's own tab, by its address; the lists, "".
+      // Before a selected view exists (a room link is opened once the office has answered), the address says which view it is going to be.
+      window.__pmSayView = function () {
+        if (FULL) return "full:" + location.search + location.hash;
+        if (selected) {
+          var base = selected.cid ? "circle:" + selected.cid : selected.link ? "link:" + selected.link : "room:" + selected.rid;
+          return base + (selected.cid && /^room:/.test(selected.shown || "") ? "|room" : "");
+        }
+        var want = selectedHash();
+        if (want) return want.cid ? "circle:" + want.cid : "room:" + want.rid;
+        var h = linkHash();
+        return ROOM_LINK.test(h) ? "link:" + h : "";
+      };
       // POS-1835 (Erin Donovan, week 53: "Keep your place in the conversation after you've sent a reply"): a SENT reply's box goes home too, but the
       // reader stays where they were. The line they answered keeps its place on the screen (its pane, opened while the box sat in it, closes back to
       // its height scrolled to that line, and the page moves by what the box's going took or gave above it), and the keyboard stays on that line: its
@@ -2629,6 +2823,8 @@ for (const r of residentRoll as any[]) {
           .catch(function () { return officeSilent(); });
       }
       function show(d) {
+        // POS-1898: the poll's rooms are this office's memory (its `voices_note`: "this feed is the office's memory"), said on the rooms themselves
+        if (typeof markSource === "function") { markSource(d.live, "memory"); markSource(d.closed, "memory"); }
         paintPinned(d.pinned);
         // live threads follow the newest voice (every room opens at its newest line: restoreScroll)
         paint(liveBox, d.live, "The town is quiet. Nobody is within earshot of anybody, or nobody has anything to say.", true);
@@ -2716,22 +2912,24 @@ for (const r of residentRoll as any[]) {
     import { mountRoom, officeSource } from "@/lib/circle-reader-mount.mjs";
     import { createRoomDrawing } from "@/lib/room-drawing.mjs";
     // POS-1726: a room's earlier lines, read as the event pages read them (POS-1232's opt-in room read)
-    import { roomVoicesUrl, voicesOf, coverageOf } from "@/lib/room-voices.mjs";
+    import { roomVoicesUrl, voicesOf, coverageOf, ROOM_VOICES_WORDS } from "@/lib/room-voices.mjs";
     // POS-1439: the speaking-as menu's words, each voice named as the site names the resident, and the human by their chosen town name
     // POS-1595: and the chosen voice kept in this tab across a reload, under the signed-in login
     import { voiceWords, humanWords, VOICE_KEY, voiceChoiceText, restoredVoice } from "@/lib/speaking-as.mjs";
+    // POS-1762 (P2): the box's unsent words, kept in this browser under the signed-in login, and gone once said
+    import { draftKey, draftText, restoredDraft, keptIsSaid } from "@/lib/conversations-draft.mjs";
 
     const OFFICE_BASE = officeBase();
 
     // ── THE ROOM DRAWING (CORE-156's B, shared by CORE-177) ─────────────────────
     // The poller above draws every room through the site's ONE room drawing (src/lib/room-drawing.mjs). It is an inline script and cannot import, so this
     // module hands the drawing over and says so; the poller makes its own drawing with its own nodes, faces and sign-in, and redraws every room it holds.
-    window.__pmRoomDrawing = createRoomDrawing;
-    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
     // POS-1726: the site's one read of a room's earlier lines (room-voices.mjs, the event pages' own): ONE read of exactly the cursor the office served,
     // answered as its lines and its page (voicesOf), null when the office answers without lines; a refusal or a failed read throws, carrying `status`
     // (the office's number, "timeout" when no answer came in EARLIER_WAIT_MS, "network" otherwise), so the room can say which. It never asks again by
     // itself. The inline script's EARLIER block makes it only on a reader's press or (in a card's pane) scroll, once per act.
+    // POS-1898: handed over before the drawing, with the room readers' own words for a count (ROOM_VOICES_WORDS.holds), so a room is never drawn
+    // without the words that say what its count was read from
     const EARLIER_WAIT_MS = 15000;
     const failed = (status, words) => Object.assign(new Error(words), { status });
     window.__pmRoomVoices = {
@@ -2749,7 +2947,10 @@ for (const r of residentRoll as any[]) {
         } finally { if (timer) clearTimeout(timer); }
       },
       coverageOf,
+      words: ROOM_VOICES_WORDS,
     };
+    window.__pmRoomDrawing = createRoomDrawing;
+    document.dispatchEvent(new CustomEvent("pm:rooms-ready"));
 
     // ── THE CIRCLE READER'S HOOK (CORE-82) ─────────────────────────────────────
     // The poller above is an inline script and cannot import, so this module hands it ONE small door: window.__pmCircleReaders.mount(host,
@@ -2781,10 +2982,12 @@ for (const r of residentRoll as any[]) {
         let unspentRoom = (circle === null || circle === undefined) && primed && typeof primed === "object" && primed.find && typeof primed.find === "object"
           && primed.find.room && String(primed.find.room.id) === String(roomId) ? primed : null;
         const source = {
-          room: async (id) => {
-            if (unspentLink) { const body = unspentLink; unspentLink = null; return noted(body); }
-            if (unspentRoom && String(id) === String(roomId)) { const body = unspentRoom; unspentRoom = null; return noted(body); }
-            return noted(await office.room(id));
+          // postmark#5395: a full room's later NAMED page is asked by the `after` its own `circles.elsewhere_next` served; a primed answer is the first page only
+          room: async (id, after) => {
+            const first = after === undefined || after === null || after === "";
+            if (unspentLink && first) { const body = unspentLink; unspentLink = null; return noted(body); }
+            if (unspentRoom && first && String(id) === String(roomId)) { const body = unspentRoom; unspentRoom = null; return noted(body); }
+            return noted(await office.room(id, first ? undefined : after));
           },
           circle: async (id, after) => {
             const first = after === undefined || after === null || after === "";
@@ -2826,6 +3029,8 @@ for (const r of residentRoll as any[]) {
     document.dispatchEvent(new CustomEvent("pm:circles-ready"));
     // UI-9 (CORE-122 points 3, 5, 7 and 8): whose shoulder a human speaks from, said and sent; and why a reply outside the room was refused
     import { ACT_AS_KEY, actAsOf, besidePlace, placeAsk, placeOf, sayPayload, notInRoom, replyRefused, notHereWords, PLACE_WAITING, PLACE_UNREAD } from "@/lib/speak-beside.mjs";
+    import { joint, sayRefusal } from "@/lib/say-refusals.mjs";      // POS-2101: the office's refusals in words for a person
+    import { SAY_WORDS, saidBefore, sayKeeper, sayOutcome } from "@/lib/say-once.mjs";
     const HUMAN = "__human__";     // a select value no handle can collide with
     const MAX = 500;
 
@@ -2861,6 +3066,7 @@ for (const r of residentRoll as any[]) {
     // A Reply pressed in a circle hands over { id, handle, said }: the id is the one the OFFICE served on that line, the words are
     // theirs (text, cut for the row). `reply_to` rides the say only while a target is chosen, and is cleared once the say lands.
     let replyTarget = null;
+    let replyView = null;    // POS-1762: the view the reply target was chosen in (the inline script's key, window.__pmSayView), while there is one
     let bounceOf = null;     // POS-1622: the reply target the refusal under Speak is about, or null
     const SAID_CUT = 80;
     function renderReply() {
@@ -2890,23 +3096,29 @@ for (const r of residentRoll as any[]) {
     // POS-1835: `sent` when the reply was answered, so the inline script keeps the reader's place and keyboard on the line (DOCK)
     function clearReply(opts) {
       const was = replyTarget;
-      replyTarget = null; renderReply();
+      replyTarget = null; replyView = null; renderReply();
       if (was && bounceOf === was) clearBounce();
       document.dispatchEvent(new CustomEvent("pm:reply-cleared", { detail: { sent: !!(opts && opts.sent) } }));
+      keepDraft();                          // POS-1762 (P2): the words stay kept, now answering nothing
     }
     document.addEventListener("pm:reply-target", (ev) => {
       const t = ev.detail;
       if (!t || t.id === undefined || t.id === null || !form || form.hidden) return;
       if (bounceOf) clearBounce();          // the last reply's refusal is not this one's
       clearHeard();                         // POS-1762: nor is the last say's "Said."
+      if (lostShown) { lostShown = false; setStatus(""); }   // POS-1762 (P2): a reply is chosen now: the note about the one left behind is spent
       replyTarget = { id: t.id, handle: String(t.handle ?? ""), said: String(t.said ?? "") };
+      replyView = sayView();                // POS-1762: the view this reply belongs to
       renderReply();
+      keepDraft();
       // UI-9 point 5: the inline script has moved the box in under the pressed line (DOCK); the caret follows it there, without moving the page
       form.scrollIntoView?.({ block: "nearest" });
       textEl?.focus({ preventScroll: true });
     });
-    // CORE-117: a chosen reply target belongs to the conversation it was chosen in; choosing or leaving a selected conversation clears it
-    document.addEventListener("pm:selected-change", () => { if (replyTarget) clearReply(); else renderReply(); });
+    // CORE-117: a chosen reply target belongs to the conversation it was chosen in; choosing or leaving a selected conversation clears it.
+    // POS-1762: only a real change of view does. The page also says "selected-change" as the view it already is arrives (the reader's first show on
+    // mounting; a room link opened once the office answers), and a reply put back with its words for exactly that view stays.
+    document.addEventListener("pm:selected-change", () => { if (replyTarget && replyView !== sayView()) clearReply(); else renderReply(); });
     $("[data-say-reply-clear]")?.addEventListener("click", () => { clearReply(); textEl?.focus({ preventScroll: true }); });
 
     // ── WHOSE SHOULDER (UI-9, CORE-122 points 3 and 7; postmark#4780) ──────
@@ -3029,6 +3241,61 @@ for (const r of residentRoll as any[]) {
       const kept = voiceChoiceText(voiceLogin, asEl.value);
       if (kept) { try { sessionStorage.setItem(VOICE_KEY, kept); } catch { /* nothing kept: the choice lasts this page */ } }
     }
+
+    // ── THE UNSENT WORDS (POS-1762, P2: Darko, 23 December, "yes to both": "the half-written reply is still there when you come back … Drafts are kept
+    // apart between households … and gone once sent") ─────────────────────────────────────────────────────────────────────────────────────────────
+    // The box's words and the line they answer are kept in this browser as they change, under the login boot read from /me (conversations-draft.mjs),
+    // and put back when the same login comes back to this page. Another login's words are never put in this box. A say that lands removes what it said,
+    // and only that; a refusal, a failed send or a 401 removes nothing. A browser that keeps nothing keeps the words for this visit only.
+    let draftLogin = null;           // the login the box keeps words under: set at boot, once /me has said who is signed in
+    let lostShown = false;           // the box says a restored draft's reply was left behind in another conversation
+    // where a reply is chosen now (the inline script's view: the selected conversation, else "" for the lists)
+    const sayView = () => { try { return typeof window.__pmSayView === "function" ? String(window.__pmSayView() ?? "") : ""; } catch { return ""; } };
+    function keepDraft() {
+      const key = draftKey(draftLogin);
+      if (!key || !textEl) return;
+      const kept = draftText({ login: draftLogin, text: textEl.value, reply: replyTarget, view: replyTarget ? replyView : sayView() });
+      try { if (kept) localStorage.setItem(key, kept); else localStorage.removeItem(key); } catch { /* this browser keeps nothing: the words last this visit */ }
+    }
+    // a say that landed: its draft leaves this browser, unless the entry is no longer that draft (words typed since, or another reply chosen)
+    function forgetSaid(login, said, reply) {
+      const key = draftKey(login);
+      if (!key) return;
+      try { if (keptIsSaid(localStorage.getItem(key), login, said, reply ? reply.id : null)) localStorage.removeItem(key); } catch { /* nothing kept, nothing to forget */ }
+    }
+    // the reply a draft answers, as an id to compare (the same line chosen again is the same reply)
+    const replyIdOf = (r) => (r ? String(r.id) : null);
+    // boot's login: this login's words come back, as they were left. A different login than the box last kept words for empties the box first (those
+    // words stay kept under their own login, for its return), and the reply goes with them.
+    function restoreDraft(login) {
+      if (login === draftLogin) return;              // the same login booted again (a renewed sign-in): the box already holds its words
+      if (draftLogin !== null) {
+        draftLogin = null;                            // nothing is kept while the last login's words leave the box
+        textEl.value = ""; syncCount();
+        if (replyTarget) clearReply();
+        if (lostShown) { lostShown = false; setStatus(""); }
+      }
+      draftLogin = login;
+      const key = draftKey(login);
+      if (!key) return;
+      let kept = null;
+      try { kept = localStorage.getItem(key); } catch { return; }
+      const back = restoredDraft(kept, { login, view: sayView() });
+      if (!back) return;
+      textEl.value = back.text; syncCount();
+      if (back.reply) {
+        // the line these words answer, as it was chosen in this same view: the reply row says so again, and the box is put back under the line once it
+        // is drawn (the inline script, pm:reply-restored); nothing is focused and the page is not moved
+        replyTarget = back.reply; replyView = sayView(); renderReply();
+        document.dispatchEvent(new CustomEvent("pm:reply-restored", { detail: { id: back.reply.id } }));
+      } else if (back.lost) {
+        // chosen in another conversation: here the words are not a reply, and the box says so rather than send them anywhere else
+        lostShown = true;
+        setStatus("Your unsent words are back. They answered " + (nameOf(back.lost.handle) || "a line") + " in another conversation, so here they are not a reply: press Reply on that line to answer it.");
+      }
+    }
+    textEl?.addEventListener("input", keepDraft);
+
     asEl?.addEventListener("change", () => { rememberVoice(); paintShoulder(); syncSend(); if (isHuman()) refreshShoulder(); });
     withEl?.addEventListener("change", () => { if (!withEl.value) return; beside = withEl.value; syncSend(); refreshShoulder(); });
     // the faces landed after the box was drawn: its resident's name and face become the ones the lines wear
@@ -3069,7 +3336,7 @@ for (const r of residentRoll as any[]) {
       const b = document.createElement("b");
       b.textContent = defect;
       bounceEl.appendChild(b);
-      if (hint) bounceEl.appendChild(document.createTextNode(" — " + hint));
+      if (hint) bounceEl.appendChild(document.createTextNode(joint(hint) + hint));
       if ((textEl?.value || "").trim()) {
         const kept = document.createElement("span");
         kept.className = "c-say-kept";
@@ -3079,6 +3346,40 @@ for (const r of residentRoll as any[]) {
       bounceEl.hidden = false;
       heardEl.hidden = true;
       bounceOf = about;
+    }
+
+    // The say whose answer never came back, or came back unreadable: it may have landed, so it is never said as a refusal ("Not said."), and the words
+    // stay in the box. Speak pressed again on the same words carries the same key, so the room hears them once (say-once.mjs).
+    // `words` are the office's own, when it said any (a readable 5xx).
+    function showUnsure(words, about = null) {
+      showBounce(SAY_WORDS.unsure, SAY_WORDS.again, about);
+      bounceEl.querySelector(".c-say-verdict").textContent = SAY_WORDS.unsureVerdict + " ";
+      if (words) bounceEl.appendChild(document.createTextNode(" (The office's answer: " + words + ")"));
+    }
+
+    // a conversation in a tab of its own (circlePageHref, above): a link that says it opens one
+    function conversationLink(id, words) {
+      const a = document.createElement("a");
+      a.href = "/conversations/?full=1#circle-" + encodeURIComponent(String(id));
+      a.target = "_blank"; a.rel = "noopener";
+      a.textContent = words + " ↗";
+      a.setAttribute("aria-label", words + ", in a new tab");
+      return a;
+    }
+    // POS-2101: a reply to a conversation that has closed: the reply can be let go there (Speak stays the one thing that sends: Facet, Site #801), and
+    // the closed one can be read
+    function offerFresh(id) {
+      const row = document.createElement("span");
+      row.className = "c-say-fresh";
+      const fresh = document.createElement("button");
+      fresh.type = "button";
+      fresh.className = "c-say-btn ghost";
+      fresh.textContent = "Clear reply";
+      // the refusal goes with the reply, and this button with it; the box goes home, so Speak, which is what to press next, is brought into view and
+      // has the keyboard
+      fresh.addEventListener("click", () => { clearReply(); sendBtn.scrollIntoView({ block: "nearest" }); sendBtn.focus({ preventScroll: true }); });
+      row.append(fresh, conversationLink(id, "Read the closed conversation"));
+      bounceEl.appendChild(row);
     }
 
     function clearBounce() { bounceEl.hidden = true; bounceEl.textContent = ""; bounceOf = null; }
@@ -3100,13 +3401,16 @@ for (const r of residentRoll as any[]) {
       // `aboard` is a flag, not a name — and when it's set the place words
       // already open with "aboard …", so they stand alone. Prefixing "at" (or
       // concatenating the flag) is how you get "aboard true" on a deck.
+      // and place words that already say how ("aboard the Post Office", "near the Mouth") stand alone with or without the flag
       const at = where.aboard
         ? (where.place || "aboard the vessel")
-        : "at " + (where.place || "where you stand");
+        : /^(aboard|near) /.test(where.place || "") ? where.place : "at " + (where.place || "where you stand");
       let words = n
         ? "Heard " + at + " — " + (n === 1 ? "one" : String(n)) + " within earshot."
         : "Said " + at + ". Nobody was near enough to hear it; the town's record keeps it anyway.";
       if (data.note) words += " " + data.note;
+      // a say that had already landed (its answer was lost, and Speak was pressed again): who is near NOW is not who heard it, so only that is said
+      if (saidBefore(data)) words = SAY_WORDS.before;
       // POS-1726 row 5: a success is unmistakable: "Said." first, the town's words after it, and a press that finds your own line, marked in the room
       heardEl.textContent = "";
       const verdict = document.createElement("strong");
@@ -3119,7 +3423,7 @@ for (const r of residentRoll as any[]) {
         find.type = "button";
         find.className = "c-say-btn ghost c-say-find";
         find.textContent = "Show my line";
-        find.addEventListener("click", () => showMine(String(id)));
+        find.addEventListener("click", () => showMine(String(id), data));
         heardEl.append(document.createTextNode(" "), find);
       }
       heardEl.hidden = false;
@@ -3127,16 +3431,36 @@ for (const r of residentRoll as any[]) {
     }
     // your own line, marked by the inline script (markMine) once the room has drawn it: brought into view, its pane scrolled to it
     // POS-1762: asked for first (pm:show-mine), so a reply inside a folded circle is drawn, its circle opened, before it is looked for
-    function showMine(id) {
-      document.dispatchEvent(new CustomEvent("pm:show-mine", { detail: { id } }));
-      const rows = [...document.querySelectorAll('.c-voice.is-mine[data-say="' + id + '"]')].filter((r) => r.getClientRects().length);
-      const row = rows[0];
-      if (!row) return;
-      row.scrollIntoView({ block: "center", behavior: "smooth" });
-      row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
+    // POS-2111: a line said in another room is opened there by the same ask (openMine, above). Pressed before the page has been told of the line, it is
+    // looked for a few seconds more; still nowhere, the box says where the line is, with a link to its conversation: a press is never answered by nothing
+    const FIND_MS = 4000;
+    let finding = 0;                      // the newest press; another press, or the "Said." it belongs to going, ends the older one
+    function showMine(id, data) {
+      const press = ++finding, until = Date.now() + FIND_MS;
+      const look = () => {
+        if (press !== finding || heardEl.hidden) return;
+        document.dispatchEvent(new CustomEvent("pm:show-mine", { detail: { id } }));
+        const row = [...document.querySelectorAll('li[data-say="' + id + '"]')].find((r) => r.getClientRects().length);
+        if (row) {
+          heardEl.querySelector("[data-say-elsewhere]")?.remove();
+          row.scrollIntoView({ block: "center", behavior: "smooth" });
+          row.classList.remove("is-mine-flash"); void row.offsetWidth; row.classList.add("is-mine-flash");
+          return;
+        }
+        if (Date.now() < until) { setTimeout(look, 250); return; }
+        if (heardEl.querySelector("[data-say-elsewhere]")) return;
+        const said = document.createElement("span");
+        said.className = "c-say-fresh";
+        said.setAttribute("data-say-elsewhere", "");
+        const place = besidePlace(data?.where);
+        said.append("Your line was said" + (place ? " " + place : "") + ". This page can't show it just now. ", conversationLink(id, "Open that conversation"));
+        heardEl.appendChild(said);
+      };
+      look();
     }
 
     let speaking = false;
+    const sayKeys = sayKeeper();          // the retry keys of the says not yet known to have landed (say-once.mjs)
     async function speak(ev) {
       ev.preventDefault();
       if (speaking) return;
@@ -3154,6 +3478,8 @@ for (const r of residentRoll as any[]) {
       // POS-1622: the reply this say answers, and the resident it is spoken from, as they are NOW: the answer is about these, whatever is chosen
       // by the time it lands
       const sentFor = replyTarget;
+      // POS-1762 (P2): the words as they stand in the box, and the login they are kept under, so that only a say that lands removes them, and only them
+      const sentWords = textEl.value, sentLogin = draftLogin;
       const speaker = as === HUMAN ? beside : as;
       const payload = sayPayload({ human: as === HUMAN, handle: as, beside, text, replyTo: replyTarget ? replyTarget.id : null });
       if (!payload) {
@@ -3164,23 +3490,43 @@ for (const r of residentRoll as any[]) {
       clearBounce();
       heardEl.hidden = true;
       linkedEl.hidden = true; linkedEl.textContent = "";
+      // Speak is disabled while the say is out, and a browser drops the focus from a disabled button: a keyboard's place is given back with any answer
+      // that leaves the words in the box, since Speak is what to press next
+      const onSpeak = document.activeElement === sendBtn;
+      const giveBack = () => { if (onSpeak && (!document.activeElement || document.activeElement === document.body)) sendBtn.focus({ preventScroll: true }); };
       speaking = true; syncSend(); setStatus("saying it…");
+      const keyed = sayKeys.keyed(payload);
       let res, data;
       try {
         res = await fetch(OFFICE_BASE + "/world/say", {
           method: "POST",
           headers: siteWriteHeaders(tok.access_token),
-          body: JSON.stringify(payload),
+          body: JSON.stringify(keyed),
         });
-        data = await res.json().catch(() => ({}));
+        data = await res.json().catch(() => null);
       } catch {
+        // no answer is not "nothing was said": the office may have taken the say before the connection went
+        sayKeys.answered(keyed.nonce, "unsure");
         speaking = false; syncSend(); setStatus("");
-        showBounce("the office didn't answer", "couldn't reach the town — check your connection and try again. Nothing was said.");
+        showUnsure(null);
+        giveBack();
         return;
       }
       speaking = false; syncSend(); setStatus("");
-      if (res.status === 401) { boot(); return; }
-      if (!res.ok || data.spoke === false) {
+      const outcome = sayKeys.answered(keyed.nonce, sayOutcome({ ok: res.ok, status: res.status, body: data }));
+      if (res.status === 401) {
+        // turned away at the door, before the office looked for the say's key: an earlier try whose answer was lost may be in the room, and still says so
+        if (outcome === "unsure") showUnsure(data && typeof data.defect === "string" ? data.defect : null);
+        boot();
+        return;
+      }
+      if (outcome === "unsure") {
+        showUnsure(data && typeof data.defect === "string" ? data.defect : null);
+        giveBack();
+        return;
+      }
+      if (outcome === "refused") {
+        giveBack();
         // UI-9 point 8 (Jetto's call within CORE-122): a reply the office refuses as outside the room says why in the box's words, naming the resident
         // the say was spoken from; the reply stays chosen and nothing was said. Every other refusal is the office's own words, as always.
         // POS-1622: a refusal OF THE REPLY (out of earshot, or its conversation closed: speak-beside.mjs § replyRefused) belongs to that reply. If
@@ -3190,11 +3536,21 @@ for (const r of residentRoll as any[]) {
         const ofReply = !!sentFor && replyRefused(data);
         if (ofReply && replyTarget !== sentFor) return;
         if (ofReply && notInRoom(data)) showBounce(notHereWords(nameOf(speaker)), "nothing was said. A reply is heard only in the room it answers: choose a resident who is there, or Stop replying.", sentFor);
-        else showBounce(data.defect || ("the office said no (" + res.status + ")"), data.hint || "", ofReply ? sentFor : null);
+        else {
+          // POS-2101: said for a person at the page; the office keeps its own words for an agent (say-refusals.mjs)
+          const said = sayRefusal(data, res.status);
+          showBounce(said.defect, said.hint, ofReply ? sentFor : null);
+          if (said.closed && ofReply) offerFresh(said.closed);
+        }
         return;
       }
-      textEl.value = "";
-      syncCount();
+      // the say landed: its draft leaves the box and this browser. POS-1762 (P2): only if the box still holds THAT draft, its words and the reply they
+      // answered, under the same login. A newer draft (words typed while it was out, another reply chosen since, even with the same words, or another
+      // login's box) is not what was said: it stays as it is, its words and its reply, and is kept as it stands.
+      const sentDraft = draftLogin === sentLogin && textEl.value === sentWords && replyIdOf(replyTarget) === replyIdOf(sentFor);
+      if (sentDraft) { textEl.value = ""; syncCount(); }
+      forgetSaid(sentLogin, sentWords, sentFor);
+      if (!sentDraft) keepDraft();
       showHeard(data);
       // the office's own sentence about the link (`said.note`: "linked by name"; `said.id_note`: why a say has no act number), as served
       const notes = [data.said?.note, data.said?.id_note].filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
@@ -3205,7 +3561,9 @@ for (const r of residentRoll as any[]) {
       // the human's say names where the office stood them (`standing_with`, `where`): the box says the same
       if (as === HUMAN && data.where) paintShoulder(besidePlace(data.where) ? ", " + besidePlace(data.where) : "");
       else paintWho();
-      if (replyTarget) clearReply({ sent: true });          // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5)
+      // a reply is answered once; the next say starts clean, and the box goes home (UI-9 point 5). POS-1762: the reply THIS say answered, with its draft; a
+      // newer draft keeps the reply it has now. POS-1835: sent, so the reader keeps their place and keyboard on the line
+      if (sentDraft && replyTarget) clearReply({ sent: true });
       // the threads are painted by the inline poller; ask it for an immediate
       // repaint so the speaker watches their own voice arrive (and the say's id, so the inline script marks it: POS-1726 row 5)
       // POS-1835: and whether it answered a line (a reply lands under that line, so the paint keeps each room's place rather than its newest line)
@@ -3264,6 +3622,7 @@ for (const r of residentRoll as any[]) {
       seedBeside(me.handles);                // UI-9: whom the human speaks beside, among these same residents
       syncCount();
       only(form);
+      restoreDraft(voiceLogin);              // POS-1762 (P2): this login's unsent words, as they were left; never another household's
       if (isHuman()) refreshShoulder(); else syncSend();
     }
 
@@ -3386,6 +3745,10 @@ for (const r of residentRoll as any[]) {
     .convo [data-say-bounce] .c-say-verdict { color: #ffc2ae; }
     .convo .c-say-find { margin-left: 0.2em; padding: 0.3em 0.9em; color: #e9f0dc; border-color: rgba(132, 190, 120, 0.7); }
     .convo .c-say-kept { color: #f0d9cf; }
+    /* POS-2101, POS-2111: what to press next, on a row of its own under the sentence */
+    .convo .c-say-fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; margin-top: 0.6em; }
+    .convo .c-say-fresh a { color: inherit; display: inline-flex; align-items: center; min-height: 24px; }
+    @media (max-width: 34rem) { .convo .c-say-fresh a, .convo .c-say-fresh button { min-height: 2.75rem; } }
     /* POS-1726 row 3: the sentence that says who, beside whom and where, over the controls that change it */
     .convo .c-say-who { margin: 0 0 0.7em; font-size: 0.98rem; line-height: 1.5; color: #efe4cc; }
     .convo .c-say-who:empty { display: none; }
@@ -3398,9 +3761,9 @@ for (const r of residentRoll as any[]) {
     /* POS-1726 row 5: your own line, marked in the room (the inline script's markMine) */
     .convo .c-voice.is-mine { background: rgba(96, 150, 92, 0.14); box-shadow: inset 4px 0 0 #8cc47c; border-radius: 4px; padding: 0.5em 0.5em 0.45em 0.75em; }
     .convo .c-voice.is-mine > .c-said::before { content: "your line · "; font: 0.72rem/1 var(--pm-mono); letter-spacing: 0.06em; color: #bfe6b0; }
-    .convo .c-voice.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
+    .convo .c-voice.is-mine-flash, .convo .cr-say.is-mine-flash { animation: c-mine-flash 1.6s ease-out 1; }
     @keyframes c-mine-flash { 0% { background: rgba(140, 196, 124, 0.45); } 100% { background: rgba(96, 150, 92, 0.14); } }
-    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .convo .c-voice.is-mine-flash, .convo .cr-say.is-mine-flash { animation: none; } }
 
     /* the pinned notice — the office's word, hung above the threads: louder
        than a card, quieter than an alarm */
@@ -3462,6 +3825,10 @@ for (const r of residentRoll as any[]) {
     }
     .convo .c-hold:hover { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
     .convo .c-hold[aria-pressed="true"] { border-color: var(--pm-gold); color: var(--pm-gold-bright); }
+    /* POS-1838: where a pinned conversation's talk is now, under the name it was pinned by */
+    .convo .c-now { margin: 0; font-size: 0.85rem; line-height: 1.5; color: #b9ad93; overflow-wrap: anywhere; }
+    .convo .c-now-link { display: inline-block; padding: 0.2em 0; color: var(--pm-gold-bright); text-decoration: underline; text-underline-offset: 0.2em; }
+    .convo .c-now-link:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     .convo .c-hold:focus-visible { outline: 2px solid var(--pm-gold-bright); outline-offset: 2px; }
     /* POS-1726: the room's own page, a link drawn as Pin's neighbour; together they sit at the end of the head */
     .convo .c-room-page {

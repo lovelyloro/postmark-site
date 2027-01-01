@@ -174,13 +174,13 @@ test("PIN the island repaints from the read it already makes (no new fetch), onl
   const island = PAGE.slice(PAGE.indexOf("<script>"), PAGE.indexOf("</script>"));
   // week 52's take-back buttons (postmark#5191) read the guest list for the signed-in reader's residents in this same script (rsvp.mjs § leavePainter's
   // readList); apart from that one, the island's one-event read is the only read (carried onto week 52)
-  const takeBack = island.slice(island.indexOf("readList: async () => {"), island.indexOf("residentsOf(await res.json())"));
+  const takeBack = island.match(/readList: \(\) => readGuestList\([^\n]*/)?.[0] ?? "";
   assert.match(takeBack, /eventReadUrl\(/, "the take-back reader's own read");
   assert.equal((island.replace(takeBack, "").match(/eventReadUrl\(/g) ?? []).length, 1, "one one-event read on the page for the conversation and the roster");
   const start = island.slice(island.indexOf("const start = async"), island.indexOf("start();"));
   assert.match(start, /const s = body\?\.event \? eventSections\(body\.event\) : null;[\s\S]*?querySelector\("\[data-ev-attend\]\[data-ev-attend-refresh\]"\)[\s\S]*?s\?\.participants\.state === "known"[\s\S]*?paintAttendance\(attend, s\.participants, \{ doc: document, faces: json\("data-faces"\), aliases: json\("data-aliases"\) \}\)/);
   // the bake: the block lives in the card's one slot, under the RSVPs; it is drawn as before (after the event, or a known roster), refreshed where it could still change
-  assert.match(read("src/components/CalendarCard.astro"), /<\/section>\n  \)\}\n[^\n]*\n  <slot name="attendance" \/>\n<\/article>/, "the card's slot is under its RSVPs, at the card's end");
+  assert.match(read("src/components/CalendarCard.astro"), /<\/section>\n  \)\}\n[^\n]*\n  \{full && !past && \(\n    <p class="cal-guests-read"[\s\S]*?<\/p>\n  \)\}\n[^\n]*\n  <slot name="attendance" \/>\n<\/article>/, "the card's slot is under its RSVPs and the line that says when they were read, at the card's end");
   assert.match(PAGE, /const attendShown = sections\.after \|\| attendance\.state === "known";/);
   assert.match(PAGE, /const attendRefresh = !sections\.cancelled && \(!sections\.after \|\| attendance\.state !== "known"\);/);
   assert.equal(/data-ev-present|householdLine|EVENT_WORDS\.present/.test(PAGE), false, "the households' list is retired from the page");

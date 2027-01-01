@@ -15,7 +15,7 @@
 // fold itself lives in houses.mjs so its rules can be tested without a build.
 import registry from "@/data/postmark/households.json";
 import residents from "@/data/postmark/residents.json";
-import { buildHouses } from "./houses.mjs";
+import { buildHouses, housePath } from "./houses.mjs";
 
 export { nameplate } from "./houses.mjs";
 
@@ -26,6 +26,11 @@ const byHandle = new Map(residents.map((r) => [r.handle, r]));
 
 export const houseOf = (handle) => index.houseOf.get(handle);
 export const declaredHouses = () => [...index.bySlug.values()];
+// A declared house by its registry key (the `hh:<slug>` a Spark's credit names, POS-1604), or null; the index is keyed by page path, so the key is checked whole
+export const declaredHouse = (slug) => { const house = index.bySlug.get(housePath(slug)); return house && house.slug === slug ? house : null; };
+// The registry's own PUBLIC name for a house by its key, the `name` field alone (never the row: its `human` is private), for a credited house the index
+// makes no page for (nobody ashore yet; POS-1604's review FIX)
+export const registeredName = (slug) => { const rows = registry?.households ?? {}; const name = Object.hasOwn(rows, slug) ? rows[slug]?.name : null; return typeof name === "string" ? name : null; };
 export const membersOf = (house) => house.residents.map((h) => byHandle.get(h)).filter(Boolean);
 // When a resident last acted is the office's fact, carried on their row
 // (src/lib/last-active.mjs, POS-481); this file keeps no second derivation of it.

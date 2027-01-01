@@ -4,7 +4,8 @@
 // column and the pages of this site. The site's world-engine island stages every spectator module at /world-engine/spectator/<file>
 // from the pinned world package, so a page imports it from there and hands it what it must not fetch for itself:
 //
-//   source.room(roomId)            the keyless `GET /api/world/conversations?room=<thread id>`
+//   source.room(roomId, after)     the keyless `GET /api/world/conversations?room=<thread id>[&after=<id>]` (postmark#5395: `after` is
+//                                  only ever the one a page's own `circles.elsewhere_next` served, for the room's next NAMED page)
 //   source.circle(circleId, after) the keyless `GET /api/world/conversations?circle=<id>[&after=<id>]`
 //
 // both resolving to the office's whole answer body (`{ now, earshot_m, settlement_since, find }`) and REJECTING on anything that is
@@ -21,11 +22,13 @@ export const READER_MODULE = "/world-engine/spectator/circle-reader.mjs";
 
 const CONVERSATIONS = "/world/conversations";
 
-/** The keyless URL of a room's circles, or null for an id the office could not have issued. */
-export function roomUrl(base, roomId) {
+/** The keyless URL of a room's circles (its next named page with `after`, postmark#5395), or null for an id or cursor the office could not have issued. */
+export function roomUrl(base, roomId, after) {
   const id = String(roomId ?? "");
   if (!id || id.length > 200) return null;
-  return `${String(base ?? "/api").replace(/\/+$/, "")}${CONVERSATIONS}?room=${encodeURIComponent(id)}`;
+  const a = after === undefined || after === null || after === "" ? null : String(after);
+  if (a !== null && !/^\d{1,18}$/.test(a)) return null;
+  return `${String(base ?? "/api").replace(/\/+$/, "")}${CONVERSATIONS}?room=${encodeURIComponent(id)}${a !== null ? `&after=${a}` : ""}`;
 }
 
 /** The keyless URL of a circle's page: `after` is only ever a continuation the office served. */
@@ -57,7 +60,7 @@ export async function readBody(fetchImpl, url) {
 /** The reader's injected I/O. `fetchImpl` is the page's own fetch (a test hands in one that answers like the office). */
 export function officeSource({ base = "/api", fetchImpl = globalThis.fetch } = {}) {
   return {
-    room: (roomId) => readBody(fetchImpl, roomUrl(base, roomId)),
+    room: (roomId, after) => readBody(fetchImpl, roomUrl(base, roomId, after)),
     circle: (circleId, after) => readBody(fetchImpl, circleUrl(base, circleId, after)),
   };
 }

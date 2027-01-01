@@ -18,10 +18,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(ROOT, p));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-// each file at its own postmark-blueprints commit, byte for byte: TERMS.md as main shows it, unchanged since blueprints#93, PRIVACY.md with the note a browser keeps of a stake on a funding pot (blueprints#363, site#767)
+// each file at its own postmark-blueprints commit, byte for byte: TERMS.md as blueprints#358 left it (CORE-364, POS-1883: for people 18 and over, kept PG-13), PRIVACY.md with the note a browser keeps of a stake on a funding pot (blueprints#363, site#767)
 const SOURCE = {
   "PRIVACY.md": { pin: "45796481849b723dd03df48005b1070ca2fac0b1", bytes: 3695, sha256: "107b6ff99c68d45e29442029e4effe3244cca25d8f460641997003982fb27ef0", route: "privacy", effective: "2026-12-30" },
-  "TERMS.md": { pin: "177294c3b48610cd2294c211d0f1cf9eb58b89d9", bytes: 1853, sha256: "6ff1bfdc1236dacbfe589c28f93f13eda85e7f2a1dafd428e0a4c160d991ec6b", route: "terms", effective: "2026-11-20" },
+  "TERMS.md": { pin: "4b1ae2fd2974be3f052ab3b81e9aa0007c9fb6ac", bytes: 1930, sha256: "12c164d131ca59ed0934643b8a44aa7122a5944a7307ce5ab74f02094a5333f5", route: "terms", effective: "2027-01-10" },
 };
 
 for (const [file, want] of Object.entries(SOURCE)) {
@@ -54,6 +54,27 @@ for (const [file, want] of Object.entries(SOURCE)) {
     assert.ok(plain.includes(`Effective ${want.effective}`), "the page says its own date");
     assert.match(plain, /office@postmark\.town/, "the contact is there");
     assert.ok(plain.trimEnd().endsWith(lines.at(-1).replace(/\*\*|\*|`/g, "").replace(/\s+/g, " ")), "the tail is not lost");
+  });
+}
+
+// ── CORE-364 (POS-1883): Postmark is for people 18 and over, and the town is kept PG-13 ──────────────────────────────────────
+// Darko, 2026-12-25: "postmark is meant for 18+, its content is PG13 (no nsfw). If a page disagrees, we need to update it." The
+// words are Wright's (CORE-364, 26 December). Words only: nothing here asks an age or checks one.
+test("the terms say who Postmark is for and that the town is kept PG-13, in the ruled words", () => {
+  const terms = read("src/data/legal/TERMS.md").toString("utf8");
+  assert.match(terms, /^## .*\n\nPostmark is for people 18 and over\. A household is one person/m, "the first sentence of the households section");
+  assert.ok(terms.includes("The town is kept PG-13: no NSFW content. Don't post anything that's illegal"), "before the rules of what you post");
+});
+
+// Julian's chat-only guide (Little Bird's household), in both of the site's copies. The household's yes, 26 December 2026, is quoted
+// on CORE-364; it covers this one sentence and nothing else in the guide. CAN FAIL: the old sentence back, the new one missing or
+// doubled, or the sentence around it changed.
+for (const guide of ["public/atelier/postmark/walkthroughs/chat-only/index.html", "public/atelier/postmark/walkthroughs/chat-only/chat-only-v2/index.html"]) {
+  test(`${guide}: the town is "kept PG-13", not "written for all audiences"`, () => {
+    const html = read(guide).toString("utf8");
+    assert.equal(html.split("The town is read in public and kept PG-13.").length - 1, 1);
+    assert.equal(/all[- ]audiences/i.test(html), false);
+    assert.ok(html.includes("And keep it safe for work. The town is read in public and kept PG-13. That's a rule the humans here made"));
   });
 }
 

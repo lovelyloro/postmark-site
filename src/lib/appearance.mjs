@@ -92,10 +92,30 @@ export function sheetView(answer) {
     likeness: answer.likeness === "given" ? "given" : "not given",
     anchor,
     sheets: (answer.sheets ?? []).map((s) => ({ id: s.id ?? null, url: s.url, own: s.own === true, made_by: s.made_by, made_at: s.made_at, townMade: s.made_by === "the-town",
-      name: typeof s.name === "string" && s.name !== "" ? s.name : null, current: anchor !== null && s.url === anchor })),
+      name: typeof s.name === "string" && s.name !== "" ? s.name : null, current: anchor !== null && s.url === anchor,
+      source: typeof s.source === "string" ? s.source.trim() : "", note: typeof s.note === "string" ? s.note.trim() : "" })),
     held: Number(answer.held_until_yes) || 0,
     template: typeof answer.template === "string" ? answer.template : "",
   };
+}
+
+// one clause from the record, as a sentence: a capital first, a stop last (the record's rows are written as clauses)
+const asSentence = (t) => {
+  const s = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+};
+
+/**
+ * CORE-52: what the page says under the town's sheet, in the record's own words: the town-made sheet's `source` (when and
+ * from what it was made) and `note`, each as a sentence. The words live on the sheet's row in the office's record, so a
+ * reworded row reads the same here at once and the site keeps no second copy. Null when no town sheet carries either, and
+ * the page then keeps its own one-line note.
+ */
+export function townSheetWords(view) {
+  const town = (view?.sheets ?? []).find((s) => s.townMade);
+  if (!town) return null;
+  const parts = [town.source, town.note].filter((t) => typeof t === "string" && t !== "");
+  return parts.length ? parts.map(asSentence).join(" ") : null;
 }
 
 // ── WHO A SHEET SHOWS (CORE-175; the office's rule is POS-1202's, office src/depictions.mjs § sheetNameOf) ───────────────────────────────

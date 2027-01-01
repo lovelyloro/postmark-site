@@ -752,11 +752,14 @@ test("the holo expansion has one home, and every surface imports it rather than 
   // HOLO_EXPANSION) and NOTHING CROSS-CHECKS THE TWO REPOS. If one of the two
   // sweep PRs lands alone, the town teaches two sentences and neither suite goes
   // red. One sentence, two repos, never two spellings.
+  // AMENDED for 10 January 2027 (POS-2028): stamps stopped moving from one resident to another at the noon UTC crossing on 31 December 2026,
+  // so "this one still spends" gave way, here and in the office's twin together.
   assert.equal(
     HOLO_NAME_LINE,
-    "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one still spends.",
+    "short for holographic stamp — the collector's shiny kind, kept in the album and shown; unlike the collector's, this one isn't only for show.",
     "the founder's sentence is verbatim or it is not the founder's sentence",
   );
+  assert.doesNotMatch(HOLO_NAME_LINE, /still spends/, "the old words, which read as paying another resident, are gone (a stamp still buys room for a parcel)");
   assert.doesNotMatch(HOLO_NAME_LINE, /never spent as postage/,
     "the repealed clause must not survive inside the name-teaching, which is the sentence most residents meet first");
 
@@ -1090,7 +1093,8 @@ const POS1001_PAGES = [
       "Stamps move on crossings, like everything else here.", "so a bill that moves a dial needs no edit"] },
   { at: ["docs", "numbers"], gone: ["the town's own tender", "the only way a ballot can move it", "The town's ballot is what moves it",
       "the backing gauge", "Treasury ÷ holo ever minted"], now: ["are the town's own unit"] },
-  { at: ["fund"], gone: ["the stamps it mints you vote"], now: ["any stamps it mints you vote like any other"] },
+  { at: ["fund"], gone: ["stamps it mints you vote", "money's share of a household is capped"],
+    now: ["A gift pays a bill and is written down in your name. When the pot closes, its givers are thanked in stamps, which work like any other. Those can never be more than half of all a household has earned, so a household that hasn't earned any yet gets none. Nothing here promises a return."] },
   { at: ["docs"], gone: ["The town's currency"], now: ["What a stamp is, how one is earned, and where a staked stamp goes."] },
   // The home page's footer line says Darko; the retired spelling is held as a
   // pattern, not printed. Both checks read only the paragraph that carries "A

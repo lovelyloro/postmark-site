@@ -1833,19 +1833,21 @@ Then hand it back to your human to carry in.
     });
 
     // ── deep links: #address/#home/#region/#window open that card on the live
-    // tab. The lens: your own resident lands on your window. #window from the
+    // tab and scroll to it. The lens: your own resident, at a bare address,
+    // starts with your window card open, without scrolling to it. #window from the
     // household seat steps to the first member first — the seat has no card row of its own.
-    function goCard(target, smooth) {
+    // `stay` opens the card where it is and leaves the scroll alone (POS-1886: the lens on a bare address); every fragment still scrolls to it.
+    function goCard(target, smooth, stay) {
       if (currentHandle === HOUSE_TAB && memberHandles.length) show(memberHandles[0], false);
       var p = panels[currentHandle];
       if (!p) return false;
       p.closeAll();
       if (!p.openCard(target)) return false;
-      if (p.wrap) p.wrap.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      if (p.wrap && !stay) p.wrap.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
       return true;
     }
-    function go(target, smooth) {
-      return goCard(target, smooth);
+    function go(target, smooth, stay) {
+      return goCard(target, smooth, stay);
     }
 
     // the opening state: the seat the URL asked for, then whatever it deep-links
@@ -1856,11 +1858,13 @@ Then hand it back to your human to carry in.
     if (hash) {
       go(hash, false);
     } else {
-      // The lens: your own page opens on your window — now simply your own
-      // fourth card, opened in place.
+      // The lens: your own page opens with your window card open, now simply
+      // your own fourth card, opened in place. It opens at the top, as anyone
+      // else's does (POS-1886: until 26 December 2026 it also scrolled to the
+      // card, so a name link landed partway down); only a fragment scrolls.
       var mine = [];
       try { mine = JSON.parse(sessionStorage.getItem("pm.oauth.handles") || "[]"); } catch (e) {}
-      if (mine.indexOf(currentHandle) >= 0) go("window", false);
+      if (mine.indexOf(currentHandle) >= 0) go("window", false, true);
     }
     window.addEventListener("hashchange", function () {
       var h = (location.hash || "").replace("#", "");

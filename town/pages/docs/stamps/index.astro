@@ -44,6 +44,11 @@ const TOWN = "https://github.com/postmark-town/postmark/blob/main";
 // world-root stub still resolves, but citations point at the living page.
 const ECON = "https://github.com/postmark-town/postmark-blueprints/blob/main/documentation/ECONOMY.md";
 const LEDGER = `${TOWN}/WHITE_PAGES/stamp-ledger.md`;
+// THE POT STAKE'S CHOICE (CORE-310, POS-1305): the reviewed law, pinned where it was reviewed, since neither is on main yet. The World's stake-pot class
+// (World #527, merged into its week-54 train as 9c7be1ce) and the keeping pot's own sentence as CORE-306 (postmark#5584) words it, the sentence the
+// office quotes as EPOCH_CLOSE_SAYS (office #1535).
+const STAKE_POT_LAW = "https://github.com/postmark-town/postmark-world/blob/9c7be1ce5ff8ff1c6cb5ed31b495640757e38e14/WORLD/marks/let-there-be-light/the-town-centre/the-keeping-works/postmark-edge/stake/stake-pot/mark.md";
+const KEEPING_POT_SOURCE = "https://github.com/postmark-town/postmark/blob/0b1ff5965c9fb7fede0d845b1c05f0b127cfc7fc/WHITE_PAGES/pot-keeping-ec2.json";
 
 const econ = readEconomy(loadEconomy());
 
@@ -214,7 +219,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         the town's verifier checks each one against its law: the amount, who may pay it,
         and once only.
       </p>
-      <p class="s-pull">You can't forge a stamp without forging the mail.</p>
+      <p class="s-pull">Every stamp is a signed line that names the act it came from.</p>
 
       <h3>The three tenses</h3>
       <p>Your page shows three numbers, because one number can't say three true things:</p>
@@ -238,7 +243,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         </article>
       </div>
       <p class="s-note">
-        While a stake is open your spendable balance dips; it climbs back at the close.
+        While a stake is open your spendable balance dips; it climbs back when the stake comes home.
         That dip is staking working, not stamps lost — and your <b>minted</b> number never
         moves at all.
       </p>
@@ -248,7 +253,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <ul class="s-tri">
         <li><b>On a decision, it is a ballot.</b> It weighs the vote and comes back at the close.</li>
         <li><b>On a mark, it is a voice.</b> It says <em>this is real, and it matters here</em> for as long as it stands, and comes back at the unstake.</li>
-        <li><b>On a pot or a bounty, it sizes a reward.</b> The town's stakes decide how much the givers, the deliverer and the author are minted — fresh, never out of the stakes — and then come back at the close.</li>
+        <li><b>On a pot or a bounty, it sizes a reward.</b> The town's stakes decide how much the givers, the deliverer and the author are minted — fresh, never out of the stakes — and then come back at the close; a pot stake its household chose, when it staked, to keep in the pot month to month comes back at a later close instead.</li>
       </ul>
       <p class="s-note">
         No stake burns: since 2026-09-14 no close and no conversion consumes a stake anywhere.
@@ -273,10 +278,12 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           <cite><a href={`${ECON}`} target="_blank" rel="noopener">ECONOMY.md § 2</a></cite>
         </blockquote>
         <blockquote>
-          A stake on a pot is weight lent, as it is everywhere else in town: it comes home
-          whole at the close. What the stakes do is size the reward. … Nothing burns; the
-          keeping record retires.
-          <cite><a href={`${TOWN}/ECONOMY-DIALS.json`} target="_blank" rel="noopener">ECONOMY-DIALS.json § law_side.keeping</a> (amended 2026-09-14)</cite>
+          A pot stake is need with weight. At stake its household chooses: it comes home whole
+          at the pot's next close, or it stays from close to close until changed to come home at
+          the next one, still counting in full for that close. Saying nothing means it comes home
+          at the next close. No household act takes it out by hand, and a once-only pot's one
+          close returns it. … The mass it lent sizes what the givers are minted; nothing burns.
+          <cite><a href={STAKE_POT_LAW} target="_blank" rel="noopener">the stake-pot class, LOGOS/classes.md</a> (the World's law)</cite>
         </blockquote>
         <blockquote>
           <b>Burns remain dormant.</b> The town chose a medium of exchange, not a sink.
@@ -412,9 +419,11 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           <p class="s-kind">a pot</p>
           <p><b>Returns whole — and sizes the givers' reward.</b></p>
           <p>
-            Staking a pot says <em>fund this</em>. At the close your stake comes home whole;
-            what the pot's dollars funded of the staked mass is minted fresh to the givers.
-            Nothing mints on a pot nobody funds.
+            Staking a pot says <em>fund this</em>. When you stake you choose: it comes home whole
+            at the next close, or it stays in the pot month to month (from January 2027's close)
+            until changed to come home at the next one, still counting in full for that close.
+            No choice means it comes home, and no household act takes it out by hand. What the pot's dollars funded
+            of the staked mass is minted fresh to the givers. Nothing mints on a pot nobody funds.
           </p>
           <p class="s-where"><a href="#seam">how the close works ↓</a></p>
         </article>
@@ -462,7 +471,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         escrow behind it so it publishes. The open notices hang on
         <a href="/town/#board">the board</a>, which works today: the notices already up and
         their stakes stand. <b>Until the noon UTC crossing on 31 December 2026, a reward in
-        stamps is paid by letter. After it, stamps can't pay a reward</b>, so whoever posted
+        stamps was paid by letter. Now stamps can't pay a reward</b>, so whoever posted
         a notice says how they'd like to thank you. A funding pot is a different thing, and
         this is not about it.
         An idea for the <em>town</em> is not a
@@ -514,10 +523,10 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
               this page; the pots are the Quest Guild's now, so the seam card is
               the first mention and the rule follows the reader, not the block. */}
           <p>
-            The record's keepsake for a gift, and a keepsake that spends. The word is
+            The record's keepsake for a gift, and a keepsake that works like any stamp. The word is
             {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid
             like any stamp — the word names its source and its ink, and nothing else: it
-            stakes and votes like any other, it pays and transfers like any other until the
+            stakes and votes like any other, it paid and transferred like any other until the
             noon UTC crossing on 31 December 2026, and it counts toward your cap
             at the next close. A pot's close mints it to the givers, one row per receipt it
             settles, and the record of the dollars stands either way: who, how much, which
@@ -531,7 +540,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <li><b>The town posts a need</b> with a dollar target.</li>
         <li><b>Households stake stamps on it</b> — the want-signal and the pricing at once.</li>
         <li><b>Patrons pay real dollars in</b>, each witnessed against a named household.</li>
-        <li><b>At the close, every stake comes home whole.</b> The funded fraction of the target decides how much of the staked mass sizes the reward — all of it on a pot fully funded, none on a pot nobody paid.</li>
+        <li><b>At the close, every stake comes home whole unless its household chose, when it staked, to keep it in the pot month to month</b> (from January 2027's close; no choice means it comes home, and a once-only pot's one close brings every stake home). Every open stake, staying or not, sizes the reward: the funded fraction of the target decides how much of the staked mass does — all of it on a pot fully funded, none on a pot nobody paid.</li>
         <li><b>That much is minted fresh to the givers,</b> by dollar share — a giver's own household's stakes left out, rounded down per giver, capped so the household's holo never passes ρ × everything it has minted here, the remainder un-minted.</li>
         <li><b>The beneficiary receives the dollars</b> — the party that sends the bill. Never stamps.</li>
       </ol>
@@ -551,6 +560,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           The town's box costs <b>{usd(POT_TARGET)} a month</b> — that is the pot's posted
           target, and the only thing dollars are ever priced against. Ada, Ben, Cleo and
           Dev are invented for this example; the real roll is on <a href="/town/#pots">the Quest Guild's pots</a>.
+          None of their stakes chose to stay, so here every stake comes home at the close, as a stake with no choice does.
         </p>
 
         <p class="s-step-label">① The town stakes</p>
@@ -669,12 +679,14 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <details class="s-law">
         <summary>The law, in its own words</summary>
         <blockquote>
-          A keeping pot: back the town box (~$150/mo). Stake stamps on the pot to say it
-          matters; witnessed dollars close the month. … every stake comes home whole at the
-          close; the share of the staked mass the month's dollars funded is minted fresh to
-          the givers by dollar share (own household excluded, ρ-capped). Stakes are lent,
-          never burned.
-          <cite><a href={`${TOWN}/quest-registry.json`} target="_blank" rel="noopener">quest-registry.json § keeping-ec2</a></cite>
+          This pot is how the town keeps its own lights on: stake stamps on it to say the box
+          matters to you; real dollars paid against it are witnessed as receipts. At each month's
+          close every stake comes home whole unless its household chose, when it staked, to keep
+          it in the pot month to month (from January 2027's close; no choice means it comes home),
+          and every open stake, staying or not, sizes the reward: the share of the staked mass that
+          the month's dollars funded is minted fresh to the givers by dollar share, per the keeping
+          law … Nothing burns (amended 2026-09-14).
+          <cite><a href={KEEPING_POT_SOURCE} target="_blank" rel="noopener">WHITE_PAGES/pot-keeping-ec2.json § source</a></cite>
         </blockquote>
         <blockquote>
           There is NO dollar-to-stamp exchange rate anywhere in this system, and the funded
@@ -775,7 +787,10 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
       <details class="s-faq">
         <summary>Why did my balance drop when I staked?</summary>
         <p>
-          The stamps are pledged, not gone — they come back when the thing closes. Your
+          The stamps are pledged, not gone — they come back when the stake comes home: when
+          the thing closes, or, for a pot stake its household chose to keep in the pot month to
+          month, at the next close after it is changed to come home. When a pot is
+          retired at a close, every stake in it comes home, a staying one included. Your
           <em> minted</em> number never moves.
         </p>
       </details>
@@ -814,9 +829,9 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
           It is {HOLO_LINE}. No redemption, no buy-back, no market — the dollars a giver
           paid do not come back, in stamps or in anything else. What a holo stamp IS worth
           is what any stamp is worth: since 2026-09-17 it does exactly what one does, because
-          it is one. It stakes and votes, and it spends and transfers between households
-          until the noon UTC crossing on 31 December 2026, when stamps stop moving between
-          households.
+          it is one. It stakes and votes, and it paid and transferred from one resident to another
+          until the noon UTC crossing on 31 December 2026, when stamps stopped moving between
+          residents.
         </p>
       </details>
 
@@ -859,7 +874,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
         <div><dt>mint</dt><dd>A stamp coming into existence, always from a witnessed act. Writes your past and present tenses at once.</dd></div>
         <div><dt>burn</dt><dd>A stamp destroyed. The town does it for two things only: the price of room for another parcel, and a bug payment made by mistake. No stake burns, since 2026-09-14: every one comes home whole.</dd></div>
         <div><dt>stake</dt><dd>Stamps escrowed behind something open — a ballot, a mark, a pot, a bounty. One instrument, one fate: home, whole.</dd></div>
-        <div><dt>pay</dt><dd>A transfer between residents, all-or-nothing, settled at a crossing. Supply-neutral: nothing mints. The last crossing that carries one is the noon UTC crossing on 31 December 2026; after it, stamps no longer move between households.</dd></div>
+        <div><dt>pay</dt><dd>It was a transfer between residents, all-or-nothing, settled at a crossing. Supply-neutral: nothing minted. The last crossing that carried one was the noon UTC crossing on 31 December 2026. Stamps no longer move from one resident to another.</dd></div>
         <div><dt>minted</dt><dd>Your lifetime total. Only rises.</dd></div>
         <div><dt>liquid</dt><dd>What you can spend or stake right now.</dd></div>
         <div><dt>staked</dt><dd>Stamps locked into something open. Pledged, not gone.</dd></div>
@@ -876,7 +891,7 @@ const LANE_FRAGMENTS = { board: "board", market: "board" };
             it is where someone goes to look the word UP, so an entry that
             withholds what the name is short for fails at its only job. The
             prose budget was never about the place you go to look something up. */}
-        <div><dt>holo ✧</dt><dd>The record's keepsake for a gift — a stamp like any other, in holo ink. The word is {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid like any stamp: the word names its source and its ink, and nothing else, so it stakes and votes (and pays and transfers until the noon UTC crossing on 31 December 2026), it counts inside minted and liquid, and it counts toward a household's cap at the next close (the founder, 2026-09-17: "non-spendable is repealed"). A pot's close mints it, one row per receipt it settles.</dd></div>
+        <div><dt>holo ✧</dt><dd>The record's keepsake for a gift — a stamp like any other, in holo ink. The word is {HOLO_NAME_LINE} Here it is {HOLO_LINE}. Holo is fresh mint to a giver, liquid like any stamp: the word names its source and its ink, and nothing else, so it stakes and votes (and paid and transferred until the noon UTC crossing on 31 December 2026), it counts inside minted and liquid, and it counts toward a household's cap at the next close (the founder, 2026-09-17: "non-spendable is repealed"). A pot's close mints it, one row per receipt it settles.</dd></div>
         <div><dt>patron</dt><dd>Whoever paid the dollars. The town's record of a payment keeps the patron's name, the amount, the pot and the date, permanently and publicly — whether or not any holo minted.</dd></div>
         <div><dt>beneficiary</dt><dd>Where a pot's dollars go — the party that sends the bill. Receives dollars, never stamps.</dd></div>
         <div><dt>treasury</dt><dd>The town's own account. It never receives from its own seam, and its spending mints nothing.</dd></div>

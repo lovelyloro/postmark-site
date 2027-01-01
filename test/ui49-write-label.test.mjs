@@ -75,5 +75,5 @@ test("the layout's side of the contract: the lens is set before the first paint 
   // (POS-1420 FIX: one freshness decision, from tokenIsFresh, places the auth block and picks the view; until then `if (tokenIsFresh(tok))`)
   assert.match(layout, /const fresh = tokenIsFresh\(tok\);[\s\S]{0,200}if \(fresh\) \{[\s\S]{0,300}document\.documentElement\.setAttribute\("data-lens", handles\[0\] \|\| "signed-in"\);\s*\} else \{[\s\S]{0,120}document\.documentElement\.removeAttribute\("data-lens"\);/);
   assert.match(layout, /signoutBtn\.addEventListener\("click", \(\) => \{\s*clearTok\(\);[^\n]*paint\(\);/);
-  assert.match(layout, /if \(res\.status === 401\) \{ clearTok\(\); paint\(\); \}/);
+  assert.match(layout, /if \(res\.status === 401\) \{ clearTok\(\); paint\(\); document\.dispatchEvent\(new CustomEvent\("pm:lens", \{ detail: \{ handles: \[\] \} \}\)\); \}/);
 });

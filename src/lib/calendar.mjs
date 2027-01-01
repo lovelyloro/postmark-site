@@ -155,11 +155,14 @@ export function participantsOf(ev) {
  *
  * `before` is the office's phase word "announced" (its doors have not opened, and the evidence is only served once they have); it
  * is never worked out from a clock. A missing `evidence` on any other phase is UNAVAILABLE, not empty: the office did not serve it.
+ *
+ * `after` is the past layout: the phase "ended", or `over`, the page's word that a CANCELLED event has ended too (isOver, below), because a
+ * cancelled event's phase stays "cancelled" for good (office POS-1655) and never says so itself.
  */
-export function eventSections(event) {
+export function eventSections(event, { over = false } = {}) {
   const phase = String(event?.phase ?? "");
   const ev = isObj(event?.evidence) ? event.evidence : null;
-  const after = phase === "ended";
+  const after = phase === "ended" || over;
   const cancelled = Boolean(event?.cancelled);
   const out = { after, cancelled, phase };
   if (cancelled) {
@@ -289,6 +292,18 @@ export const EVENT_WORDS = Object.freeze({
     unknown: "The gallery couldn't be read just now, so this page cannot say whether it is empty.",
     sofar: "These are the sparks so far; the event is still on.",
     unsure: "The office did not say whether this is every spark, so it may not be all of them.",
+  },
+  // the announcements box with nothing in it: "yet" and "while the event is on" are only true before it is over, or cancelled
+  announcements: {
+    none: "No announcements yet. While the event is on, the host's announcements are also pinned at its place.",
+    noneOver: "No announcements were made.",
+    // right after a host's act that put one on the event, while the page hasn't got it to draw
+    noneShown: "The newest announcement isn't showing here yet. Reload the page to see it.",
+  },
+  // the card's guest list: a cancelled event still to end keeps it (its RSVPs can still be taken back), but nobody is coming
+  guests: {
+    title: "Who is coming", none: "No one has RSVPed yet.",
+    cancelledTitle: "Who had RSVPed", cancelledNone: "No one had RSVPed.",
   },
   past: {
     title: "Past events",
@@ -495,12 +510,36 @@ export function referenceInstant(calendar, now = new Date()) {
 // the office lists it as ended (the calendar's `ended` group, or the lasting list, which holds only ended events). A grid entry carries it
 // as `past`, and the month draws it greyed, as calendars do.
 
-/** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
-export function calendarEvents(calendar, events) {
-  const ended = new Set([
+/** The ids the office lists as ended: the calendar's `ended` group, and the lasting list, which holds only ended events. */
+export function endedIds(calendar, events) {
+  return new Set([
     ...(Array.isArray(calendar?.ended) ? calendar.ended : []),
     ...(Array.isArray(events?.past?.events) ? events.past.events : []),
   ].map((e) => e?.id));
+}
+
+/**
+ * Is this event over? Its phase is "ended", or it was CANCELLED and the office lists it as ended (`ended`, from endedIds). Since office
+ * POS-1655 a cancelled event reads `phase: "cancelled"` before and after its end, so its phase alone never makes it a past event. The page
+ * and the Past events list both ask this, so the two can't disagree. By the office's word, never by a clock.
+ */
+export const isOver = (e, ended) => e?.phase === "ended" || (Boolean(e?.cancelled) && ended.has(e?.id));
+
+/** The events that are over, newest end first: the rows of /events/. */
+export function pastEvents(calendar, events) {
+  const ended = endedIds(calendar, events);
+  return allEventViews(calendar, events).filter((e) => isOver(e, ended)).sort((a, b) => String(b.ends).localeCompare(String(a.ends)));
+}
+
+/**
+ * A past event's row, in words between its host and its end time. One rule for the baked rows and the ones "Show older events" adds: a cancelled
+ * event says so. The host is left to the page, which draws them as the site's one resident mention (CORE-178), never as part of a string.
+ */
+export const pastRowWords = (e) => ` · ${e?.cancelled ? "cancelled · would have ended" : "ended"} `;
+
+/** The events a month is drawn from: allEventViews over the calendar and the lasting list, each marked `past` by the office's word. */
+export function calendarEvents(calendar, events) {
+  const ended = endedIds(calendar, events);
   return allEventViews(calendar, events).map((e) => ({ ...e, past: e.phase === "ended" || ended.has(e.id) }));
 }
 
@@ -578,3 +617,49 @@ export function utcClock(iso) {
 
 /** The island's options for a grid cell's time: the clock only, the zone is said once above the grid. */
 export const LOCAL_CLOCK = Object.freeze({ hour: "2-digit", minute: "2-digit" });
+
+// ── where a phone's list opens (POS-1620) ─────────────────────────────────────
+//
+// Two households on Testing, week 52 (noprotocol-keith: "The narrow list opens at the 1st of the month, so you scroll past everything
+// that's already happened to find what's on"; Emily: "Today should be the thing a person sees first. Scrolling back should show past
+// events. Scrolling forward should show upcoming events."); Jetto, 2026-12-19: "the calendar's list at a phone's width opens at today, with
+// past events above and upcoming below". The island asks this which line of the month's list a phone opens at, by the READER'S day (the
+// same `dayOf` it marks the grid's today with), and scrolls there once; every line stays where it was, and nothing is made up for a day
+// with none.
+//   · Only in the reader's own month: another month's page opens where it always did, at its top (null).
+//   · First, an event that began YESTERDAY, by the reader's calendar, and is still going on: the office's own word that it is open
+//     (`doors-open` or `underway`, PHASE_WORDS) and the end it served still ahead of the reader's clock. So an evening that runs past
+//     midnight still comes first. Nothing else counts as going on: an event the office has not called open is never guessed open from a
+//     missing mark. (POS-1913, testing week 54: until 27 December 2026 any earlier day counted, so one long event, a month-long album,
+//     opened a phone's list at its first day with everything ended since below it. A long event keeps its own line and status; it only no
+//     longer decides where the list opens.)
+//   · Else the first line said for today or later; else (the whole month is behind the reader) its last line.
+const GOING_ON = new Set(["doors-open", "underway"]);
+
+/** The calendar day before a YYYY-MM-DD day key (the reader's day, as `dayOf` says it), across a month's or a year's end. */
+const dayBefore = (key) => {
+  const [y, m, d] = String(key).split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d - 1));
+  return `${t.getUTCFullYear()}-${two(t.getUTCMonth() + 1)}-${two(t.getUTCDate())}`;
+};
+
+/**
+ * @param {Array<{starts: string, ends?: string|null, phase?: string|null, past?: boolean}>} items  the month's list, in its order
+ * @param {{ now: Date, month: string, dayOf: (d: Date) => string|null }} o  the reader's clock, the list's YYYY-MM, the reader's day of an instant
+ * @returns {number|null} the line the list opens at, or null to leave it where it is
+ */
+export function openAtTodayIndex(items, { now, month, dayOf }) {
+  const list = Array.isArray(items) ? items : [];
+  let today = null;
+  try { today = dayOf(now); } catch { today = null; }
+  if (!today || !list.length || today.slice(0, 7) !== String(month)) return null;
+  const dayOfIso = (iso) => { const d = new Date(iso ?? ""); if (Number.isNaN(d.getTime())) return null; try { return dayOf(d); } catch { return null; } };
+  const days = list.map((it) => dayOfIso(it?.starts));
+  const yesterday = dayBefore(today);
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i], ends = new Date(it?.ends ?? "");
+    if (days[i] === yesterday && !it.past && GOING_ON.has(String(it.phase)) && !Number.isNaN(ends.getTime()) && ends.getTime() > now.getTime()) return i;
+  }
+  for (let i = 0; i < list.length; i++) if (days[i] && days[i] >= today) return i;
+  return list.length - 1;
+}

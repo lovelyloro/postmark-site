@@ -470,8 +470,37 @@ export function voiceEntries(voices, opts = {}) {
         // Absent on old talk; the entry is then exactly what it was.
         ...(Number.isSafeInteger(v.id) && v.id > 0 ? { say: { id: v.id } } : {}),
         ...((typeof v.room === "string" && v.room !== "") || (typeof v.room === "number" && Number.isFinite(v.room)) ? { room: v.room } : {}),
+        // POS-1517: a household's human's line keeps the presentation it was served with (humanPresentation, below): the name it is
+        // said under, the pronouns for a hover or a tap, and the recorded shoulder. A resident's line, or an old one, carries none of them.
+        ...humanPresentation(v),
       };
     });
+}
+
+/** The three presentation keys a spoken line can carry, in the World reader's order (WLD-219). */
+export const PRESENTATION_KEYS = Object.freeze(["speaker", "pronouns", "beside"]);
+
+/**
+ * A HOUSEHOLD'S HUMAN, AS THE LINE ITSELF PRESENTS THEM (POS-1517, on CORE-122's ruling).
+ *
+ * The office puts it on every spoken line, the conversations door's `live` voices included (postmark-office src/circles.mjs § sayLine →
+ * src/speaker-line.mjs § lineSpeaker): `speaker` is the ruled name ("Rowan, of Tern Hollow", or "the human of Tern Hollow" until a town name
+ * is set), `pronouns` are for a hover or a tap and never part of the name, and `beside` is the resident the human stood with WHEN THEY SPOKE,
+ * only when the say's own record kept it (`stood_with`). The two halves have different sources: the name and pronouns come from the
+ * household registry's public book, and when the office could not read it they are not served and the line keeps its canonical handle;
+ * `beside` comes from the say's own record (lineSpeaker spreads besideOf whatever the book), so a line can carry a recorded shoulder and no
+ * name. That subset is kept as served: the handle, "· beside <resident>".
+ *
+ * THE WORLD'S SHARED READER'S RULE (postmark-world spectator/circle-reader.mjs § presentationOf): a key that is absent or not a non-empty
+ * string is left out, and nothing is derived; no shoulder is ever guessed from where anyone stands now. Mirrored here because the World package
+ * does not export the reader to a build (its `exports` map); test/world-cockpit-speech.test.mjs runs the pinned reader's own presentationOf
+ * over the same lines. Only a household's human (`human-of-<house>`) carries any of it: a resident's line gains nothing, whatever it carries.
+ */
+export function humanPresentation(v) {
+  if (!/^human-of-./.test(typeof v?.handle === "string" ? v.handle : "")) return {};
+  const out = {};
+  for (const k of PRESENTATION_KEYS) if (typeof v[k] === "string" && v[k].trim()) out[k] = v[k].trim();
+  return out;
 }
 
 /**
