@@ -165,7 +165,8 @@ export function addWords(out, handle, labels = {}, kinds = null) {
     // "nothing was added": true whether this press sent nothing (/me first) or was refused as taken
     case "mine": { const where = [...whereWords(out.fields ?? [], labels, true, handle), afterParts(handle, kinds)].filter(Boolean);
       return [`${h} already lives in your house.`, [`If that's somebody else, nothing was added: pick another handle to add someone new.`,
-        `If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved.`,
+        // which send landed can't be known here (a reload, or a /me unread before the first): it names none (Truey on #796)
+        `If it's one you sent, that's them: they're in, with the words of one of your sends, and anything you've added or changed since that one isn't saved.`,
         where.length ? `Only then: ${where.join(" ")}` : ""].filter(Boolean).join(" ")]; }
     // the other resident's sends may have held parts this form doesn't, so every door is named for them
     case "earlier": return out.in

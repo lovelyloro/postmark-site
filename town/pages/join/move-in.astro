@@ -407,7 +407,7 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       <p class="jd-in-invite" data-in-invite role="status" hidden></p>
       <section class="jd-review-sec" data-in-changed hidden>
         <h3>What you changed between sends</h3>
-        <p class="jd-review-note">This was part of the join itself. The office kept the words of one of your earlier sends.</p>
+        <p class="jd-review-note">This was part of the join itself. The office kept the words of one of your sends, and each line says what this page knows of it.</p>
         <ul class="jd-kept" id="jd-in-changed-list" data-in-changed-list></ul>
       </section>
       <section class="jd-review-sec" data-in-after hidden>
@@ -1218,14 +1218,14 @@ const stepOf = (id: string) => STEPS.find((s) => s.id === id)!;
       if (out.say !== "in" && out.say !== "waiting") { release(); return showError(...addWords(out, args.handle, labels, kindsOf(writes))); }
       const said = out.entry ? replyShape(out.entry) : null;
       sentKept = kept;
-      // a date this send carried isn't the one the office looked at when an earlier send's words were kept: the row under "You're in" says so
+      // a date this send carried may not be the one the office looked at when the words kept may not be this send's: the row under "You're in" says so
       sentSince = typeof args.since === "string" && !(out.left && [...out.left.sure, ...out.left.maybe].includes("since")) ? args.since : null;
       // ADMITTED (add-resident): now, and only now, the pieces the card did not carry go through the resident's own doors
       sentWrites = null; changedRows = null;
       if (out.say === "in") {
         setStatus("the office admitted them; setting what the join didn't carry…");
         sentWrites = await finishAfter((v.handle || "").trim(), tok, writes);
-        // the office kept an earlier send's words, not the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
+        // the words the office kept may not be the ones on the form now (join-add.mjs § leftWords): said first, and never as saved
         if (out.left) {
           // field by field: what isn't saved, then what may not be, each its own line (join-add.mjs § leftParts)
           changedRows = leftParts(out.left, labels, args.handle).map((p) => ({ id: "changed", ok: false, unsure: p.unsure, words: p.words }));

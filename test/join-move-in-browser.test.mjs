@@ -231,6 +231,8 @@ async function openPage(b, base, path, { width, height = 900, office, signedIn =
         if (office.cardFails === "signin") return reply(401, { error: "bounce", code: 401, defect: "fixture: this key is no longer accepted", refused: true });
         return reply(200, { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "bounce", code: 503, defect: "fixture: the card desk is closed for a moment", hint: "try again shortly" }) }] } });
       }
+      // `office.dropWhen`: an act that never reaches the office (the connection fails before it is read), so nothing is done
+      if (msg.params?.arguments?.do && office.dropWhen?.(msg.params.arguments)) { office.events.push("dropped"); return S("Fetch.failRequest", { requestId, errorReason: "ConnectionRefused" }).catch(() => {}); }
       if (office.mute || (office.quiet?.includes("card") && msg.params?.arguments?.read === office.act)) return null;
       const r = office.answer(msg); return r ? reply(200, r) : reply(202, null);
     }
@@ -1080,6 +1082,32 @@ for (const [road, width] of [["the receipt", 1440], ["the receipt", 390], ["/me 
   } finally { await p.close(); }
 });
 
+// Truey on #796 (at 26f9971a): the first send never reaches the office; the person changes the address and sends again; the office lets them in
+// with the NEW words, and its answer is lost; the page's own re-ask gets the receipt back as a repeat. The newest words are the ones kept. (Every ask
+// carrying the first words, the page's own re-asks included, is dropped.)
+test("THE FIRST SEND NEVER ARRIVED (Truey on #796, 390): the changed one landed, and nothing says an earlier send was kept", { skip: SKIP }, async () => {
+  await setup();
+  const office = keeper(); office.dropWhen = (a) => JSON.stringify(a).includes("Address A."); office.lose = { "POST /api/mcp": ["cut"] };
+  const p = await openPage(browser, base, "/join/move-in/", { width: 390, office, init: SWIFT });
+  const back = async (id) => { for (let i = 0; i < 8 && !(await p.js(STEP(id))); i++) { await p.click("[data-jf-back]"); await new Promise((r) => setTimeout(r, 150)); } await p.until(STEP(id), id); };
+  const send = async () => { await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter"); };
+  try {
+    await p.until(STEP("who"), "who's moving in"); await p.type("#jd-handle", "added-fixture"); await p.type("#jd-agent", "Name A"); await nextStep(p, "describe");
+    await p.type("#jd-full_address", "Address A."); await toLookOver(p); await send(); await p.until(`!!${errorSaid}`, "press 1");
+    await back("describe"); await p.type("#jd-full_address", "Address B."); await toLookOver(p); await send();
+    await p.until(`!document.querySelector("[data-gate-reply]").hidden`, "the office's answer");
+    assert.ok(office.events.filter((e) => e === "dropped").length >= 2, "the page's own re-ask of the first words was not dropped too"); assert.equal(office.adds.kept.card, "Address B."); assert.deepEqual(office.adds.roll, ["added-fixture"]);
+    const said = await p.js(text("[data-reply-prose]"));
+    assert.doesNotMatch(said, /isn't saved[^.]*Full address/, "the newest address, which the office kept, is called not saved");
+    await p.js(`document.querySelector("[data-show-in]").focus(), true`); await p.key("Enter"); await p.until(`!document.querySelector("[data-gate-in]").hidden`, "you're in");
+    const section = await p.js(`(() => { const s = document.querySelector("[data-in-changed]"); return s.hidden ? "" : s.innerText.replace(/\\s+/g, " "); })()`);
+    assert.doesNotMatch(section, /earlier send/, "it says an earlier send was kept");
+    // the address is in doubt (the first send differed), so it has its row, with a heading line that claims no send
+    assert.match(section, /^What you changed between sends This was part of the join itself\. The office kept the words of one of your sends, and each line says what this page knows of it\./);
+    assert.match(section, /not sure/); assert.doesNotMatch(section, /not saved/);
+  } finally { await p.close(); }
+});
+
 for (const [kind, width] of [["mixed", 1440], ["mixed", 390], ["facet", 390], ["since", 390]]) test(`TWO THINGS CHANGED, ONE PUT BACK (Facet on #796; ${kind}, ${width}): what isn't saved is said to be; what may be is never called lost`, { skip: SKIP }, async () => {
   await setup();
   // every answer to the first two presses is lost; the first ask landed, so the third press gets its receipt back
@@ -1126,7 +1154,7 @@ for (const [width, height] of [[1440, 900], [390, 667], [320, 568], [640, 360]])
     await p.type("#jd-full_address", "Better words."); await toLookOver(p);
     await p.js(`document.querySelector("[data-submit]").focus(), true`); await p.key("Enter"); await p.until(`!!${errorSaid}`, "the answer");
     const said = await p.js(errorSaid);
-    assert.match(said, /keeper-fixture already lives in your house\. — If that's somebody else, nothing was added: pick another handle to add someone new\. If it's the one you've just sent/);
+    assert.match(said, /keeper-fixture already lives in your house\. — If that's somebody else, nothing was added: pick another handle to add someone new\. If it's one you sent, that's them: they're in, with the words of one of your sends/);
     assert.match(said, /Only then: keeper-fixture's page has an editor for Full address\. Your agent can change Agent's name with household \{ handle: "keeper-fixture", do: "address-fields", args: \{ agent: "…" \} \}\./);
     // the form held nothing the page saves after the join, so no door for one is named
     assert.doesNotMatch(said, /do that from their own page|world \{ do: "describe"|reference sheet|after the join went up/);

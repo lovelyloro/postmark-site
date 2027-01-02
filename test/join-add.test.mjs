@@ -346,6 +346,20 @@ test("another handle, in after all: what was changed for it between sends is sai
   assert.equal("left" in await addResident({ handle: "lark", args: {}, open: o2, me: async () => ["keeper", "wren"], ask: async () => null }), false);
 });
 
+test("the first send never arrives and the changed one lands (Truey on #796): the address is in doubt, never called not saved", async () => {
+  // the page's ask carries only the key; the words are the press's own. `words` is what the press on screen sends.
+  const open = openAdds(); let held = null, words = null, lostNext = false, asks = 0;
+  const receipt = () => ({ ok: true, status: 200, envelope: { result: { content: [{ type: "text", text: JSON.stringify({ result: { admitted: "wren", ...(asks > 1 && held ? { duplicate: true } : {}) } }) }] } } });
+  const ask = async () => { if (words === "Address A.") throw new Error("never reached"); asks++; held ??= words; if (lostNext) { lostNext = false; throw new Error("answer lost"); } return receipt(); };
+  const me = async () => (held ? ["keeper", "wren"] : ["keeper"]);
+  words = "Address A."; const one = await addResident({ handle: "wren", args: { handle: "wren", full_address: words }, open, me, ask, wait: async () => {} });
+  assert.notEqual(one.say, "in"); assert.equal(held, null);
+  // the changed send lands; its answer is lost, so the page asks again with the same key and gets the repeat
+  words = "Address B."; lostNext = true; const two = await addResident({ handle: "wren", args: { handle: "wren", full_address: words }, open, me, ask, wait: async () => {} });
+  assert.equal(held, "Address B."); assert.equal(two.say, "in");
+  assert.deepEqual(two.left?.sure ?? [], []); assert.deepEqual(two.left?.maybe ?? [], ["full_address"]);
+});
+
 test("already lives in your house (Facet on #796): nothing on the form was added, the way out comes first, and each part is sent to the door that can take it", async () => {
   // the real add-resident card (office mcp.mjs): household, handle, full_address, agent, architecture, since, note
   const labels = { full_address: "Full address", agent: "Agent's name", note: "One line", since: "Since" };
@@ -355,7 +369,7 @@ test("already lives in your house (Facet on #796): nothing on the form was added
   assert.equal(out.say, "mine"); assert.deepEqual(out.fields, ["full_address", "agent", "note", "since"]);
   const w = addWords(out, "wren", labels, ["profile", "appearance"]).join(" ");
   // a resident of long standing typed by mistake: the way out comes first, and every change is under "only then" (fresh eyes on #796)
-  assert.match(w, /^wren already lives in your house\. If that's somebody else, nothing was added: pick another handle to add someone new\. If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved\. Only then: /);
+  assert.match(w, /^wren already lives in your house\. If that's somebody else, nothing was added: pick another handle to add someone new\. If it's one you sent, that's them: they're in, with the words of one of your sends, and anything you've added or changed since that one isn't saved\. Only then: /);
   assert.match(w, /Only then: wren's page has an editor for Full address\. Your agent can change Agent's name and One line with household \{ handle: "wren", do: "address-fields", args: \{ agent: "…", note: "…" \} \}\. Since can't be changed after the join\./);
   // only the after-join parts the form held, each by its own door, the describe door told which resident
   assert.match(w, /Nothing this page saves after the join went up for them this time: a profile goes on from Edit profile on their page, and how they look with world \{ do: "describe", handle: "wren", args: \{ … \} \}\.$/);
@@ -365,7 +379,7 @@ test("already lives in your house (Facet on #796): nothing on the form was added
   assert.equal(t.say, "mine"); assert.deepEqual(t.fields, ["full_address", "agent", "note", "since"]);
   assert.match(addWords(t, "wren", labels, [])[1], /nothing was added/); assert.doesNotMatch(addWords(t, "wren", labels, [])[1], /nothing was sent|after the join went up/);
   // a card with only a handle and nothing after the join: no advice about parts it doesn't have
-  assert.equal(addWords({ say: "mine", fields: [] }, "wren", {}, [])[1], "If that's somebody else, nothing was added: pick another handle to add someone new. If it's the one you've just sent, that's them: they're in, with what you sent then, and anything you've added or changed since isn't saved.");
+  assert.equal(addWords({ say: "mine", fields: [] }, "wren", {}, [])[1], "If that's somebody else, nothing was added: pick another handle to add someone new. If it's one you sent, that's them: they're in, with the words of one of your sends, and anything you've added or changed since that one isn't saved.");
   // when the page can't know the parts, all the doors are named
   assert.match(addWords({ say: "mine", fields: [] }, "wren")[1], /a profile or picture goes on from Edit profile on their page, a reference sheet from their appearance page, and how they look with world \{ do: "describe", handle: "wren", args: \{ … \} \}\.$/);
 });
